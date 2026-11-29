@@ -17,7 +17,9 @@ import { beforeAll, afterAll, describe, expect, it } from "vitest"
  * - перенос заказа: письмо на email заказа (не инициатору), токен не
  *   раскрывается в API-ответе, accept переносит заказ правильному
  *   покупателю;
- * - ровно одно письмо на сценарий (идемпотентность доставки).
+ * - ровно по одному письму на событие (идемпотентность доставки; сценарий
+ *   переноса со стадии 6.4 сопровождается дополнительным транзакционным
+ *   письмом «заказ оформлен» — ожидается и учитывается).
  *
  * Сознательно НЕ покрыто автотестами (проверено живыми пробами 27.11.2026,
  * см. PROGRESS.md — таблицу этапа 5.2.3): недоступность SMTP (нельзя
@@ -371,23 +373,35 @@ describe.skipIf(!mailpitUrl)(
       })
       const bearer = login.body?.token ?? ""
 
+      // С этапа 6.4 оформление заказа сопровождается транзакционным
+      // письмом «Заказ оформлен» — перенос приходит вторым письмом.
+      const placedLetters = await waitForLetter(email, 1)
+      expect(placedLetters.length).toBe(1)
+
       const request = await storeFetch<Record<string, unknown>>(
         `/store/orders/${orderId}/transfer/request`,
         { method: "POST", body: {}, bearer }
       )
       expect(request.status).toBe(200)
 
-      const letters = await waitForLetter(email)
-      expect(letters.length).toBe(1)
-      const letter = (await letterBody(letters[0]))!
-      expect(letter.Subject).toContain(storeName)
+      const letters = await waitForLetter(email, 2)
+      expect(letters.length).toBe(2)
+      // Письмо переноса опознается по ссылке на страницу подтверждения
+      // (первое письмо — «Заказ оформлен», этап 6.4).
+      const bodies = await Promise.all(letters.map((id) => letterBody(id)))
+      const transferLetter = bodies.find((body) =>
+        body?.HTML.includes("/account/order-transfer")
+      )
+      expect(transferLetter, "Письмо переноса должно содержать ссылку").toBeTruthy()
+      const plainLetters = await lettersTo(email)
+      expect(plainLetters.length).toBe(2)
 
       const { token, link } = extractToken(
-        letter.HTML,
+        transferLetter!.HTML,
         "/account/order-transfer"
       )
       expect(link).toContain(`order_id=${encodeURIComponent(orderId)}`)
-      expect(letter.Text).toContain("одноразовая")
+      expect(transferLetter!.Text).toContain("одноразовая")
 
       // Токен не раскрывается API-ответом request — только письмом.
       expect(JSON.stringify(request.body)).not.toContain(token)
@@ -413,8 +427,9 @@ describe.skipIf(!mailpitUrl)(
       )
       expect(reuse.status).toBe(400)
 
+      // Ровно два письма: «заказ оформлен» + перенос (дублей нет).
       const finalLetters = await lettersTo(email)
-      expect(finalLetters.length).toBe(1)
+      expect(finalLetters.length).toBe(2)
     }, 30_000)
   }
 )

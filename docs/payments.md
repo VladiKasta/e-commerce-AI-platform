@@ -85,6 +85,8 @@ authorized (заказ оформлен, деньги не получены)
 отложенная авторизация (demo pending): awaiting → webhook authorized → authorized
 ```
 
+Транзакционные письма (этап 6.4, [docs/notifications.md](notifications.md)) следуют фактическому движению денег: «заказ оформлен» приходит со статусом оплаты (авторизация ≠ получение денег); «оплата получена» — только после подтвержденного Capture (администратор или webhook), при частичном списании показывает «оплачено X из Y»; «возврат» — на каждый refund с различением частичного/полного, для COD — ручная операция без обещаний автоперевода; «заказ отменен» — при отмене заказа. **Письма об отказе оплаты не существует** — в Medusa 2.23 нет события отказа платежа (`PaymentEvents` = captured/refunded), отказ демо-провайдера означает несоздание заказа (complete → 400) и не порождает ложных подтверждений.
+
 ## Конфигурация
 
 | Переменная | Значение | Обязательна | Назначение |
@@ -144,8 +146,11 @@ POST /store/payment-collections/:id/payment-sessions
 
 ```bash
 BODY='{"event_type":"authorized","session_id":"payses_…","amount":1770}'
+# $NF берет последнее поле вывода openssl dgst — совместимо с OpenSSL 1.x
+# («SHA2-256(stdin)= <hex>») и 3.x (только <hex>); awk '{print $2}' на
+# современном OpenSSL оставляет подпись пустой.
 SIG=$(printf '%s' "$BODY" \
-  | openssl dgst -sha256 -hmac "$PAYMENT_DEMO_WEBHOOK_SECRET" -hex | awk '{print $2}')
+  | openssl dgst -sha256 -hmac "$PAYMENT_DEMO_WEBHOOK_SECRET" -hex | awk '{print $NF}')
 curl -X POST http://localhost:9000/hooks/payment/pp_demo_online \
   -H "Content-Type: application/json" -H "x-demo-signature: $SIG" -d "$BODY"
 ```

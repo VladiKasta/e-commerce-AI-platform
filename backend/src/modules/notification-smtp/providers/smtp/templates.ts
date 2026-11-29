@@ -157,12 +157,366 @@ ${actionLink(url)}
   return { subject, text, html }
 }
 
+// ── Транзакционные шаблоны (этап 6.4, решение №43) ───────────────────────────
+//
+// Данные собираются подписчиками из серверных данных заказа (Query API):
+// получатель — email заказа; суммы — серверные поля заказа/платежа;
+// никаких токенов и идентификаторов доступа к заказу в письмах нет
+// (cart_id не используется как публичный токен).
+
+type ItemRow = { title: string; quantity: number }
+
+/** Формат денежной суммы (основные единицы: 1670 → «1 670,00 ₽»). */
+function money(amount: unknown, currency: string): string {
+  const value = Number(amount ?? 0)
+  try {
+    return new Intl.NumberFormat("ru-RU", {
+      style: "currency",
+      currency: currency || "rub",
+      currencyDisplay: "narrowSymbol",
+    }).format(value)
+  } catch {
+    return `${value} ${currency}`.trim()
+  }
+}
+
+function itemsList(items: ItemRow[]): { text: string; html: string } {
+  const text = items
+    .map((item) => `— ${item.title} × ${item.quantity}`)
+    .join("\n")
+  const html = items
+    .map(
+      (item) =>
+        `<p style="margin:0 0 8px;">${escapeHtml(item.title)} × ${escapeHtml(item.quantity)}</p>`
+    )
+    .join("")
+  return { text, html }
+}
+
+/** Итоги заказа в письме «заказ оформлен». */
+function totalsRows(
+  data: TemplateData,
+  currency: string
+): { text: string[]; html: string } {
+  const rows: Array<[string, number | null]> = [
+    ["Товары", numOrNull(data, "item_total")],
+    ["Скидка", numOrNull(data, "discount_total")],
+    ["Доставка", numOrNull(data, "shipping_total")],
+    ["Налог", numOrNull(data, "tax_total")],
+  ]
+  const text: string[] = []
+  const htmlParts: string[] = []
+  for (const [label, value] of rows) {
+    if (value !== null && value !== 0) {
+      const line = `${label}: ${money(value, currency)}`
+      text.push(line)
+      htmlParts.push(
+        `<div style="display:flex;justify-content:space-between;margin:0 0 4px;"><span>${escapeHtml(label)}</span><span>${escapeHtml(money(value, currency))}</span></div>`
+      )
+    }
+  }
+  const total = numOrNull(data, "total")
+  if (total !== null) {
+    text.push(`Итого: ${money(total, currency)}`)
+    htmlParts.push(
+      `<div style="display:flex;justify-content:space-between;margin:8px 0 0;padding-top:8px;border-top:1px solid #e4e4e7;font-weight:600;"><span>Итого</span><span>${escapeHtml(money(total, currency))}</span></div>`
+    )
+  }
+  return { text, html: htmlParts.join("") }
+}
+
+function numOrNull(data: TemplateData, key: string): number | null {
+  const value = data[key]
+  return typeof value === "number" ? value : null
+}
+
+function optStr(data: TemplateData, key: string): string | null {
+  const value = data[key]
+  return typeof value === "string" && value !== "" ? value : null
+}
+
+// data: { display_id, currency_code, items[{title,quantity}],
+//         item_total, shipping_total, discount_total, tax_total, total,
+//         shipping_method?, payment_method?, payment_note? }
+function renderOrderPlaced(
+  data: TemplateData,
+  ctx: TemplateRenderContext
+): RenderedEmail {
+  const displayId = str(data, "display_id")
+  const currency = str(data, "currency_code")
+  const items = (data.items as ItemRow[] | undefined) ?? []
+  const list = itemsList(items)
+  const totals = totalsRows(data, currency)
+  const shippingMethod = optStr(data, "shipping_method")
+  const paymentMethod = optStr(data, "payment_method")
+  const paymentNote = optStr(data, "payment_note")
+
+  const detailsText: string[] = []
+  const detailsHtml: string[] = []
+  if (shippingMethod) {
+    detailsText.push(`Способ доставки: ${shippingMethod}`)
+    detailsHtml.push(`<p style="margin:0 0 4px;">Способ доставки: <strong>${escapeHtml(shippingMethod)}</strong></p>`)
+  }
+  if (paymentMethod) {
+    detailsText.push(`Способ оплаты: ${paymentMethod}`)
+    detailsHtml.push(`<p style="margin:0 0 4px;">Способ оплаты: <strong>${escapeHtml(paymentMethod)}</strong></p>`)
+  }
+  if (paymentNote) {
+    detailsText.push(`Статус оплаты: ${paymentNote}`)
+    detailsHtml.push(`<p style="margin:0 0 4px;">Статус оплаты: ${escapeHtml(paymentNote)}</p>`)
+  }
+
+  const subject = `Заказ №${displayId} оформлен — ${ctx.store_name}`
+  const text = [
+    "Здравствуйте!",
+    "",
+    `Спасибо за заказ! Заказ №${displayId} в магазине «${ctx.store_name}» принят.`,
+    "",
+    "Состав заказа:",
+    list.text,
+    "",
+    ...totals.text,
+    ...(detailsText.length ? ["", ...detailsText] : []),
+    "",
+    "Мы сообщим о статусе оплаты и отправке отдельных писем.",
+  ].join("\n")
+  const html = wrapHtml(
+    ctx.store_name,
+    `Заказ №${escapeHtml(displayId)} оформлен`,
+    `<p>Спасибо за заказ! Заказ <strong>№${escapeHtml(displayId)}</strong> принят.</p>
+<p style="margin:0 0 8px;font-weight:600;">Состав заказа:</p>
+${list.html}
+<div style="padding:16px 0;">${totals.html}</div>
+${detailsHtml.join("")}
+<p>Мы сообщим о статусе оплаты и отправке отдельными письмами.</p>`
+  )
+  return { subject, text, html }
+}
+
+// data: { display_id, currency_code, amount, paid_total, total, cod }
+function renderPaymentCaptured(
+  data: TemplateData,
+  ctx: TemplateRenderContext
+): RenderedEmail {
+  const displayId = str(data, "display_id")
+  const currency = str(data, "currency_code")
+  const amount = num(data, "amount")
+  const paidTotal = num(data, "paid_total")
+  const total = num(data, "total")
+  const isFull = paidTotal >= total
+  const subject = `Оплата заказа №${displayId} получена — ${ctx.store_name}`
+
+  const statusText = isFull
+    ? `Заказ оплачен полностью: ${money(paidTotal, currency)} из ${money(total, currency)}.`
+    : `Получена частичная оплата: ${money(paidTotal, currency)} из ${money(total, currency)} (остаток — ${money(total - paidTotal, currency)}).`
+  const text = [
+    "Здравствуйте!",
+    "",
+    `Мы получили оплату ${money(amount, currency)} по заказу №${displayId} магазина «${ctx.store_name}».`,
+    "",
+    statusText,
+  ].join("\n")
+  const html = wrapHtml(
+    ctx.store_name,
+    `Оплата заказа №${escapeHtml(displayId)} получена`,
+    `<p>Мы получили оплату <strong>${escapeHtml(money(amount, currency))}</strong> по заказу <strong>№${escapeHtml(displayId)}</strong>.</p>
+<p>${escapeHtml(statusText)}</p>`
+  )
+  return { subject, text, html }
+}
+
+// data: { display_id, currency_code, total, had_payments }
+function renderOrderCanceled(
+  data: TemplateData,
+  ctx: TemplateRenderContext
+): RenderedEmail {
+  const displayId = str(data, "display_id")
+  const currency = str(data, "currency_code")
+  const total = num(data, "total")
+  const hadPayments = data.had_payments === true
+  const subject = `Заказ №${displayId} отменен — ${ctx.store_name}`
+  const refundNote = hadPayments
+    ? "Если по заказу была получена оплата, возврат средств инициирован автоматически — о возврате придет отдельное письмо."
+    : "Оплата по заказу не была получена."
+  const text = [
+    "Здравствуйте!",
+    "",
+    `Заказ №${displayId} в магазине «${ctx.store_name}» отменен (сумма заказа — ${money(total, currency)}).`,
+    "",
+    refundNote,
+    "",
+    "Если вы не запрашивали отмену, свяжитесь с поддержкой магазина.",
+  ].join("\n")
+  const html = wrapHtml(
+    ctx.store_name,
+    `Заказ №${escapeHtml(displayId)} отменен`,
+    `<p>Заказ <strong>№${escapeHtml(displayId)}</strong> отменен (сумма заказа — ${escapeHtml(money(total, currency))}).</p>
+<p>${escapeHtml(refundNote)}</p>`
+  )
+  return { subject, text, html }
+}
+
+// data: { display_id, currency_code, amount, refunded_total, paid_total, cod }
+function renderPaymentRefunded(
+  data: TemplateData,
+  ctx: TemplateRenderContext
+): RenderedEmail {
+  const displayId = str(data, "display_id")
+  const currency = str(data, "currency_code")
+  const amount = num(data, "amount")
+  const refundedTotal = num(data, "refunded_total")
+  const paidTotal = num(data, "paid_total")
+  const isFull = refundedTotal >= paidTotal
+  const cod = data.cod === true
+  const subject = `Возврат по заказу №${displayId} — ${ctx.store_name}`
+
+  const scopeText = isFull
+    ? `Возврат оформлен на всю полученную оплату: ${money(refundedTotal, currency)} из ${money(paidTotal, currency)}.`
+    : `Оформлен частичный возврат: возвращено ${money(refundedTotal, currency)} из оплаченных ${money(paidTotal, currency)}.`
+  const howText = cod
+    ? "Заказ был оплачен при получении: возврат средств оформляется вручную — с вами свяжутся о способе и сроке возврата."
+    : "Средства возвращаются на способ оплаты; срок зачисления зависит от банка (обычно до 10 рабочих дней)."
+  const text = [
+    "Здравствуйте!",
+    "",
+    `По заказу №${displayId} магазина «${ctx.store_name}» оформлен возврат ${money(amount, currency)}.`,
+    "",
+    scopeText,
+    howText,
+  ].join("\n")
+  const html = wrapHtml(
+    ctx.store_name,
+    `Возврат по заказу №${escapeHtml(displayId)}`,
+    `<p>По заказу <strong>№${escapeHtml(displayId)}</strong> оформлен возврат <strong>${escapeHtml(money(amount, currency))}</strong>.</p>
+<p>${escapeHtml(scopeText)}</p>
+<p>${escapeHtml(howText)}</p>`
+  )
+  return { subject, text, html }
+}
+
+// data: { display_id, items[{title,quantity}], tracking_number?,
+//         tracking_url?, partial }
+function renderOrderShipped(
+  data: TemplateData,
+  ctx: TemplateRenderContext
+): RenderedEmail {
+  const displayId = str(data, "display_id")
+  const items = (data.items as ItemRow[] | undefined) ?? []
+  const list = itemsList(items)
+  const trackingNumber = optStr(data, "tracking_number")
+  const trackingUrl = optStr(data, "tracking_url")
+  const partial = data.partial === true
+  const subject = `Заказ №${displayId} отправлен — ${ctx.store_name}`
+
+  const heading = partial
+    ? `Часть заказа №${displayId} отправлена:`
+    : `Заказ №${displayId} отправлен:`
+  const partialNote = partial
+    ? "Это частичная отправка: остальные позиции заказа будут отправлены отдельными отправлениями."
+    : ""
+  const trackingText: string[] = []
+  const trackingHtml: string[] = []
+  if (trackingNumber) {
+    trackingText.push(`Трек-номер: ${trackingNumber}`)
+    trackingHtml.push(
+      `<p style="margin:0 0 4px;">Трек-номер: <strong>${escapeHtml(trackingNumber)}</strong></p>`
+    )
+    if (trackingUrl) {
+      trackingText.push(`Отслеживание: ${trackingUrl}`)
+      trackingHtml.push(
+        `<p style="margin:0 0 4px;"><a href="${escapeHtml(trackingUrl)}">${escapeHtml(trackingUrl)}</a></p>`
+      )
+    }
+  }
+
+  const text = [
+    "Здравствуйте!",
+    "",
+    heading,
+    list.text,
+    "",
+    ...trackingText,
+    ...(trackingText.length ? [""] : []),
+    ...(partialNote ? [partialNote, ""] : []),
+    `Спасибо за покупку в магазине «${ctx.store_name}»!`,
+  ].join("\n")
+  const html = wrapHtml(
+    ctx.store_name,
+    partial
+      ? `Часть заказа №${escapeHtml(displayId)} отправлена`
+      : `Заказ №${escapeHtml(displayId)} отправлен`,
+    `<p>${escapeHtml(heading)}</p>
+${list.html}
+${trackingHtml.join("")}
+${partialNote ? `<p>${escapeHtml(partialNote)}</p>` : ""}
+<p>Спасибо за покупку!</p>`
+  )
+  return { subject, text, html }
+}
+
+// data: { display_id, items[{title,quantity}], partial }
+function renderOrderDelivered(
+  data: TemplateData,
+  ctx: TemplateRenderContext
+): RenderedEmail {
+  const displayId = str(data, "display_id")
+  const items = (data.items as ItemRow[] | undefined) ?? []
+  const list = itemsList(items)
+  const partial = data.partial === true
+  const subject = `Заказ №${displayId} доставлен — ${ctx.store_name}`
+
+  const heading = partial
+    ? `Часть заказа №${displayId} доставлена:`
+    : `Заказ №${displayId} доставлен:`
+  const partialNote = partial
+    ? "Доставлена часть заказа; остальные позиции в пути."
+    : ""
+  const text = [
+    "Здравствуйте!",
+    "",
+    heading,
+    list.text,
+    ...(partialNote ? ["", partialNote] : []),
+    "",
+    `Спасибо за покупку в магазине «${ctx.store_name}»!`,
+  ].join("\n")
+  const html = wrapHtml(
+    ctx.store_name,
+    partial
+      ? `Часть заказа №${escapeHtml(displayId)} доставлена`
+      : `Заказ №${escapeHtml(displayId)} доставлен`,
+    `<p>${escapeHtml(heading)}</p>
+${list.html}
+${partialNote ? `<p>${escapeHtml(partialNote)}</p>` : ""}
+<p>Спасибо за покупку!</p>`
+  )
+  return { subject, text, html }
+}
+
+/** Обязательное число из data (строгий контракт подписчика). */
+function num(data: TemplateData, key: string): number {
+  const value = data[key]
+  if (typeof value !== "number") {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `Шаблону не хватает данных: "${key}"`
+    )
+  }
+  return value
+}
+
 const TEMPLATES: Record<
   string,
   (data: TemplateData, ctx: TemplateRenderContext) => RenderedEmail
 > = {
   "customer-password-reset": renderPasswordReset,
   "order-transfer-request": renderOrderTransfer,
+  "order-placed": renderOrderPlaced,
+  "payment-captured": renderPaymentCaptured,
+  "order-canceled": renderOrderCanceled,
+  "payment-refunded": renderPaymentRefunded,
+  "order-shipped": renderOrderShipped,
+  "order-delivered": renderOrderDelivered,
 }
 
 /** Имена шаблонов (для диагностики неизвестного template). */

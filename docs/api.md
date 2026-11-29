@@ -1790,14 +1790,14 @@ curl -X POST 'http://localhost:9000/auth/user/emailpass' \
 ## Что будет добавлено на следующих этапах
 
 - Этап 5 — завершен ✅ (5.1–5.4, включая 5.3.1 — серверную защиту платежных коллекций и сессий).
-- Этап 6: **6.1 — аудит Payment Module ✅** (28.11.2026; контракт `AbstractPaymentProvider`, жизненный цикл/статусы, Admin API и webhook — маршруты 54–59; решение №41 в [PROGRESS.md](PROGRESS.md) зафиксировано до реализации). **6.2 — демонстрационные провайдеры ✅** (28.11.2026: `pp_cod_cash` — оплата при получении; `pp_demo_online` — тестовая онлайн-оплата с исходами success/decline/pending и подписанным webhook-ом; production-защита — условная регистрация + `validateOptions` + guard `payment-access.ts`; seed синхронизирует способы региона; [docs/payments.md](payments.md) создан). **6.3 — базовые способы доставки ✅** (29.11.2026: три демо-способа — самовывоз 0 ₽ (pickup fulfillment set, зона «Москва»), курьерская 500 ₽ (зона «Россия») и бесплатная при `item_total ≥ 5000 ₽` через штатные условные цены; fulfillment Admin API — маршруты 60–63; аудит и решение №42 в [PROGRESS.md](PROGRESS.md), руководство — [docs/shipping.md](shipping.md)). Далее: 6.4 — транзакционные уведомления (события заказа/доставки в Notification Module), 6.5 — расширенные интеграционные тесты жизненного цикла, 6.6 — актуализация документации и приемка. Реальные платежные интеграции и внешние службы доставки исключены из V1.
+- Этап 6: **6.1 — аудит Payment Module ✅** (28.11.2026; контракт `AbstractPaymentProvider`, жизненный цикл/статусы, Admin API и webhook — маршруты 54–59; решение №41 в [PROGRESS.md](PROGRESS.md) зафиксировано до реализации). **6.2 — демонстрационные провайдеры ✅** (28.11.2026: `pp_cod_cash` — оплата при получении; `pp_demo_online` — тестовая онлайн-оплата с исходами success/decline/pending и подписанным webhook-ом; production-защита — условная регистрация + `validateOptions` + guard `payment-access.ts`; seed синхронизирует способы региона; [docs/payments.md](payments.md) создан). **6.3 — базовые способы доставки ✅** (29.11.2026: три демо-способа — самовывоз 0 ₽ (pickup fulfillment set, зона «Москва»), курьерская 500 ₽ (зона «Россия») и бесплатная при `item_total ≥ 5000 ₽` через штатные условные цены; fulfillment Admin API — маршруты 60–63; аудит и решение №42 в [PROGRESS.md](PROGRESS.md), руководство — [docs/shipping.md](shipping.md)). **6.4 — транзакционные уведомления ✅** (29.11.2026: шесть писем покупателю на штатных событиях ядра в контуре Notification Module 5.2.3 — подписчики, шаблоны, идемпотентность по бизнес-операции, раздельные окна retry; живая эмиссия всех событий проверена, включая no-op capture и мертвый встроенный подписчик ядра; решение №43 и таблица проверок — [PROGRESS.md](PROGRESS.md), каталог — [docs/notifications.md](notifications.md)). Далее: 6.5 — расширенные интеграционные тесты жизненного цикла (включая приемку писем), 6.6 — актуализация документации и приемка. Реальные платежные интеграции и внешние службы доставки исключены из V1.
 - Этапы 9–10: группы Commerce Client/composables и страницы витрины (каталог, корзина, checkout, авторизация, личный кабинет; страницы писем — `/reset-password`, `/account/order-transfer` — контракт ссылок в [docs/notifications.md](notifications.md)).
 
 Каждый новый модуль обязан сопровождаться разделом в этом файле.
 
-## Admin API: уведомления (штатный, этап 5.2.3)
+## Admin API: уведомления (штатный, этапы 5.2.3 и 6.4)
 
-С этапа 5.2.3 в БД появляются строки уведомлений (штатный Notification Module); их читает штатный Admin API (только администраторы):
+С этапа 5.2.3 в БД появляются строки уведомлений (штатный Notification Module; с этапа 6.4 — также транзакционные письма заказа); их читает штатный Admin API (только администраторы):
 
 - `GET /admin/notifications` (Bearer JWT администратора) — список уведомлений; фильтры `to`, `template`, `trigger_type`, `resource_id`, `channel`; поля по умолчанию включают `data` (в нем хранятся одноразовые токены, необходимые для отправки письма; Store API уведомления не раскрывает — см. «Ограничения безопасности» в [docs/notifications.md](notifications.md)).
 - `GET /admin/notifications/{id}` — одно уведомление.
@@ -1825,6 +1825,7 @@ curl -X POST 'http://localhost:9000/auth/user/emailpass' \
 - Частичный capture → заказ `payment_status: partially_captured`, `summary.paid_total` растет; полный (сумма остатка) → `captured`, `payment.captured_at` заполняется.
 - **Повторный capture после полного идемпотентен: 200 без новой записи** (no-op) — при любом `amount`.
 - Сверх авторизации (незавершенный capture) → 400 (сообщение выше); конкурентные capture сериализуются ядром (`SELECT … FOR UPDATE`).
+- Письмо покупателю «Оплата получена» отправляется на каждый подтвержденный capture (этап 6.4, [docs/notifications.md](notifications.md)); no-op повтор дубля письма не создает.
 
 ### 56. Refund, в том числе частичный (Admin)
 
@@ -1835,6 +1836,7 @@ curl -X POST 'http://localhost:9000/auth/user/emailpass' \
 - Сверх captured → 400: workflow — «You are not allowed to refund more than the captured amount»; модуль — «You cannot refund more than what is captured on the payment.» Повторный полный refund → 400 (двойной возврат невозможен).
 - **Идемпотентность повторных операций** (штатная): при передаче `idempotency_key` повторный запрос replay-ится (успешный — no-op), неудачный — resume, конкурентный незавершенный — 409; провайдер получает ключ идемпотентности. Refund-записи проходят статусы `pending → succeeded | failed` (неудачная сохраняется как soft-delete для безопасного retry).
 - Refund привязан к заказу через `order_payment_collection` (у платежа без заказа — 404).
+- Письмо покупателю «Возврат средств» отправляется на каждый refund, включая авто-возврат при отмене заказа (этап 6.4, [docs/notifications.md](notifications.md)).
 
 ### 57. Отмена заказа и авто-отмена/возврат платежа (Admin)
 
@@ -1900,6 +1902,7 @@ curl -X POST 'http://localhost:9000/auth/user/emailpass' \
 - `items` обязателен (отгружаемые количества); каждый `label` требует **все три поля**: `tracking_number`, `tracking_url`, `label_url` (safe URL) — без `label_url` → 400 (проверено).
 - Результат: у fulfillment заполняется `shipped_at`, метки сохраняются; `order.fulfillment_status` → `shipped` / `partially_shipped`.
 - Событие workflow: `shipment.created` `{id, no_notification}`.
+- Письмо покупателю «Заказ отправлен» — на shipment **с трек-номером и товарами именно этой отгрузки** (этап 6.4, [docs/notifications.md](notifications.md)); `no_notification: true` подавляет письмо.
 
 Возможные коды: 200; 400 (незавершенный/отмененный fulfillment, валидация).
 
@@ -1927,7 +1930,7 @@ fulfillment (метки времени): packed_at (создан) → shipped_at
                             → delivered_at (mark-as-delivered) | canceled_at (отмена)
 ```
 
-События для будущих уведомлений (6.4, эмиссия — `emitEventStep` в workflow): `order.fulfillment_created`, `shipment.created`, `delivery.created`, `order.fulfillment_canceled` — payload см. в маршрутах 60–63; создание заказа — `order.placed` `{id}`; отмена заказа — `order.canceled`. Полный перечень с условиями эмиссии — [docs/shipping.md](shipping.md).
+События (штатные workflow, живая эмиссия проверена 29.11.2026): `order.fulfillment_created`, `shipment.created`, `delivery.created`, `order.fulfillment_canceled` — payload см. в маршрутах 60–63; создание заказа — `order.placed` `{id}`; отмена заказа — `order.canceled`. Транзакционные письма покупателю (этап 6.4): «заказ отправлен» (shipment.created, с трек-номером), «заказ доставлен» (delivery.created), «заказ оформлен» (order.placed), «заказ отменен» (order.canceled) — каталог, payload и условия — [docs/notifications.md](notifications.md), [docs/shipping.md](shipping.md).
 
 ### Жизненный цикл платежа и статусы (проверено)
 
@@ -1943,6 +1946,6 @@ order.payment_status (агрегируется при чтении из колл
 ```
 
 - `payment_status` **отсутствует в Store-ответе complete** — читается `GET /store/orders/:id` (с proof `x-cart-id` для гостя, маршрут 39).
-- Событие workflow `payment.captured` / `payment.refunded` — payload `{id}` (id платежа), по исходникам 2.23; фактическая эмиссия живой шины проверяется в 6.4/6.5.
+- Событие workflow `payment.captured` / `payment.refunded` — payload `{id}` (id платежа); эмиссия подтверждена живой шиной 29.11.2026: `payment.captured` эмитируется на **каждый** запрос capture (включая no-op повтор после полного), `payment.refunded` — только на новые refund (replay не эмитируется). Письма «оплата получена»/«возврат средств» (этап 6.4) построены на этих событиях с идемпотентностью по id конкретной операции — [docs/notifications.md](notifications.md).
 - Гонка «два заказа с одной корзины» закрыта middleware 4.5; авторизация платежа — последний шаг `completeCartWorkflow` (компенсация отменяет платеж при провале дальнейших шагов).
 - `pp_system_default` (системный провайдер): всегда `authorized` (отказа/ожидания не бывает), capture/refund/cancel — no-op, webhook — `not_supported`; служебный механизм mark-as-paid и временный провайдер checkout до 6.2.

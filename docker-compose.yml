@@ -58,9 +58,11 @@ x-medusa-env: &medusa-env
   PAYMENT_DEMO_WEBHOOK_SECRET: ${PAYMENT_DEMO_WEBHOOK_SECRET:-}
   # Расписание job-а повторной доставки неудачных писем (cron; пусто —
   # раз в 5 минут), окно повторов — минуты (по умолчанию 15 ≈ TTL
-  # reset-токена). См. docs/notifications.md.
+  # reset-токена). Окно транзакционных писем (этап 6.4) — отдельно,
+  # по умолчанию 1440 = 24 ч. См. docs/notifications.md.
   NOTIFICATION_RETRY_CRON: ${NOTIFICATION_RETRY_CRON:-*/5 * * * *}
   NOTIFICATION_RETRY_WINDOW_MINUTES: ${NOTIFICATION_RETRY_WINDOW_MINUTES:-15}
+  NOTIFICATION_RETRY_TRANSACTIONAL_WINDOW_MINUTES: ${NOTIFICATION_RETRY_TRANSACTIONAL_WINDOW_MINUTES:-1440}
 
 services:
   # ── Инфраструктура ────────────────────────────────────────────────

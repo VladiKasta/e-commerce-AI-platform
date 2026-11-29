@@ -10,32 +10,42 @@ import { randomUUID } from "node:crypto"
 import { notificationsEnabled } from "../utils/notifications"
 
 /**
- * Scheduled job: повторная доставка неудачных email-уведомлений (этап 5.2.3).
+ * Scheduled job: повторная доставка неудачных email-уведомлений (этап 5.2.3;
+ * расширен этапом 6.4 — раздельные окна для писем с auth-токенами и
+ * транзакционных, решение №43 в docs/PROGRESS.md).
  *
- * Ядро Medusa эмитит auth.password_reset и order.transfer_requested через
- * emitEventStep без attempts — штатных ретраев СОБЫТИЯ на шине нет (1 попытка;
- * падение подписчика = warn). Подписчики ошибок не бросают: письмо фиксируется
- * штатным Notification Module как FAILURE с idempotency_key, но повторить
- * отправку некому — это и делает данный job.
+ * Ядро Medusa эмитит события уведомлений через emitEventStep без attempts —
+ * штатных ретраев СОБЫТИЯ на шине нет (1 попытка; падение подписчика =
+ * warn). Подписчики ошибок не бросают: письмо фиксируется штатным
+ * Notification Module как FAILURE с idempotency_key, но повторить отправку
+ * некому — это и делает данный job.
  *
  * Механизм — штатная идемпотентность Notification Module: повторный вызов
  * createNotifications с тем же idempotency_key при status=FAILURE повторяет
- * отправку той же строки (без дублей). Окно ограничено (по умолчанию 15 минут
- * ≈ TTL reset-токена): мертвые ссылки не рассылаются, «неконтролируемой
- * рассылки» нет — фиксированный получатель, фиксированное тело, счет попыток
- * ограничен окном/расписанием. Перенос заказа токеном TTL не ограничен, но
- * окно то же — пользователь может запросить перенос повторно.
+ * отправку той же строки (без дублей). Окно ограничено и различается по
+ * типу письма (классификация по префиксу idempotency_key):
+ *  - письма с auth-токенами (password-reset, order-transfer) — окно
+ *    NOTIFICATION_RETRY_WINDOW_MINUTES (по умолчанию 15 ≈ TTL reset-токена):
+ *    мертвые ссылки не рассылаются, срок повторной доставки auth-токенов
+ *    НЕ увеличивается;
+ *  - транзакционные письма (order-placed, order-canceled, payment-captured,
+ *    payment-refunded, order-shipped, order-delivered) — окно
+ *    NOTIFICATION_RETRY_TRANSACTIONAL_WINDOW_MINUTES (по умолчанию 1440 =
+ *    24 ч): у этих писем нет одноразовых токенов и срока годности, потеря
+ *    письма о заказе недопустима при кратком сбое SMTP.
  *
  * Параллельные запуски исключены штатным Locking Module (прием 3.6.2):
  * race «два воркера читают FAILURE одновременно → оба отправляют» (известный
  * TODO ядра) закрыт пропуском запуска при занятом lock-е.
  *
- * Расписание — NOTIFICATION_RETRY_CRON (по умолчанию раз в 5 минут),
- * окно — NOTIFICATION_RETRY_WINDOW_MINUTES (по умолчанию 15).
+ * Расписание — NOTIFICATION_RETRY_CRON (по умолчанию раз в 5 минут).
  */
 
 const LOCK_KEY = "notification-retry-job"
 const LOCK_EXPIRE_SECONDS = 240
+
+/** Префиксы idempotency_key писем с одноразовыми auth-токенами. */
+const TOKEN_KEY_PREFIXES = ["password-reset:", "order-transfer:"]
 
 export const config = {
   name: "notification-retry",
@@ -54,6 +64,23 @@ type NotificationRow = NotificationTypes.NotificationDTO & {
   idempotency_key?: string | null
 }
 
+function windowMinutesFor(notification: NotificationRow): number {
+  const key = notification.idempotency_key ?? ""
+  const isTokenLetter = TOKEN_KEY_PREFIXES.some((prefix) =>
+    key.startsWith(prefix)
+  )
+  return isTokenLetter
+    ? Number.parseInt(
+        process.env.NOTIFICATION_RETRY_WINDOW_MINUTES || "15",
+        10
+      )
+    : Number.parseInt(
+        process.env.NOTIFICATION_RETRY_TRANSACTIONAL_WINDOW_MINUTES ||
+          "1440",
+        10
+      )
+}
+
 async function retryFailedNotifications(
   container: MedusaContainer,
   logger: Logger
@@ -62,23 +89,22 @@ async function retryFailedNotifications(
     Modules.NOTIFICATION
   )
 
-  const windowMinutes = Number.parseInt(
-    process.env.NOTIFICATION_RETRY_WINDOW_MINUTES || "15",
-    10
-  )
-  const since = new Date(Date.now() - windowMinutes * 60_000)
+  const since = new Date(Date.now() - 24 * 60 * 60_000)
 
   // Статусного фильтра в публичном контракте FilterableNotificationProps нет,
-  // поэтому фильтрация по статусу выполняется в памяти по свежему окну.
+  // поэтому фильтрация по статусу/окну выполняется в памяти. Окна коротких
+  // повторов (15 мин) покрываются суточной выборкой.
   const recent = (await notificationService.listNotifications(
     { created_at: { $gte: since.toISOString() } },
-    { order: { created_at: "ASC" }, take: 100 }
+    { order: { created_at: "ASC" }, take: 200 }
   )) as NotificationRow[]
   const failed = recent.filter(
     (notification) =>
       notification.status === "failure" &&
       notification.idempotency_key !== null &&
-      notification.idempotency_key !== undefined
+      notification.idempotency_key !== undefined &&
+      Date.now() - new Date(notification.created_at).getTime() <=
+        windowMinutesFor(notification) * 60_000
   )
   if (!failed.length) {
     return { retried: 0, sent: 0 }
@@ -104,7 +130,7 @@ async function retryFailedNotifications(
       sent += 1
     } catch (error) {
       // Ожидаемо при по-прежнему недоступном SMTP: строка остается FAILURE
-      // и будет повторена в следующем запуске, пока не истечет окно.
+      // и будет повторена в следующем запуске, пока не истечет её окно.
       const message = error instanceof Error ? error.message : String(error)
       logger.warn(`[Notification retry] повтор не удался: ${message}`)
     }

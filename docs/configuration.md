@@ -82,9 +82,9 @@
 | `ADMIN_EMAIL` | `admin@example.com` | да | вручную | private | Email администратора Medusa Admin; создается один раз, повторно не пересоздается. |
 | `ADMIN_PASSWORD` | — | да | [auto] | private | Пароль администратора (hex, 16 символов; минимум 8). Передается только init-контейнеру. |
 
-## Email-уведомления (этап 5.2.3)
+## Email-уведомления (этапы 5.2.3 и 6.4)
 
-Доставка одноразовых токенов (сброс пароля, перенос заказа) через штатный Notification Module Medusa с провайдером `notification-smtp`. Полная архитектура, шаблоны и обработка ошибок — [docs/notifications.md](notifications.md). SMTP-credentials передаются только backend-контейнерам и никогда не попадают в storefront.
+Доставка одноразовых токенов (сброс пароля, перенос заказа) и транзакционных писем заказа (оформлен, оплата получена, отменен, возврат, отправлен, доставлен) через штатный Notification Module Medusa с провайдером `notification-smtp`. Полная архитектура, каталог событий и шаблонов, обработка ошибок — [docs/notifications.md](notifications.md). SMTP-credentials передаются только backend-контейнерам и никогда не попадают в storefront.
 
 | Переменная | Значение по умолчанию | Обязательна | Заполнение | Доступ | Назначение |
 |---|---|---|---|---|---|
@@ -97,7 +97,8 @@
 | `SMTP_FROM_EMAIL` | `no-reply@localhost` | да (при `NOTIFICATION_ENABLED=true`) | вручную | private | Адрес отправителя писем. |
 | `SMTP_FROM_NAME` | `STORE_NAME` | нет | вручную | private | Имя отправителя. |
 | `NOTIFICATION_RETRY_CRON` | `*/5 * * * *` | нет | вручную | private | Расписание scheduled job-а повторной доставки неудачных писем (cron). |
-| `NOTIFICATION_RETRY_WINDOW_MINUTES` | `15` | нет | вручную | private | Окно повторов в минутах (≈ TTL reset-токена 15 мин — мертвые ссылки не рассылаются). |
+| `NOTIFICATION_RETRY_WINDOW_MINUTES` | `15` | нет | вручную | private | Окно повторов писем с одноразовыми auth-токенами в минутах (≈ TTL reset-токена 15 мин — мертвые ссылки не рассылаются; срок повторной доставки auth-токенов не увеличивается). |
+| `NOTIFICATION_RETRY_TRANSACTIONAL_WINDOW_MINUTES` | `1440` | нет | вручную | private | Окно повторов транзакционных писем (заказ/оплата/возврат/отправка/доставка) в минутах; 1440 = 24 ч (этап 6.4). |
 | `MAILPIT_ENABLED` | `true` | да | вручную | — | Запуск Mailpit в локальном окружении (make init/up/dev; compose profile). **`false` в production** (валидатор запрещает `true` при `NODE_ENV=production`). |
 | `MAILPIT_UI_PORT` | `8025` | нет | вручную | — | Порт Web UI Mailpit на хосте (только `127.0.0.1`). |
 

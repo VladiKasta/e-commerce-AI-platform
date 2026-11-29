@@ -265,6 +265,16 @@ if (Number.isNaN(Number.parseInt(retryWindow, 10)) || Number.parseInt(retryWindo
     `NOTIFICATION_RETRY_WINDOW_MINUTES должен быть целым числом минут ≥1, получено: "${retryWindow}"`
   )
 }
+const transactionalRetryWindow =
+  config.NOTIFICATION_RETRY_TRANSACTIONAL_WINDOW_MINUTES?.trim() ?? "1440"
+if (
+  Number.isNaN(Number.parseInt(transactionalRetryWindow, 10)) ||
+  Number.parseInt(transactionalRetryWindow, 10) < 1
+) {
+  errors.push(
+    `NOTIFICATION_RETRY_TRANSACTIONAL_WINDOW_MINUTES должен быть целым числом минут ≥1, получено: "${transactionalRetryWindow}"`
+  )
+}
 
 // ── Initialization ────────────────────────────────────────────────────
 const seedDemoData = requireValue("SEED_DEMO_DATA", "флаг демо-данных")

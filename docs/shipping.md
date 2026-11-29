@@ -175,18 +175,18 @@ not_fulfilled → partially_fulfilled → fulfilled
 
 Состояние fulfillment выражается **метками времени** (поля `status` у fulfillment в 2.23 нет): `packed_at` (создан) → `shipped_at` (shipment) → `delivered_at` (mark-as-delivered) | `canceled_at`.
 
-События для будущих уведомлений (этап 6.4; эмиссия — штатный `emitEventStep` в workflow ядра, проверено по исходникам 2.23; payload минимальный — подписчикам нужен резолвинг данных через Query API):
+События уведомлений (этап 6.4; эмиссия — штатный `emitEventStep` в workflow ядра, проверена живой шиной 29.11.2026; payload минимальный — подписчики резолвят данные через Query API; полный каталог и семантика писем — [docs/notifications.md](notifications.md)):
 
 | Событие | Когда | Payload |
 |---|---|---|
-| `order.placed` | complete корзины | `{id}` — id заказа |
-| `order.fulfillment_created` | создание отгрузки | `{order_id, fulfillment_id, no_notification}` |
-| `shipment.created` | отправление (трек-номер) | `{id, no_notification}` — id fulfillment |
-| `delivery.created` | отметка о доставке | `{id}` — id fulfillment |
-| `order.fulfillment_canceled` | отмена отгрузки | `{order_id, fulfillment_id, no_notification}` |
-| `order.canceled` | отмена заказа | `{id}` |
+| `shipment.created` | отправление (трек-номер) | `{id: fulfillment_id, no_notification?}` |
+| `delivery.created` | отметка о доставке | `{id: fulfillment_id, no_notification?}` |
+| `order.fulfillment_created` | создание отгрузки | `{order_id, fulfillment_id, no_notification?}` — письмо не отправляется |
+| `order.fulfillment_canceled` | отмена отгрузки | `{order_id, fulfillment_id, no_notification?}` — письмо не отправляется |
 
-`no_notification` — флаг «не уведомлять» (передается в запросах Admin API). Модельные события модуля fulfillment (`fulfillment.created`, `fulfillment.updated`, `service-zone.*`, `shipping-option.*` — kebab-case, минимум данных `{id}`) и модельные события заказа (`order.placed` и др. из Order Module) также эмитируются шиной. Уведомления **не реализованы на этапе 6.3** — это этап 6.4.
+Письма «Заказ отправлен» (с трек-номером и товарами конкретной отгрузки) и «Заказ доставлен» реализованы подписчиками `backend/src/subscribers/order-shipped.ts` и `order-delivered.ts`; `no_notification: true` в запросе Admin API подавляет письмо.
+
+Модельные события модуля fulfillment (`fulfillment.created/updated`, `service-zone.*`, `shipping-option.*` — kebab-case, минимум данных `{id}`) и модельные события заказа (имя с префиксом модуля — `order.order.*`) также эмитируются шиной; для уведомлений не используются.
 
 ## Рабочие примеры (curl)
 
@@ -235,7 +235,7 @@ curl "http://localhost:9000/store/orders/order_01M8…?fields=+fulfillments,+ful
 
 ## Ограничения Medusa 2.23 (зафиксировано)
 
-- **Трек-номера не раскрываются Store API**: allowlist полей заказа не пропускает вложенные поля `fulfillments` (`labels` отсутствуют при любом синтаксисе `fields` — проверено). Покупатель видит статусы и метки времени; трек — только Admin. Если витрине нужен трек — минимальное расширение API по образцу guards (с обоснованием в PROGRESS) на этапе 9.
+- **Трек-номера не раскрываются Store API**: allowlist полей заказа не пропускает вложенные поля `fulfillments` (`labels` отсутствуют при любом синтаксисе `fields` — проверено). Покупатель видит статусы и метки времени; трек — только Admin и **транзакционные письма этапа 6.4** ([docs/notifications.md](notifications.md)) — письмо «заказ отправлен» содержит трек-номер и ссылку отслеживания из labels. Если витрине (этап 9) понадобится трек на странице заказа — минимальное read-only расширение по образцу guards с обоснованием в PROGRESS: предложение-подэтап **6.4.1** зафиксирован в [ROADMAP.md](ROADMAP.md) (переиспользование защиты заказов 5.2.1, только разрешенные поля, поддержка частичных отгрузок).
 - **`order.fulfillment_status: canceled` после отмены отгрузок** — отмена единственного fulfillment помечает заказ `canceled` (не `not_fulfilled`); статус восстанавливается новыми отгрузками (проверено).
 - **У fulfillment нет поля `status`** — только метки времени `packed_at/shipped_at/delivered_at/canceled_at`.
 - **`provider_id` нельзя передать в `POST /admin/orders/:id/fulfillments`** (unrecognized field, 400) — провайдер берется из shipping option заказа.
@@ -267,7 +267,7 @@ Composable витрины **не реализуется на этапе 6.3** (B
 5. **Получение доступных способов**: `GET /store/shipping-options?cart_id=` — без изменений: опции провайдера появляются в списке, если провайдер включен складу канала, зона соответствует адресу, правила пройдены.
 6. **Создание отправления и отмена**: `POST /admin/orders/:id/fulfillments` вызывает `provider.createFulfillment` (итоговое состояние отправления — в `fulfillment.data`, трек — в `labels`); `…/cancel` → `provider.cancelFulfillment` (идемпотентность отмены — на провайдере). Отгрузка/трек/доставка — штатные shipment-операции (маршруты 61–63) поверх данных провайдера.
 7. **Webhook внешнего сервиса** (обновление статусов, печатные формы): свой маршрут `POST /hooks/fulfillment/<имя>` в `backend/src/api` (по образцу штатного `/hooks/payment/:provider`): проверка подписи провайдера над raw body, идемпотентность по внешнему id, обновление fulfillment через сервис модуля (`updateFulfillment`) и/или события. Задокументируйте маршрут в [docs/api.md](api.md) в том же изменении (правило AGENTS.md).
-8. **Трек-номер**: сохраняйте штатно в `labels` (shipment) — администратор видит их в Medusa Admin; для показа покупателю учтите ограничение Store API (выше) и при необходимости минимальное расширение по образцу guards.
+8. **Трек-номер**: сохраняйте штатно в `labels` (shipment) — администратор видит их в Medusa Admin, покупателю их доставляет письмо «Заказ отправлен» (штатный канал этапа 6.4, [docs/notifications.md](notifications.md)); для показа на витрине учтите ограничение Store API (выше) и при необходимости минимальное расширение по образцу guards (предложение 6.4.1).
 9. **Расширяемость витрины**: специфичные данные (пункты выдачи, выбор окна доставки) — через `data` метода доставки (`validateFulfillmentData` провайдера валидирует и хранит их); composable-слой этапа 9 работает поверх тех же Store API, специфичный адаптер — только UI выбора ПВЗ.
 10. **Проверка**: живые сценарии по образцу 6.3 (листинг/выбор/подмена/пересчет/отгрузка/отмена) + автотесты по образцу `store-shipping.spec.ts`; seed сторонние опции не удаляет — свои демонстрационные набирайте через Medusa Admin или свой seed-скрипт.
 
