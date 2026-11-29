@@ -6,7 +6,36 @@
 - серверные секреты не используются; браузеру доступны только `runtimeConfig.public` и publishable API key;
 - composables не зависят от UI-библиотек.
 
-> **Контракты composables этапа 9** (`useAuth`, `useCustomer`, `useOrders`, `useCart`, `useCheckout`, `usePayment` — ответственность, используемые API, ограничения и требование серверного хранения JWT/session/cart_id через HttpOnly cookies + Nitro BFF) зафиксированы приемкой этапа 5 — [docs/auth.md](auth.md), раздел «Контракты composables этапа 9»; `useShipping` и `useOrderTracking` (отслеживание отгрузок, этап 6.4.1) — [docs/shipping.md](shipping.md), раздел «Требования к будущим composables этапа 9». Реализация — этап 9 (не раньше).
+> **Контракты composables этапа 9** (`useAuth`, `useCustomer`, `useOrders`, `useOrderTracking`, `useCart`, `useCheckout`, `usePayment`, `useShipping`) зафиксированы приемками этапов 5.4 и 6.6 — см. раздел [«Контракты composables этапа 9»](#контракты-composables-этапа-9-зафиксированы) ниже; детальные контракты — [docs/auth.md](auth.md), раздел «Контракты composables этапа 9», и [docs/shipping.md](shipping.md), раздел «Требования к будущим composables этапа 9». Реализация — этап 9 (не раньше); на этапах 4–8 composables корзины/checkout/платежей/доставки/заказов не реализуются (Backend First, Frontend Last).
+
+---
+
+## Контракты composables этапа 9 (зафиксированы)
+
+Зафиксированы приемкой 5.4 (`useAuth`/`useCustomer`/`useOrders`/`useCart`/`useCheckout`/`usePayment` — [docs/auth.md](auth.md)) и приемкой 6.6 (`useShipping`/`useOrderTracking` — [docs/shipping.md](shipping.md); сводка ниже). Витрина реализует их на этапе 9; сейчас это **требования к будущему коду, не существующий API**. Разработчик витрины не добавляет собственных методов в обход этих контрактов без фиксации в PROGRESS.md.
+
+### Общие требования (все composables этапа 9)
+
+- **Транспорт**: существующий Commerce Client ([docs/commerce-client.md](commerce-client.md)) + серверный Nitro BFF для операций с credentials ([docs/auth.md](auth.md), раздел «Серверное хранение credentials»); все ошибки нормализуются в `CommerceError` (`statusCode`, `code`, `message`).
+- **Секреты — только на сервере**: JWT, session cookie, `cart_id` — httpOnly-cookie/серверная сессия Nuxt; никогда — localStorage, URL, `useState`/payload SSR. Пароли не сохраняются ни в каком виде.
+- **SSR-совместимость**: реактивное состояние — через `useState`; в состоянии нет секретов (после payload-сериализации их видеть нельзя).
+- **Суммы, итоги, наличие — только серверные**: composables не принимают и не кэшируют клиентские цены как источник истины; после каждой операции корзины состояние перечитывается.
+- **Ошибки доступа**: 404 на защищенных ресурсах — ожидаемый кейс «нет доступа/не существует» (не ошибка сервера, без раскрытия деталей); 401 на `/store/orders` — кейс «гость»; 429 — временный (окно истечет, показать ожидание по `Retry-After`).
+
+### Сводный реестр (методы, вход/выход, ключевые ограничения)
+
+| Composable | Методы (зафиксированная поверхность) | Вход → выход | Ключевые ограничения и безопасность |
+|---|---|---|---|
+| **`useAuth()`** | `register` (два шага), `login`, `logout`, `refresh`, реактивные `loggedIn`/`customer` | `{email, password}` → серверная сессия; `me` через `useCustomer` | credentials — только через BFF; JWT/session — HttpOnly; вход не различает несуществующий email (401 одинаков) |
+| **`useCustomer()`** | `me()`, `update(profile)`, адреса: `list`/`create`/`update`/`remove` + дефолты | профиль → `{customer}`; адреса → `{addresses}` | только свои данные (API фильтрует сам); email не редактируется (400) — поле в UI не предлагать |
+| **`useCart()`** | `getOrCreate()`, `updateContact(email, address)`, `addItem(variantId, qty)`, `updateItem(lineId, qty)`, `removeItem(lineId)`, `promotions(apply/remove)`, `claim()` | операции корзины → актуальная `{cart}` с серверными totals | `cart_id` — только серверно; после claim — обновление владельца; конкурентное изменение не теряет позиции; подмена цен невозможна (сервер игнорирует) |
+| **`useCheckout()`** | шаги: `email/адрес → доставка → payment collection/session → complete()`; блокировка повторной отправки complete; подтверждение заказа из ответа complete | complete → `{type:"order", order}` | email обязателен до complete (валидирует витрина, не сервер); payment collection — после финального состава корзины; после complete сохраненный `cart_id` заменяется; повторное чтение гостевого заказа — заголовок `x-cart-id` (серверно) |
+| **`usePayment()`** | `providers(regionId)`, `select(providerId, data?)`, `status` платежа заказа | список региона → выбор сессии → `payment_status` заказа | только провайдеры региона (`GET /store/payment-providers`); `client_data` без секретов; COD `authorized` ≠ оплачено (не показывать «оплачено»); demo-pending → заказ `awaiting`; изменение состава корзины удаляет сессии — выбор заново |
+| **`useShipping()`** | `options(cartId)`, `select(optionId)`; реактивные `shippingTotal`/`selectedOption` | `{shipping_options[]}` (id, name, amount, insufficient_inventory) → обновленная корзина | суммы — только серверные (`amount` игнорируется); опции с `insufficient_inventory: true` — недоступны; пустой список = доставка недоступна для адреса (сообщение, не падение); после операций корзины состояние перечитывается (метод мог быть пересчитан или удален ядром) |
+| **`useOrders()`** | `list(limit, offset)`, `get(orderId)` | `{orders, count}` / `{order}` | только авторизованный покупатель (серверный фильтр); гостевые заказы в историю «не подтягиваются» — только штатный transfer; `payment_status`/`fulfillment_status` — из полей заказа |
+| **`useOrderTracking()`** | `tracking(orderId)` | `{order_id, fulfillments[]}` (status, даты, items[], labels[]) | право доступа — то же, что `useOrders().get` (JWT владельца или серверный `x-cart-id` гостя); статус показывает поле `status` маршрута (витрина не вычисляет его сама); `tracking_url` кликабельна только при не-`null`; внутренние данные отгрузок маршрутом не возвращаются; контракт — [docs/shipping.md](shipping.md) |
+
+Детали по каждому (реализуемые API-маршруты, тела, обработка ошибок) — [docs/auth.md](auth.md) и [docs/shipping.md](shipping.md); последовательность checkout — [docs/checkout.md](checkout.md).
 
 ---
 

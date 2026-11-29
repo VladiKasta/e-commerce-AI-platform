@@ -120,7 +120,7 @@ docker compose run --rm --no-deps storefront pnpm vitest run \
 2. Seed актуален (регион, dems-товары, способы оплаты/доставки): `make init` или `make seed` идемпотентны.
 3. Mailpit включен (`MAILPIT_ENABLED=true`) — письма читаются тестами уведомлений; без него эти спеки **пропускаются** (`describe.skipIf`), а не падают.
 4. `PAYMENT_DEMO_WEBHOOK_SECRET` в корневом `.env` (генерируется `make init`).
-5. Остатки демо-варианта STICKER-PACK > 0: спеки отгрузок восстанавливают его в `afterAll`, но нулевой остаток до прогона не восстановится самим прогоном — при необходимости пополните штатным Admin API (`POST /admin/inventory-items/:id/location-levels/:location_id`, поле `stocked_quantity`); seed остатки не перезаписывает.
+5. Остатки демо-вариантов **STICKER-PACK** и **TEE-BASIC-OS** достаточны для прогона: спеки отгрузок восстанавливают списываемые единицы STICKER-PACK в `afterAll`, но нулевой остаток до прогона сам прогон не восстановит; `store-shipping.spec.ts` в рамках одного прогона держит до **7 одновременных резервирований TEE-BASIC-OS** (резервирования не списывают остаток — списывает только shipment — но проверка наличия считает `stocked − reserved`), поэтому остаток TEE-BASIC-OS должен быть не ниже этого числа (seed-10). При необходимости пополните штатным Admin API (`POST /admin/inventory-items/:id/location-levels/:location_id` — второй параметр — **id склада** `sloc_…`, не уровня; поле `stocked_quantity`); seed остатки не перезаписывает.
 
 ## Fixtures и очистка данных
 
@@ -226,7 +226,7 @@ afterAll(async () => {
 
 1. **Читайте вывод failing-теста**: витест печатает ожидание/факт и HTTP-статусы; `beforeAll`-падение почти всегда = отсутствующая переменная окружения или поднятый не весь стек.
 2. **ECONNREFUSED на `localhost:9000`/`medusa:9000`**: backend перезапускался во время прогона (`medusa develop` перезапускает сервер при каждой правке исходников в bind-mount) — **не правьте backend во время прогона тестов**; повторите после «Server is ready».
-3. **`insufficient_inventory`**: остаток демо-варианта исчерпан (shipment списывает необратимо) — пополните через Admin API (см. выше), либо прогон упал между `beforeAll` и `afterAll` и не восстановил остаток.
+3. **`insufficient_inventory`**: остаток демо-варианта исчерпан (shipment списывает необратимо) или ниже числа одновременных резервирований прогона (TEE-BASIC-OS в `store-shipping.spec.ts` — см. «Подготовка окружения», п. 5) — пополните через Admin API (см. выше), либо прогон упал между `beforeAll` и `afterAll` и не восстановил остаток.
 4. **429 на auth-маршрутах**: исчерпаны IP-бакеты rate limiting — окно скользящее (60 с), подождите; `store-auth-ratelimit` всегда выполняется последним именно поэтому.
 5. **Письма не находятся**: Mailpit не поднят (`make test` поднимает сам) либо письмо осталось в `failure` (SMTP недоступен) — смотрите `docker compose logs medusa` (job `notification-retry` доставляет в свое окно).
 6. **Логи backend**: `docker compose logs medusa --since 10m`; подписчики ошибок не бросают — их сбои видны в логе (`payment.captured(...)` / «Не удалось создать уведомление»).
