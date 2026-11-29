@@ -94,6 +94,12 @@
   - [58. Mark-as-paid и авторизация отложенной сессии (Admin)](#58-mark-as-paid-и-авторизация-отложенной-сессии-admin)
   - [59. Webhook провайдера](#59-webhook-провайдера)
   - [Жизненный цикл платежа и статусы (проверено)](#жизненный-цикл-платежа-и-статусы-проверено)
+- [Доставка и fulfillment: Admin API (штатные маршруты, этап 6.3)](#доставка-и-fulfillment-admin-api-штатные-маршруты-этап-63)
+  - [60. Создание fulfillment (отгрузки)](#60-создание-fulfillment-отгрузки)
+  - [61. Shipment (отправление с трек-номером)](#61-shipment-отправление-с-трек-номером)
+  - [62. Отмена fulfillment](#62-отмена-fulfillment)
+  - [63. Отметка о доставке и чтение fulfillments](#63-отметка-о-доставке-и-чтение-fulfillments)
+  - [Жизненный цикл fulfillment и статусы (проверено)](#жизненный-цикл-fulfillment-и-статусы-проверено)
 - [Nuxt Server API](#nuxt-server-api)
   - [Health check витрины](#10-health-check-витрины)
 - [Справочно: аутентификация администратора](#11-аутентификация-администратора-справочно)
@@ -1256,22 +1262,40 @@ curl -X POST "http://localhost:9000/store/carts/cart_01M8EJM9QSQ571G9WXJFP228R1/
 
 ### 34. Способы доставки: список
 
-`GET /store/shipping-options?cart_id={cart_id}` — опции, доступные корзине (регион + shipping profile + провайдер).
+`GET /store/shipping-options?cart_id={cart_id}` — опции, доступные корзине: fulfillment set-ы складов канала продаж → service zone-ы, отфильтрованные по адресу (`country/province/city/postal`), правила опций и цены (Pricing Module, серверно).
+
+С этапа 6.3 seed создает три демонстрационных способа (решение №42 в [PROGRESS.md](PROGRESS.md); провайдер всех — штатный `manual_manual`):
 
 ```json
 {
   "shipping_options": [
-    { "id": "so_01M87JXH3WV1Q4QVEMWDGANTAT", "name": "Стандартная доставка", "amount": 500, "provider_id": "manual_manual" },
-    { "id": "so_01M87JXH3WM9ZVK4ZR3YAXSZN4", "name": "Экспресс-доставка", "amount": 990, "provider_id": "manual_manual" }
+    { "id": "so_01M87JXH3WV1Q4QVEMWDGANTAT", "name": "Стандартная доставка", "amount": 500,
+      "provider_id": "manual_manual", "insufficient_inventory": false },
+    { "id": "so_01M87JXH3WM9ZVK4ZR3YAXSZN4", "name": "Экспресс-доставка", "amount": 990,
+      "provider_id": "manual_manual", "insufficient_inventory": false },
+    { "id": "so_01M8KTG7YYQZAB5XDBV9QSTTKA", "name": "Самовывоз из магазина", "amount": 0,
+      "provider_id": "manual_manual", "insufficient_inventory": false }
   ]
 }
 ```
 
-Обе опции создаются seed; провайдер — штатный `manual_manual` (единственный включенный fulfillment provider). Возможные коды: 200; 400.
+- **География**: «Стандартная» и «Экспресс» — зона «Россия» (гео-зона `country ru`); «Самовывоз» — зона «Москва» (гео-зона `city`, fulfillment set типа `pickup` того же склада): адрес с другим городом (например, «Казань») **исключает самовывоз из списка** (проверено; выбранная ранее опция при этом удаляется из корзины ядром). Страна адреса вне региона отвергается ядром при обновлении корзины (400 «Country with code … is not within region …»).
+- **`amount`** — серверная рассчитанная цена опции для этой корзины. У «Стандартной доставки» к базовой цене 500 ₽ добавлена штатная **условная цена 0 ₽ при `item_total ≥ 5000 ₽`** (price rule на цене опции): ниже порога — 500, на пороге и выше — 0. Значения и порог редактируются в Medusa Admin (страница цен способа доставки) — [docs/shipping.md](shipping.md).
+- **`insufficient_inventory`** — `true`, если у какого-то товара корзины нет доступного остатка на складе опции (совет витрине скрыть/пометить опцию).
+- Опции без рассчитанной цены (нет цены для региона/валюты корзины) в ответ не попадают.
+
+Возможные коды: 200; 400.
 
 ### 35. Способ доставки корзины
 
 `POST /store/carts/{id}/shipping-methods` — тело `{ "option_id": "so_…" }`. Ответ — 200 с пересчитанными totals (`shipping_total: 500`, `total` вырос на сумму доставки — проверено). Возможные коды: 200; 400; 404.
+
+Фактическое поведение (этап 6.3, проверено):
+
+- **Сумма всегда серверная**: берется из `calculated_price` опции на момент запроса; поле `amount` в теле игнорируется (запрос с `amount: 1` создает метод с серверной ценой 500 — подмена невозможна). При изменении состава корзины сумма выбранного метода пересчитывается ядром (в т.ч. потеря права на бесплатную доставку: 0 → 500).
+- **Один метод на shipping profile**: выбор опции того же профиля (все демо-опции используют профиль по умолчанию) заменяет существующий метод — переключение «курьер → самовывоз» оставляет в корзине ровно один метод.
+- **Опция перепроверяется серверно**: гео-зона адреса, правила опции (`enabled_in_store`, `is_return`), связь с регионом и профилем. Невалидная опция → 400 `invalid_data` «Shipping Options are invalid for cart.».
+- **Смена адреса корзины** повторно валидирует выбранные методы: метод, чья зона перестала соответствовать адресу (например, самовывоз при переезде в другой город), **удаляется ядром** — покупатель выбирает способ заново (complete без доставки → 400 «No shipping method selected…»).
 
 ### 36. Пересчет налогов
 
@@ -1766,7 +1790,7 @@ curl -X POST 'http://localhost:9000/auth/user/emailpass' \
 ## Что будет добавлено на следующих этапах
 
 - Этап 5 — завершен ✅ (5.1–5.4, включая 5.3.1 — серверную защиту платежных коллекций и сессий).
-- Этап 6: **6.1 — аудит Payment Module ✅** (28.11.2026; контракт `AbstractPaymentProvider`, жизненный цикл/статусы, Admin API и webhook — маршруты 54–59; решение №41 в [PROGRESS.md](PROGRESS.md) зафиксировано до реализации). **6.2 — демонстрационные провайдеры ✅** (28.11.2026: `pp_cod_cash` — оплата при получении; `pp_demo_online` — тестовая онлайн-оплата с исходами success/decline/pending и подписанным webhook-ом; production-защита — условная регистрация + `validateOptions` + guard `payment-access.ts`; seed синхронизирует способы региона; [docs/payments.md](payments.md) создан). Далее: 6.3 — базовая доставка, 6.4 — платежные уведомления, 6.5 — расширенные интеграционные тесты жизненного цикла, 6.6 — актуализация `docs/payments.md` и приемка. Реальные платежные интеграции исключены из V1.
+- Этап 6: **6.1 — аудит Payment Module ✅** (28.11.2026; контракт `AbstractPaymentProvider`, жизненный цикл/статусы, Admin API и webhook — маршруты 54–59; решение №41 в [PROGRESS.md](PROGRESS.md) зафиксировано до реализации). **6.2 — демонстрационные провайдеры ✅** (28.11.2026: `pp_cod_cash` — оплата при получении; `pp_demo_online` — тестовая онлайн-оплата с исходами success/decline/pending и подписанным webhook-ом; production-защита — условная регистрация + `validateOptions` + guard `payment-access.ts`; seed синхронизирует способы региона; [docs/payments.md](payments.md) создан). **6.3 — базовые способы доставки ✅** (29.11.2026: три демо-способа — самовывоз 0 ₽ (pickup fulfillment set, зона «Москва»), курьерская 500 ₽ (зона «Россия») и бесплатная при `item_total ≥ 5000 ₽` через штатные условные цены; fulfillment Admin API — маршруты 60–63; аудит и решение №42 в [PROGRESS.md](PROGRESS.md), руководство — [docs/shipping.md](shipping.md)). Далее: 6.4 — транзакционные уведомления (события заказа/доставки в Notification Module), 6.5 — расширенные интеграционные тесты жизненного цикла, 6.6 — актуализация документации и приемка. Реальные платежные интеграции и внешние службы доставки исключены из V1.
 - Этапы 9–10: группы Commerce Client/composables и страницы витрины (каталог, корзина, checkout, авторизация, личный кабинет; страницы писем — `/reset-password`, `/account/order-transfer` — контракт ссылок в [docs/notifications.md](notifications.md)).
 
 Каждый новый модуль обязан сопровождаться разделом в этом файле.
@@ -1835,6 +1859,75 @@ curl -X POST 'http://localhost:9000/auth/user/emailpass' \
 - Штатный подписчик вызывает `provider.getWebhookActionAndData(payload)`; **события без `session_id` игнорируются** (защита от чужих событий), как и промежуточные действия (`pending`, `failed`, `canceled`, `requires_more`, `not_supported`); действия `authorized|captured` запускают штатный `processPaymentWorkflow`: автозавершение корзины → заказ, автокапчур, дооформление отложенной авторизации. Повторная доставка безопасна (идемпотентность authorize/capture).
 - **Проверка подписи — ответственность провайдера** (`getWebhookActionAndData` получает `rawData` и `headers`); суммы — серверные (capture из webhook ограничен авторизованной суммой).
 - **Демо-провайдер онлайн-оплаты (этап 6.2)**: `POST /hooks/payment/pp_demo_online` — тело `{"event_type":"authorized"|"captured","session_id":"payses_…","amount":<основные единицы>}`, подпись HMAC-SHA256 (hex) над raw body в заголовке `x-demo-signature` (секрет `PAYMENT_DEMO_WEBHOOK_SECRET` — только backend). Неверная подпись/формат → событие игнорируется без изменения состояния; `pending`-сессия подтверждается webhook-ом (заказ `awaiting` → `authorized` → `captured`), повторная доставка идемпотентна. Пример вызова и гарантии — [docs/payments.md](payments.md).
+
+## Доставка и fulfillment: Admin API (штатные маршруты, этап 6.3)
+
+Исполнение заказа после оформления — штатный Fulfillment Module Medusa; собственные маршруты не создаются (аудит и решение №42 — [PROGRESS.md](PROGRESS.md), руководство — [docs/shipping.md](shipping.md)). Все маршруты требуют JWT администратора. Полное описание сущностей (Stock Location, Fulfillment Set, Service Zone, Shipping Option) — [docs/shipping.md](shipping.md); настройка — Medusa Admin → Settings → Localization → Location & Shipping.
+
+### 60. Создание fulfillment (отгрузки)
+
+`POST /admin/orders/{id}/fulfillments` — тело:
+
+```json
+{
+  "location_id": "sloc_01M87JXH1CQ1A8VKZDYFBDMHNK",
+  "items": [ { "id": "ordli_01M8KTGZH5VY2XNKW2R6Z0QMDZ", "quantity": 1 } ]
+}
+```
+
+- `items[]` — **позиции заказа** (`id` = order item id) с отгружаемым количеством → частичная отгрузка (1 из 3) или полная (все позиции с их количеством). `items` обязателен и непуст; `provider_id` передавать нельзя (unrecognized field, 400 — проверено).
+- `location_id` — склад отгрузки; `no_notification` — флаг для уведомлений (6.4); `delivery_address`/`metadata` — опционально.
+- Ответ — 200 с заказом; `order.fulfillment_status`: `not_fulfilled → partially_fulfilled → fulfilled`.
+- Событие workflow: `order.fulfillment_created` `{order_id, fulfillment_id, no_notification}`.
+
+Возможные коды: 200; 400 (валидация, отмена заказа).
+
+### 61. Shipment (отправление с трек-номером)
+
+`POST /admin/orders/{id}/fulfillments/{fulfillment_id}/shipments` — тело:
+
+```json
+{
+  "items": [ { "id": "ordli_01M8KTGZH5VY2XNKW2R6Z0QMDZ", "quantity": 1 } ],
+  "labels": [ {
+    "tracking_number": "RU-6300-EXAMPLE",
+    "tracking_url": "https://track.example.com/RU-6300-EXAMPLE",
+    "label_url": "https://label.example.com/RU-6300-EXAMPLE.pdf"
+  } ]
+}
+```
+
+- `items` обязателен (отгружаемые количества); каждый `label` требует **все три поля**: `tracking_number`, `tracking_url`, `label_url` (safe URL) — без `label_url` → 400 (проверено).
+- Результат: у fulfillment заполняется `shipped_at`, метки сохраняются; `order.fulfillment_status` → `shipped` / `partially_shipped`.
+- Событие workflow: `shipment.created` `{id, no_notification}`.
+
+Возможные коды: 200; 400 (незавершенный/отмененный fulfillment, валидация).
+
+### 62. Отмена fulfillment
+
+`POST /admin/orders/{id}/fulfillments/{fulfillment_id}/cancel` — тело `{}`. Результат: у fulfillment заполняется `canceled_at`, зарезервированное количество возвращается. **Особенность 2.23 (проверено)**: отмена единственного fulfillment переводит `order.fulfillment_status` в **`canceled`** (не `not_fulfilled`); статус восстанавливается созданием новой отгрузки. Отмена отгруженного/доставленного fulfillment → 400. Событие: `order.fulfillment_canceled`.
+
+Возможные коды: 200; 400.
+
+### 63. Отметка о доставке и чтение fulfillments
+
+`POST /admin/orders/{id}/fulfillments/{fulfillment_id}/mark-as-delivered` — тело `{}` (или `{"no_notification": true}`): заполняет `delivered_at`; `order.fulfillment_status` → `delivered`/`partially_delivered`. Работает и для еще не отгруженного fulfillment (сценарий «самовывоз вручили сразу»). Событие: `delivery.created` `{id}`. Возможные коды: 200; 400.
+
+Чтение: `GET /admin/fulfillments` (список, фильтры) и `GET /admin/orders/{id}?fields=+fulfillment_status,*fulfillments,*fulfillments.labels`. **У fulfillment в 2.23 нет поля `status`** — состояние выражается метками времени `packed_at` / `shipped_at` / `delivered_at` / `canceled_at` (проверено; `packed_at` заполняется при создании).
+
+**Store API (доступная покупателю информация)**: `GET /store/orders/{id}?fields=+fulfillments,+fulfillment_status` (гостевой заказ — с proof `x-cart-id`, маршрут 39) возвращает `fulfillment_status` и `fulfillments[]` с метками времени, но **без `labels` (трек-номеров)** — allowlist Store API 2.23 не раскрывает вложенные поля fulfillments ни одним синтаксисом `fields` (проверено). Трек-номера видит только администратор (Medusa Admin/Admin API); витрина на этапе 9 показывает статусы отгрузки без трека.
+
+### Жизненный цикл fulfillment и статусы (проверено)
+
+```text
+order.fulfillment_status: not_fulfilled → partially_fulfilled → fulfilled
+                          → partially_shipped → shipped → partially_delivered → delivered
+                          | canceled (после отмены fulfillments — особенность 2.23)
+fulfillment (метки времени): packed_at (создан) → shipped_at (shipment)
+                            → delivered_at (mark-as-delivered) | canceled_at (отмена)
+```
+
+События для будущих уведомлений (6.4, эмиссия — `emitEventStep` в workflow): `order.fulfillment_created`, `shipment.created`, `delivery.created`, `order.fulfillment_canceled` — payload см. в маршрутах 60–63; создание заказа — `order.placed` `{id}`; отмена заказа — `order.canceled`. Полный перечень с условиями эмиссии — [docs/shipping.md](shipping.md).
 
 ### Жизненный цикл платежа и статусы (проверено)
 

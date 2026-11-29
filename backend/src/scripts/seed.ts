@@ -23,6 +23,7 @@ import {
   linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
   updateRegionsWorkflow,
+  updateShippingOptionsWorkflow,
   updateStoresWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { readEnvFile, upsertEnvValue } from "./lib/update-env-file"
@@ -37,7 +38,13 @@ import { readEnvFile, upsertEnvValue } from "./lib/update-env-file"
  *    pp_demo_online вне production; служебный pp_system_default
  *    покупателю не предлагается);
  *  - налоговый регион;
- *  - склад, fulfillment set, зону доставки и тестовые способы доставки;
+ *  - доставку этапа 6.3 (штатные сущности Medusa, решение №42):
+ *    fulfillment set «shipping» с зоной «Россия» (гео-зона country ru)
+ *    и опциями «Стандартная доставка» / «Экспресс-доставка»,
+ *    fulfillment set «pickup» с зоной «Москва» (гео-зона city) и
+ *    опцией «Самовывоз из магазина», плюс штатную условную цену
+ *    0 ₽ у «Стандартной доставки» при item_total ≥ порога
+ *    бесплатной доставки;
  *  - при SEED_DEMO_DATA=true — категории, демо-товары и остатки.
  *
  * Повторный запуск никогда не создает дубликаты и не удаляет существующие
@@ -52,9 +59,65 @@ const REGION_NAME = "Россия"
 const STOCK_LOCATION_NAME = "Основной склад"
 const FULFILLMENT_SET_NAME = "Доставка основного склада"
 const SERVICE_ZONE_NAME = "Россия"
+const PICKUP_SET_NAME = "Самовывоз основного склада"
+const PICKUP_ZONE_NAME = "Москва"
 const API_KEY_TITLE = "Storefront"
 
 const COUNTRY = "ru"
+
+// Зона самовывоза — гео-зона типа city (ISO 3166-2: RU-MOW — Москва).
+// Адрес корзины без province матчится по стране+городу; с province —
+// дополнительно по его коду.
+const PICKUP_PROVINCE_CODE = "MOW"
+const PICKUP_CITY = "Москва"
+
+/**
+ * Порог бесплатной доставки (этап 6.3, решение №42 в docs/PROGRESS.md):
+ * штатная условная цена (price rule, атрибут item_total — единственный,
+ * поддерживаемый Admin API) у «Стандартной доставки». Сумма товаров
+ * корзины за вычетом скидок ≥ порога → доставка 0 ₽. Значение и тариф
+ * редактируются в Medusa Admin (страница цен способа доставки).
+ */
+const FREE_SHIPPING_THRESHOLD = 5000
+const FREE_SHIPPING_OPTION_NAME = "Стандартная доставка"
+
+/**
+ * Демонстрационные способы доставки (этап 6.3): все — штатные Shipping
+ * Options провайдера manual_manual с flat-ценами. Создаются идемпотентно
+ * по имени в целевой зоне сервиса; существующие опции (в т.ч. измененные
+ * оператором и сторонние) никогда не перезаписываются.
+ */
+type DemoShippingOption = {
+  name: string
+  set: "shipping" | "pickup"
+  description: string
+  type: { label: string; code: string }
+  price: number
+}
+
+const DEMO_SHIPPING_OPTIONS: DemoShippingOption[] = [
+  {
+    name: FREE_SHIPPING_OPTION_NAME,
+    set: "shipping",
+    description: "Курьерская доставка в течение 3–5 дней.",
+    type: { label: "Стандартная", code: "standard" },
+    price: 500,
+  },
+  {
+    name: "Экспресс-доставка",
+    set: "shipping",
+    description: "Доставка в течение 24 часов.",
+    type: { label: "Экспресс", code: "express" },
+    price: 990,
+  },
+  {
+    name: "Самовывоз из магазина",
+    set: "pickup",
+    description: "Самовывоз со склада-магазина в Москве.",
+    type: { label: "Самовывоз", code: "pickup" },
+    price: 0,
+  },
+]
 
 /**
  * Способы оплаты, доступные покупателю в регионе (этап 6.2, решение №41):
@@ -694,8 +757,9 @@ export default async function seedStore({ container }: ExecArgs) {
   }
 
   if (locationIsNew) {
-    logger.info("Seeding fulfillment setup...")
-
+    // Связь «склад ↔ fulfillment provider manual_manual» создается один раз
+    // при создании склада: link.create не идемпотентен, а состав провайдеров
+    // склада может изменять оператор через Medusa Admin.
     await link.create({
       [Modules.STOCK_LOCATION]: {
         stock_location_id: stockLocation.id,
@@ -704,63 +768,146 @@ export default async function seedStore({ container }: ExecArgs) {
         fulfillment_provider_id: "manual_manual",
       },
     })
+  }
 
-    const fulfillmentSet = await fulfillmentService.createFulfillmentSets({
-      name: FULFILLMENT_SET_NAME,
-      type: "shipping",
-      service_zones: [
-        {
-          name: SERVICE_ZONE_NAME,
-          geo_zones: [{ country_code: COUNTRY, type: "country" }],
-        },
-      ],
-    })
+  // ── Доставка (этап 6.3): идемпотентная настройка штатных сущностей ──
+  //
+  // Все сущности — Medusa Fulfillment Module: fulfillment set (shipping /
+  // pickup), service zone + geo zone, shipping option, условные цены
+  // (price rules). Создание — по именам при отсутствии; повторный запуск
+  // не создает дубликаты и не перезаписывает пользовательские изменения
+  // тарифов; сторонние опции и провайдеры не затрагиваются.
+
+  logger.info("Seeding fulfillment setup...")
+
+  const locationSetRows = await query.graph({
+    entity: "stock_location",
+    fields: ["fulfillment_sets.id", "fulfillment_sets.name", "fulfillment_sets.type"],
+    filters: { id: stockLocation.id },
+  })
+  const locationSets = (locationSetRows.data[0] as {
+    fulfillment_sets?: Array<{ id: string; name: string; type: string }>
+  })?.fulfillment_sets ?? []
+
+  /**
+   * Возвращает id fulfillment set-а склада по имени и типу; создает set
+   * и связывает со складом, если тот отсутствует.
+   */
+  const ensureFulfillmentSet = async (
+    name: string,
+    type: "shipping" | "pickup"
+  ): Promise<string> => {
+    const existing = locationSets.find(
+      (set) => set.name === name && set.type === type
+    )
+    if (existing) {
+      return existing.id
+    }
+
+    const [created] = await fulfillmentService.createFulfillmentSets([
+      { name, type },
+    ])
 
     await link.create({
       [Modules.STOCK_LOCATION]: {
         stock_location_id: stockLocation.id,
       },
       [Modules.FULFILLMENT]: {
-        fulfillment_set_id: fulfillmentSet.id,
+        fulfillment_set_id: created.id,
       },
     })
+
+    return created.id
+  }
+
+  /**
+   * Возвращает id service zone по имени внутри fulfillment set-а; создает
+   * зону с гео-зонами, если она отсутствует.
+   */
+  const ensureServiceZone = async (
+    fulfillmentSetId: string,
+    name: string,
+    geoZones: Array<
+      | { type: "country"; country_code: string }
+      | {
+          type: "city"
+          country_code: string
+          province_code: string
+          city: string
+        }
+    >
+  ): Promise<string> => {
+    const existing = await fulfillmentService.listServiceZones({
+      fulfillment_set: { id: fulfillmentSetId },
+      name,
+    })
+    if (existing.length) {
+      return existing[0].id
+    }
+
+    const [created] = await fulfillmentService.createServiceZones([
+      {
+        name,
+        fulfillment_set_id: fulfillmentSetId,
+        geo_zones: geoZones,
+      },
+    ])
+
+    return created.id
+  }
+
+  const shippingZoneId = await ensureServiceZone(
+    await ensureFulfillmentSet(FULFILLMENT_SET_NAME, "shipping"),
+    SERVICE_ZONE_NAME,
+    [{ type: "country", country_code: COUNTRY }]
+  )
+
+  const pickupZoneId = await ensureServiceZone(
+    await ensureFulfillmentSet(PICKUP_SET_NAME, "pickup"),
+    PICKUP_ZONE_NAME,
+    [
+      {
+        type: "city",
+        country_code: COUNTRY,
+        province_code: PICKUP_PROVINCE_CODE,
+        city: PICKUP_CITY,
+      },
+    ]
+  )
+
+  const zoneBySet: Record<DemoShippingOption["set"], string> = {
+    shipping: shippingZoneId,
+    pickup: pickupZoneId,
+  }
+
+  for (const option of DEMO_SHIPPING_OPTIONS) {
+    const serviceZoneId = zoneBySet[option.set]
+
+    const existing = await fulfillmentService.listShippingOptions({
+      name: option.name,
+      service_zone: { id: serviceZoneId },
+    })
+
+    if (existing.length) {
+      continue
+    }
 
     await createShippingOptionsWorkflow(container).run({
       input: [
         {
-          name: "Стандартная доставка",
+          name: option.name,
           price_type: "flat",
           provider_id: "manual_manual",
-          service_zone_id: fulfillmentSet.service_zones[0].id,
+          service_zone_id: serviceZoneId,
           shipping_profile_id: shippingProfileId,
           type: {
-            label: "Стандартная",
-            description: "Доставка в течение 3–5 дней.",
-            code: "standard",
+            label: option.type.label,
+            description: option.description,
+            code: option.type.code,
           },
           prices: [
-            { region_id: region.id, amount: 500 },
-            { currency_code: currency, amount: 500 },
-          ],
-          rules: [
-            { attribute: "enabled_in_store", value: "true", operator: "eq" },
-            { attribute: "is_return", value: "false", operator: "eq" },
-          ],
-        },
-        {
-          name: "Экспресс-доставка",
-          price_type: "flat",
-          provider_id: "manual_manual",
-          service_zone_id: fulfillmentSet.service_zones[0].id,
-          shipping_profile_id: shippingProfileId,
-          type: {
-            label: "Экспресс",
-            description: "Доставка в течение 24 часов.",
-            code: "express",
-          },
-          prices: [
-            { region_id: region.id, amount: 990 },
-            { currency_code: currency, amount: 990 },
+            { region_id: region.id, amount: option.price },
+            { currency_code: currency, amount: option.price },
           ],
           rules: [
             { attribute: "enabled_in_store", value: "true", operator: "eq" },
@@ -770,6 +917,96 @@ export default async function seedStore({ container }: ExecArgs) {
       ],
     })
 
+    logger.info(`Создан способ доставки «${option.name}» (${option.price} ${currency})`)
+  }
+
+  // Условная цена бесплатной доставки: штатный price rule на цене опции
+  // (атрибут item_total, оператор gte — сравнение с item_total корзины,
+  // суммой товаров за вычетом скидок). Добавляется ОДИН раз — только при
+  // отсутствии у опции цен с правилами item_total: измененный оператором
+  // порог и удаленное правило seed не восстанавливает и не перезаписывает.
+  const standardOption = (
+    await fulfillmentService.listShippingOptions({
+      name: FREE_SHIPPING_OPTION_NAME,
+      service_zone: { id: shippingZoneId },
+    })
+  )[0]
+
+  if (standardOption) {
+    const optionPriceRows = await query.graph({
+      entity: "shipping_option",
+      fields: [
+        "id",
+        "prices.id",
+        "prices.amount",
+        "prices.currency_code",
+        "prices.price_rules.attribute",
+        "prices.price_rules.value",
+      ],
+      filters: { id: standardOption.id },
+    })
+
+    type OptionPrice = {
+      id: string
+      amount: number
+      currency_code: string | null
+      price_rules?: Array<{ attribute: string; value: unknown }> | null
+    }
+    const prices =
+      (optionPriceRows.data[0] as unknown as { prices?: OptionPrice[] })
+        ?.prices ?? []
+
+    const hasItemTotalRule = prices.some((price) =>
+      price.price_rules?.some((rule) => rule.attribute === "item_total")
+    )
+
+    if (!hasItemTotalRule) {
+      const priceRecords = prices.map((price) => {
+        const regionRule = price.price_rules?.find(
+          (rule) => rule.attribute === "region_id"
+        )
+        return regionRule
+          ? {
+              id: price.id,
+              region_id: String(regionRule.value),
+              amount: Number(price.amount),
+            }
+          : {
+              id: price.id,
+              currency_code: price.currency_code!,
+              amount: Number(price.amount),
+            }
+      })
+
+      await updateShippingOptionsWorkflow(container).run({
+        input: [
+          {
+            id: standardOption.id,
+            prices: [
+              ...priceRecords,
+              {
+                region_id: region.id,
+                amount: 0,
+                rules: [
+                  {
+                    attribute: "item_total",
+                    operator: "gte",
+                    value: FREE_SHIPPING_THRESHOLD,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      })
+
+      logger.info(
+        `Настроена бесплатная доставка: «${FREE_SHIPPING_OPTION_NAME}» = 0 ${currency} при item_total ≥ ${FREE_SHIPPING_THRESHOLD} ${currency}`
+      )
+    }
+  }
+
+  if (locationIsNew) {
     await linkSalesChannelsToStockLocationWorkflow(container).run({
       input: {
         id: stockLocation.id,

@@ -93,7 +93,7 @@ curl -X POST "http://localhost:9000/store/carts/cart_01M8…" \
   "item_subtotal": 780, "subtotal": 780, "discount_total": 0, "shipping_total": 0, "total": 780 } }
 ```
 
-**Доставка** (`GET /store/shipping-options?cart_id=…` возвращает seed-опции seed: «Стандартная доставка» 500 ₽ и «Экспресс-доставка» 990 ₽, провайдер `manual_manual`):
+**Доставка** (`GET /store/shipping-options?cart_id=…` — с этапа 6.3 в seed три демо-способа, решение №42 в [PROGRESS.md](PROGRESS.md): «Стандартная доставка» 500 ₽ (бесплатная при `item_total ≥ 5000 ₽` — штатная условная цена), «Экспресс-доставка» 990 ₽, «Самовывоз из магазина» 0 ₽ — только для адресов в Москве (зона city); провайдер всех — `manual_manual`; суммы серверные — [docs/shipping.md](shipping.md)):
 
 ```json
 { "cart": { "shipping_total": 500, "item_subtotal": 1170, "subtotal": 1670, "total": 1670 } }
@@ -137,7 +137,7 @@ curl -X POST "http://localhost:9000/store/carts/cart_01M8…" \
 | `region_id` | создание корзины | да | определяет валюту/цены/доставку/платежи |
 | `sales_channel_id` | создание корзины | нет | подставляется из ключа; передавать не нужно (ключ витрины связан с одним каналом) |
 | `variant_id`, `quantity` | добавление позиции | да | `quantity ≥ 1`; цена передавать нельзя |
-| `option_id` | выбор доставки | да | из `GET /store/shipping-options?cart_id=` |
+| `option_id` | выбор доставки | да | из `GET /store/shipping-options?cart_id=`; сумма — только серверная (`amount` в теле игнорируется; при `item_total ≥ 5000 ₽` стандартная доставка автоматически 0 ₽ — условная цена, [docs/shipping.md](shipping.md)) |
 | `cart_id` | payment collection | да | создается после финального состава корзины |
 | `provider_id` | payment session | да | из `GET /store/payment-providers?region_id=`: `pp_cod_cash` или `pp_demo_online` (вне production) |
 
@@ -145,6 +145,7 @@ curl -X POST "http://localhost:9000/store/carts/cart_01M8…" \
 
 - **Цена назначается сервером**: `items[].unit_price` = `calculated_price.calculated_amount` каталога для региона. Попытка передать `unit_price` в payload → 400 `invalid_data` «Unrecognized fields: 'unit_price'» — позиция не добавляется, корзина не меняется.
 - **Все итоги серверные**: `item_subtotal`, `discount_total`, `shipping_total`, `tax_total`, `total` пересчитываются после каждой операции (позиции, промокод, доставка).
+- **Доставка**: сумма метода берется из серверной `calculated_price` опции и пересчитывается при каждом изменении корзины (в т.ч. потеря бесплатной доставки ниже порога 5000 ₽ — 0 → 500); поле `amount` в теле выбора игнорируется. Смена адреса повторно валидирует зоны: метод, чья зона перестала соответствовать адресу (например, самовывоз при другом городе), удаляется ядром — доставку нужно выбрать заново (complete без доставки → 400). Один способ на shipping profile — выбор новой опции заменяет метод. Детали — [docs/shipping.md](shipping.md).
 - **Особенность Medusa 2.23**: `subtotal` корзины и заказа **включает доставку** (`subtotal = item_subtotal + shipping_subtotal`). «Итог без доставки» — поле `item_subtotal`.
 - **Суммы позиции** (`items[].subtotal`, `total`, `discount_total`, `adjustments`) в дефолтном ответе равны `null` — запросите явно: `?fields=+items.subtotal,+items.discount_total,+items.total,+items.adjustments`.
 

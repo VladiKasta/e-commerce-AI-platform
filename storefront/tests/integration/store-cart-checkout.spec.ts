@@ -651,10 +651,13 @@ describe("Доставка и платежи", () => {
 
       expect(res.status).toBe(200)
       const options = res.body!.shipping_options
-      expect(options.length).toBe(2)
+      // Этап 6.3: три демо-способа (решение №42) — курьерские в зоне
+      // «Россия» и самовывоз в зоне «Москва» (адрес корзины — Москва).
+      expect(options.length).toBe(3)
       const byName = new Map(options.map((option) => [option.name, option]))
       expect(byName.get("Стандартная доставка")?.amount).toBe(500)
       expect(byName.get("Экспресс-доставка")?.amount).toBe(990)
+      expect(byName.get("Самовывоз из магазина")?.amount).toBe(0)
       for (const option of options) {
         expect(option.provider_id).toBe("manual_manual")
         expect(option.id).toMatch(/^so_/)
