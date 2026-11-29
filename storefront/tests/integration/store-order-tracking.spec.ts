@@ -510,6 +510,62 @@ describe("Отслеживание отгрузок: контракт данны
     },
     15_000
   )
+
+  it(
+    "штатный Store API заказа не раскрывает внутренние поля fulfillments (санитизация 6.5)",
+    async () => {
+      // Находка 6.4.1 №2 (живая проба 6.5): fields=+fulfillments раскрывал
+      // data провайдера, location_id, created_by/marked_shipped_by,
+      // provider_id, metadata и пр. Middleware 6.5 вырезает все, кроме
+      // разрешенных покупателю полей (allowlist — как у маршрута tracking).
+      const { orderId, cartId } = await guestCheckout(emailOwner, 1)
+      const items = await orderItems(orderId)
+      await createFulfillment(orderId, [
+        { id: items[0]!.id, quantity: items[0]!.quantity },
+      ])
+
+      const res = await storeFetch<{
+        order: { fulfillments: Array<Record<string, unknown>> }
+      }>(`/store/orders/${orderId}?fields=+fulfillments`, {
+        guestProof: cartId,
+      })
+      expect(res.status).toBe(200)
+      const fulfillments = res.body!.order.fulfillments
+      expect(fulfillments.length).toBe(1)
+      const allowed = new Set([
+        "id",
+        "created_at",
+        "packed_at",
+        "shipped_at",
+        "delivered_at",
+        "canceled_at",
+        "requires_shipping",
+      ])
+      for (const fulfillment of fulfillments) {
+        for (const key of Object.keys(fulfillment)) {
+          expect(allowed.has(key), `недопустимое поле ${key}`).toBe(true)
+        }
+      }
+      // Контроль конкретных закрытых полей (все — из живой пробы 6.5).
+      expect(fulfillments[0]!.data).toBeUndefined()
+      expect(fulfillments[0]!.location_id).toBeUndefined()
+      expect(fulfillments[0]!.created_by).toBeUndefined()
+      expect(fulfillments[0]!.marked_shipped_by).toBeUndefined()
+      expect(fulfillments[0]!.provider_id).toBeUndefined()
+      expect(fulfillments[0]!.metadata).toBeUndefined()
+      // Разрешенные поля остаются (витрина использует их для статусов).
+      expect(fulfillments[0]!.id).toBeTruthy()
+      expect(fulfillments[0]!.packed_at).toBeTruthy()
+      expect(fulfillments[0]!.requires_shipping).toBe(true)
+
+      // Маршрут tracking при этом работает и возвращает полный контракт.
+      const track = await tracking(orderId, { guestProof: cartId })
+      expect(track.status).toBe(200)
+      expect(track.body!.fulfillments.length).toBe(1)
+      expect(track.body!.fulfillments[0]!.labels).toEqual([])
+    },
+    45_000
+  )
 })
 
 // ── Тесты: матрица доступа (guard 5.2.1) ────────────────────────────────────

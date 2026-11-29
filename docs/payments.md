@@ -135,7 +135,7 @@ POST /store/payment-collections/:id/payment-sessions
 # 4. Capture/Refund — штатные админ-операции (api.md, маршруты 55–56)
 ```
 
-Автотесты: `storefront/tests/unit/payment-providers.spec.ts` (8 — контракт провайдеров, HMAC, production-глушилка, guard) + `storefront/tests/integration/store-payment-providers.spec.ts` (11 — полный цикл обоих способов на живой Medusa). Расширенная приемка — этап 6.5.
+Автотесты: `storefront/tests/unit/payment-providers.spec.ts` (9 — контракт провайдеров, HMAC, валюта вне контракта, production-глушилка, guard) + `storefront/tests/integration/store-payment-providers.spec.ts` (13 — полный цикл обоих способов на живой Medusa, конкурентные/повторные webhook, неизвестная сессия). Приемка 6.5 выполнена; регрессия — `make test`.
 
 ## Webhook демо-провайдера
 
@@ -157,7 +157,7 @@ curl -X POST http://localhost:9000/hooks/payment/pp_demo_online \
 
 - **Обработка** — штатная: маршрут принимает (200), событие обрабатывается с задержкой (`webhook_delay`, у нас 1 с, дефолт 5 с) и 3 попытками; подписчик `payment-webhook` вызывает провайдера; действия `authorized|captured` запускают `processPaymentWorkflow` (автозавершение корзины → заказ, автокапчур, дооформление отложенной авторизации).
 - **Гарантии**: неверная подпись/формат/действие → `not_supported` (состояние не меняется); повторная доставка идемпотентна (authorize/capture штатно дедуплицируются); capture из webhook не превышает авторизованную сумму (ядро); валюта платежа — валюта сессии (заявленная в webhook валюта игнорируется); событие без `session_id` ядро отбрасывает.
-- **Подтверждение отложенной сессии**: провайдер хранит in-memory набор подтвержденных session_id (штатный `context.idempotency_key` несет id сессии) — подписанный webhook помечает сессию, повторный вызов `authorizePayment` (ядро) возвращает `authorized`. Ограничения: состояние в памяти процесса — перезапуск стирает неподтвержденные переводы (как реальный банк без подтверждения), мультиинстансность не поддерживается (демо; реальный провайдер хранит состояние у себя в API). Альтернатива без webhook — штатная кнопка «Check status» в Medusa Admin (`POST /admin/orders/:id/payment-sessions/authorize`, маршрут 58): повторный опрос провайдера для `pending_authorization`-сессии.
+- **Подтверждение отложенной сессии**: провайдер хранит in-memory набор подтвержденных session_id (штатный `context.idempotency_key` несет id сессии) — подписанный webhook помечает сессию, повторный вызов `authorizePayment` (ядро) возвращает `authorized`. Поведение после перезапуска backend (проверено живой пробой 6.5): webhook-подтверждение **самодостаточно в рамках процесса** — новый подписанный webhook помечает сессию в памяти НОВОГО процесса и дооформляет заказ (`awaiting → captured` работает и после рестарта). Реальное ограничение in-memory состояния: гибель процесса в окне между приемом webhook-а и завершением authorize (порядка секунды) теряет неподтвержденную пометку — заказ остается `awaiting`, «Check status» возвращает `pending_authorization` бесконечно (администратору остается отменить заказ); мультиинстансность не поддерживается (webhook может подтвердить сессию в памяти одного процесса, а authorize выполнит другой). Альтернатива без webhook — штатная кнопка «Check status» в Medusa Admin (`POST /admin/orders/:id/payment-sessions/authorize`, маршрут 58): повторный опрос провайдера для `pending_authorization`-сессии.
 - **Секрет** — только backend; не логируется, в storefront не передается.
 
 ## Production-ограничения

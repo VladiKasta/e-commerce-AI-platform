@@ -558,6 +558,79 @@ describe("Тестовая онлайн-оплата (pp_demo_online)", () => {
   )
 
   it(
+    "конкурентные webhook-и одного события: списокание ровно одно, дублей нет",
+    async () => {
+      const { cartId, complete, sessionId } = await guestCheckout({
+        provider: "pp_demo_online",
+        outcome: "pending",
+        email: `demo-62-race-${Date.now()}@example.com`,
+      })
+      expect(complete.status).toBe(200)
+      const order = complete.body!.order!
+
+      // Авторизуем сессию, затем обстреливаем captured-событием параллельно.
+      expect(
+        await signedWebhook({
+          event_type: "authorized",
+          session_id: sessionId,
+          amount: order.total,
+        })
+      ).toBe(200)
+      await waitForStatus(cartId, order.id, (o) => o.payment_status === "authorized")
+
+      const payloads = Array.from({ length: 5 }, () =>
+        signedWebhook({
+          event_type: "captured",
+          session_id: sessionId,
+          amount: order.total,
+        })
+      )
+      const statuses = await Promise.all(payloads)
+      expect(statuses.every((status) => status === 200)).toBe(true)
+
+      const storeOrder = await waitForStatus(cartId, order.id, (o) => o.payment_status === "captured")
+      expect(storeOrder!.payment_status).toBe("captured")
+      const paymentId = await orderPaymentId(order.id)
+      const payment = await adminFetch<AdminPayment>(`/admin/payments/${paymentId}`, {})
+      expect(payment.body!.payment.captures!.length).toBe(1)
+      expect(payment.body!.payment.captures![0]!.amount).toBe(order.total)
+    },
+    90_000
+  )
+
+  it(
+    "webhook с неизвестной сессией: принят (200), состояние чужого заказа не меняется",
+    async () => {
+      // Контроль: живой pending-заказ — после webhook-а с чужой сессией
+      // должен остаться awaiting (штатный workflow безопасно проваливается).
+      const { cartId, complete } = await guestCheckout({
+        provider: "pp_demo_online",
+        outcome: "pending",
+        email: `demo-62-unknown-${Date.now()}@example.com`,
+      })
+      expect(complete.status).toBe(200)
+      const order = complete.body!.order!
+
+      expect(
+        await signedWebhook({
+          event_type: "captured",
+          session_id: "payses_unknown_session_6_5",
+          amount: order.total,
+        })
+      ).toBe(200)
+      await sleep(6000)
+
+      const storeOrder = await readStoreOrder(cartId, order.id)
+      expect(storeOrder!.payment_status).toBe("awaiting")
+      const adminOrder = await adminFetch<{
+        order: { payment_collections: Array<{ payments: unknown[] }> }
+      }>(`/admin/orders/${order.id}?fields=*payment_collections.payments`, {})
+      expect(adminOrder.body!.order.payment_collections[0]!.payments.length).toBe(0)
+    },
+    60_000
+  )
+
+  it(
     "переключение способа оплаты: замена сессии demo → cod до complete",
     async () => {
       const cart = await storeFetch<{ cart: { id: string } }>("/store/carts", {

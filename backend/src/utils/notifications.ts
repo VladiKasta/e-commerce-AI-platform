@@ -39,23 +39,33 @@ export function idempotencyKey(prefix: string, secret: string): string {
 /**
  * Создание уведомления через штатный Notification Module.
  * Ошибки логируются, но не бросаются (см. выше).
+ *
+ * Принимает и массив DTO (этап 6.5): подписчики payment.captured/refunded
+ * создают по одному уведомлению на каждую фактическую операцию (capture/
+ * refund) с idempotency_key конкретной операции — штатная идемпотентность
+ * модуля пропускает уже доставленные строки, поэтому повторная эмиссия
+ * события и no-op операции дублей не создают (один вызов вместо N).
  */
 export async function createNotification(
   logger: Logger,
   container: MedusaContainer,
-  input: NotificationTypes.CreateNotificationDTO
+  input:
+    | NotificationTypes.CreateNotificationDTO
+    | NotificationTypes.CreateNotificationDTO[]
 ): Promise<void> {
   if (!notificationsEnabled()) {
     return
   }
+  const entries = Array.isArray(input) ? input : [input]
   try {
     const notificationService =
       container.resolve<NotificationModuleService>(Modules.NOTIFICATION)
-    await notificationService.createNotifications(input)
+    await notificationService.createNotifications(entries)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+    const templates = [...new Set(entries.map((entry) => entry.template ?? "-"))].join(", ")
     logger.error(
-      `Не удалось создать уведомление (шаблон ${input.template ?? "-"}): ${message}`
+      `Не удалось создать уведомление (шаблон ${templates}): ${message}`
     )
   }
 }

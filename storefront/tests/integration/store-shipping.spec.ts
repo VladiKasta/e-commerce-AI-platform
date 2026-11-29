@@ -130,6 +130,7 @@ type Order = {
 let regionId = ""
 const variantIds: Record<string, string> = {}
 let locationId = ""
+let initialStocked = 0
 const createdOrderIds: string[] = []
 
 const PRICE_STICKER = 390
@@ -219,22 +220,59 @@ beforeAll(async () => {
     stock_locations: Array<{ id: string }>
   }>("/admin/stock-locations")
   locationId = locations.body!.stock_locations[0]!.id
+
+  // Фиксация остатка STICKER-PACK: тест полного checkout отгружает единицу
+  // (shipment необратимо списывает stocked_quantity) — afterAll восстановит
+  // значение (тот же механизм, что store-order-tracking.spec.ts; закрывает
+  // техдолг 6.4 о возобновляемых остатках lifecycle-тестов).
+  const inv = await adminFetch<{
+    inventory_items: Array<{ id: string }>
+  }>("/admin/inventory-items?q=STICKER-PACK")
+  const invItemId = inv.body?.inventory_items[0]?.id
+  if (invItemId) {
+    const levels = await adminFetch<{
+      inventory_levels: Array<{ stocked_quantity: number }>
+    }>(`/admin/inventory-items/${invItemId}/location-levels`)
+    initialStocked = levels.body?.inventory_levels[0]?.stocked_quantity ?? 0
+  }
 })
 
 afterAll(async () => {
   // Резервирования инвентаря тестовых заказов прогона (только свои).
-  if (!createdOrderIds.length || !adminToken) return
-  for (const orderId of createdOrderIds) {
-    const order = await adminFetch<{
-      order: { items: Array<{ id: string }> }
-    }>(`/admin/orders/${orderId}?fields=+items.*`)
-    for (const item of order.body?.order.items ?? []) {
-      const res = await adminFetch<{
-        reservations: Array<{ id: string }>
-      }>(`/admin/reservations?line_item_id[]=${item.id}`)
-      for (const rv of res.body?.reservations ?? []) {
-        await adminFetch(`/admin/reservations/${rv.id}`, { method: "DELETE" })
+  if (createdOrderIds.length && adminToken) {
+    for (const orderId of createdOrderIds) {
+      const order = await adminFetch<{
+        order: { items: Array<{ id: string }> }
+      }>(`/admin/orders/${orderId}?fields=+items.*`)
+      for (const item of order.body?.order.items ?? []) {
+        const res = await adminFetch<{
+          reservations: Array<{ id: string }>
+        }>(`/admin/reservations?line_item_id[]=${item.id}`)
+        for (const rv of res.body?.reservations ?? []) {
+          await adminFetch(`/admin/reservations/${rv.id}`, { method: "DELETE" })
+        }
       }
+    }
+  }
+  // Восстановление отгруженного остатка STICKER-PACK (штатный Admin API).
+  if (initialStocked > 0 && adminToken) {
+    try {
+      const inv = await adminFetch<{
+        inventory_items: Array<{ id: string }>
+      }>("/admin/inventory-items?q=STICKER-PACK")
+      const invItemId = inv.body?.inventory_items[0]?.id
+      const levels = await adminFetch<{
+        inventory_levels: Array<{ location_id: string }>
+      }>(`/admin/inventory-items/${invItemId}/location-levels`)
+      const location = levels.body?.inventory_levels[0]?.location_id
+      if (invItemId && location) {
+        await adminFetch(
+          `/admin/inventory-items/${invItemId}/location-levels/${location}`,
+          { method: "POST", body: { stocked_quantity: initialStocked } }
+        )
+      }
+    } catch {
+      // Восстановление best-effort — эффект задокументирован
     }
   }
 })

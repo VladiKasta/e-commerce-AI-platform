@@ -103,5 +103,13 @@ typecheck: ## Проверка типов backend (tsc) и storefront (vue-tsc)
 	@docker compose run --rm --no-deps storefront pnpm typecheck
 
 test: ## Автотесты storefront: unit + интеграционные на живой Medusa
+	# Этап 6.5: защита от случайного запуска разрушающих тестов на production —
+	# интеграционные тесты создают заказы/письма и изменяют складские остатки
+	# того магазина, на который указывает корневой .env.
+	@if grep -qE '^NODE_ENV=production' .env 2>/dev/null; then \
+		echo "ОШИБКА: make test запрещен при NODE_ENV=production в .env."; \
+		echo "Интеграционные тесты создают заказы, письма и списывают складские остатки."; \
+		exit 1; \
+	fi
 	@test -n "$(MAILPIT)" && docker compose up -d --wait mailpit >/dev/null 2>&1 || true
 	@docker compose run --rm --no-deps -e ADMIN_EMAIL -e ADMIN_PASSWORD -e MEILISEARCH_HOST -e MEILISEARCH_MASTER_KEY -e MAILPIT_HOST=$${MAILPIT_HOST:-http://mailpit:8025} -e PAYMENT_DEMO_WEBHOOK_SECRET storefront pnpm test

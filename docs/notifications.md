@@ -59,7 +59,7 @@ Payload событий несет минимум идентификаторов 
 |---|---|---|
 | `order.placed` | `{id}` — заказ | `completeCartWorkflow` (приоритет CRITICAL) |
 | `order.canceled` | `{id}` — заказ | `cancelOrderWorkflow` |
-| `payment.captured` | `{id}` — **платеж** | `capturePaymentWorkflow`; эмитируется на **каждый** запрос capture, включая no-op повтор после полного — идемпотентность письма строится по id новейшего capture |
+| `payment.captured` | `{id}` — **платеж** | `capturePaymentWorkflow`; эмитируется на **каждый** запрос capture, включая no-op повтор после полного — идемпотентность писем строится по id каждого capture (см. раздел «Идемпотентность», исправление 6.5) |
 | `payment.refunded` | `{id}` — платеж | `refundPaymentWorkflow`; на replay успешного refund НЕ эмитируется (isReplay-щит ядра) |
 | `order.fulfillment_created` | `{order_id, fulfillment_id, no_notification?}` | `createFulfillmentWorkflow` |
 | `shipment.created` | `{id: fulfillment_id, no_notification?}` | `createShipmentWorkflow` |
@@ -76,16 +76,18 @@ Payload событий несет минимум идентификаторов 
 
 ## Идемпотентность
 
-Штатная идемпотентность Notification Module: повторный вызов `createNotifications` с тем же `idempotency_key` при статусе `success` пропускается, `failure` — повторяется. Ключ строится по **конкретной бизнес-операции** (не по order_id для всех событий — иначе терялись бы частичные capture/refund/отгрузки):
+Штатная идемпотентность Notification Module: повторный вызов `createNotifications` с тем же `idempotency_key` при статусе `success` пропускается, `failure` — повторяется. Ключ строится по **конкретной бизнес-операции** (не по order_id для всех событий — иначе терялись бы частичные capture/refund/отгрузки). События `payment.captured`/`payment.refunded` несут в payload только id платежа (без id операции), поэтому подписчики создают уведомление для **каждой** операции платежа одним массивным вызовом `createNotifications` — уже доставленные письма модуль пропускает по ключу (исправление 6.5: выбор «новейшего» capture на момент обработки терял уведомление о первой из двух быстрых частичных операций — воспроизведено живой пробой, см. [PROGRESS.md](PROGRESS.md)):
 
 | Письмо | idempotency_key | Что защищает |
 |---|---|---|
 | заказ оформлен / отменен | `order-placed|canceled:<sha256(order_id)>` | повторная доставка события, повторный complete |
-| оплата получена | `payment-captured:<sha256(capture_id)>` — id **новейшего** capture | несколько частичных capture → письмо на каждый; no-op повторный capture после полного → дубликата нет |
-| возврат средств | `payment-refunded:<sha256(refund_id)>` — id новейшего refund | несколько refund → письмо на каждый; replay → событие и так не эмитируется |
+| оплата получена | `payment-captured:<sha256(capture_id)>` — по одному на **каждый** capture | несколько частичных capture → письмо на каждый (в любом порядке обработки событий); no-op повторный capture после полного → дубликата нет |
+| возврат средств | `payment-refunded:<sha256(refund_id)>` — по одному на каждый refund | несколько refund → письмо на каждый; replay → событие и так не эмитируется |
 | заказ отправлен / доставлен | `order-shipped|delivered:<sha256(fulfillment_id)>` | несколько отгрузок одного заказа → письмо на каждую отгрузку; повторная доставка события |
 | сброс пароля | `password-reset:<sha256(token)>` | повторная доставка события; новый reset-токен аннулирует старый |
 | перенос заказа | `order-transfer:<sha256(order_change_id)>` | повторная обработка события |
+
+Суммы в письмах о частичных операциях детерминированы: `paid_total`/`refunded_total` письма — префиксная сумма операций этого платежа на момент соответствующей операции (не «текущее» агрегированное состояние), поэтому семантика письма не зависит от порядка обработки событий.
 
 ## Семантика и безопасность писем
 
@@ -143,7 +145,7 @@ curl -X POST http://localhost:9000/store/carts \
 # 4. Отгрузка + shipment с трек-номером (маршруты 60–61) → письмо «Заказ отправлен»
 ```
 
-Интеграционные тесты: `storefront/tests/integration/store-order-notifications.spec.ts` (10 тестов: состав писем, семантика частичных операций, no_notification, идемпотентность) + `store-auth-notifications.spec.ts` (3, токены) — `make test`; письма читаются через Mailpit API, содержимое проверяется фактически.
+Интеграционные тесты: `storefront/tests/integration/store-order-notifications.spec.ts` (12 тестов: состав писем, семантика частичных операций, no_notification, идемпотентность, race-сценарии быстрых частичных capture/refund — исправление 6.5) + `store-auth-notifications.spec.ts` (3, токены) — `make test`; письма читаются через Mailpit API, содержимое проверяется фактически.
 
 ## Шаблоны
 

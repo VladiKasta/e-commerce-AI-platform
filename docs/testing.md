@@ -1,0 +1,241 @@
+# Тестирование: руководство разработчика
+
+Практическое руководство по автотестам eCommerce Starter Kit. Постоянный принцип — **Test Our Code, Not Dependencies** ([AGENTS.md](../AGENTS.md), принцип 11): тестируем собственную бизнес-логику, расширения, безопасность, конфигурацию и интеграционные контракты; внутренние тесты Medusa/Nuxt не дублируем; для штатных возможностей достаточно критических пользовательских сценариев и совместимости.
+
+---
+
+## Содержание
+
+- [Стек и конфигурация](#стек-и-конфигурация)
+- [Структура тестовых файлов](#структура-тестовых-файлов)
+- [Запуск тестов](#запуск-тестов)
+- [Подготовка окружения](#подготовка-окружения)
+- [Fixtures и очистка данных](#fixtures-и-очистка-данных)
+- [Написание unit-теста](#написание-unit-теста)
+- [Написание интеграционного теста](#написание-интеграционного-теста)
+- [Проверка собственного API-маршрута](#проверка-собственного-api-маршрута)
+- [Проверка подписчика и провайдера](#проверка-подписчика-и-провайдера)
+- [Диагностика упавших тестов](#диагностика-упавших-тестов)
+- [Правила безопасного запуска](#правила-безопасного-запуска)
+
+---
+
+## Стек и конфигурация
+
+| Компонент | Версия | Назначение |
+|---|---|---|
+| **Vitest** | 5.1.2 (devDependency `storefront`) | Единственный test runner проекта; unit- и интеграционные тесты в одном конфиге |
+| TypeScript strict | 5.9.3 | Спеки типизируются как остальной код |
+| Живая Medusa | 2.23.0 (dev-стек Docker Compose) | Интеграционные тесты ходят реальным HTTP в Store/Admin API |
+| Mailpit | profile `mailpit` | Чтение фактически отправленных писем через REST API (`/api/v1/messages`) |
+
+Тесты живут в пакете `storefront` (запуск всегда через контейнер — Node.js на хосте не нужен). Конфигурация — [storefront/vitest.config.ts](../storefront/vitest.config.ts):
+
+- `environment: "node"`, `include: ["tests/**/*.spec.ts"]`;
+- `fileParallelism: false` — файлы выполняются **последовательно**: интеграционные сценарии делят один живой индекс Meilisearch (сверка намеренно повреждает и ремонтирует его), а auth-файлы — общие IP-бакеты rate limiting;
+- `sequence.sortTestsFiles` — фиксированный порядок auth-спеков: `store-auth-notifications` первым (сценарии писем требуют свободных бакетов), `store-auth-ratelimit` ПОСЛЕДНИМ (он сознательно исчерпывает IP-бакеты). Прочие файлы эти маршруты не расходуют, их взаимный порядок значения не имеет.
+
+Helpers и fixtures централизованно НЕ вынесены: каждый спек самодостаточен (локальные `rawFetch/storeFetch/adminFetch`, типы только используемых полей, уникальные данные прогона). Это осознанно — спеки разных этапов независимы и читаются как документация сценария.
+
+## Структура тестовых файлов
+
+```text
+storefront/tests/
+├── unit/         (8 файлов) — без Medusa: чистые функции, собственные модули
+│   commerce-client / commerce-error / format-price / product-price — фасад витрины
+│   payment-providers — контракты демо-провайдеров, HMAC-webhook, production-глушилка
+│   search-documents / search-reconcile / search-meilisearch-unavailable — поисковый слой
+└── integration/  (14 файлов) — живая Medusa: Store/Admin API, Mailpit
+    store-api, store-cart-checkout, store-shipping, store-payment-providers,
+    store-order-notifications, store-order-tracking, store-auth-customers,
+    store-auth-security, store-auth-ratelimit, store-auth-notifications,
+    catalog-search, search-reconcile, search-sync-events, admin-attributes
+```
+
+| Файл | Тип | Что проверяет | Чей код |
+|---|---|---|---|
+| unit/commerce-client | unit | Фасад `useCommerce()` над js-sdk: регионы, рассчитанные цены, пагинация, таймауты | собственный |
+| unit/commerce-error | unit | Нормализация ошибок в `CommerceError` (сеть/HTTP/Medusa) | собственный |
+| unit/format-price | unit | `Intl.NumberFormat` ru-RU | собственный |
+| unit/product-price | unit | Отображение рассчитанных цен/скидок витрины | собственный |
+| unit/payment-providers | unit | Контракт `AbstractPaymentProvider` демо-онлайна (исходы, подпись, deferred), COD, production guard | собственный |
+| unit/search-documents | unit | Трансформацию товаров/вариантов/характеристик/цен в поисковые документы (импорт реального кода индексатора) | собственный |
+| unit/search-reconcile | unit | Каноническое сравнение сверки индекса | собственный |
+| unit/search-meilisearch-unavailable | unit | Деградация каталог-сервера при недоступности Meilisearch | собственный |
+| integration/store-api | интегр. | Контракт штатного Store API (products/regions/categories/collections), на который опирается витрина | контракт зависимости |
+| integration/store-cart-checkout | интегр. | Критический сценарий покупки: корзина→заказ, серверные цены/остатки, промокоды, защита от подмены, guards | сценарий + guards |
+| integration/store-shipping | интегр. | Способы доставки (seed-конфигурация, порог бесплатной), полный COD checkout с отгрузкой | сценарий + seed |
+| integration/store-payment-providers | интегр. | Жизненный цикл демо-платежей: COD, webhook-и, конкурентные доставки | собственный провайдер |
+| integration/store-order-notifications | интегр. | Транзакционные письма: состав, семантика частичных операций, идемпотентность, race-сценарии | собственный контур |
+| integration/store-order-tracking | интегр. | Маршрут `GET /store/orders/:id/tracking`: контракт + матрица доступа + санитизация Store API | собственный маршрут |
+| integration/store-auth-customers | интегр. | Контракт Auth/Customer API: регистрация, вход, токены, профиль, transfer | контракт зависимости |
+| integration/store-auth-security | интегр. | Guards 5.2.1/5.3.1: корзины/заказы/платежи — доступ только владельцу | собственные middleware |
+| integration/store-auth-ratelimit | интегр. | Rate limiting входа/регистрации/сброса (429, Retry-After) | собственный middleware |
+| integration/store-auth-notifications | интегр. | Письма с одноразовыми токенами (reset, transfer) | собственный контур |
+| integration/catalog-search | интегр. | Каталог/поиск/фасеты: собственные маршруты `/store/catalog`, `/store/search` | собственный сервис |
+| integration/search-reconcile | интегр. | Сверка и ремонт индекса (4 типа повреждений + полная потеря) | собственный job |
+| integration/search-sync-events | интегр. | Событийная синхронизация характеристик с индексом | собственный подписчик |
+| integration/admin-attributes | интегр. | Admin API модуля `catalog_attributes` (CRUD, каскады) | собственный модуль |
+
+Аудит 6.5 (все 22 файла): удалять/объединять нечего — каждый файл закрывает отдельную доменную область; дублирования внутренних тестов Medusa нет (штатные маршруты покрыты только как контракты/критические сценарии витрины). Обоснования — в [PROGRESS.md](PROGRESS.md), этап 6.5.
+
+## Запуск тестов
+
+Все команды — из корня репозитория (Node.js на хосте не требуется):
+
+```bash
+make test          # все тесты: unit + интеграционные (нужен запущенный стек: make up)
+make typecheck      # типы backend (tsc) + storefront (vue-tsc) — обязателен к прогону
+make lint           # medusa lint (backend) + eslint (storefront)
+```
+
+Только unit (живая Medusa не нужна, но стек все равно должен быть поднят для `nuxt prepare`):
+
+```bash
+docker compose run --rm --no-deps storefront pnpm test:unit
+```
+
+Один файл (пример):
+
+```bash
+docker compose run --rm --no-deps \
+  -e ADMIN_EMAIL -e ADMIN_PASSWORD -e PAYMENT_DEMO_WEBHOOK_SECRET \
+  -e MAILPIT_HOST=http://mailpit:8025 \
+  storefront pnpm vitest run tests/integration/store-payment-providers.spec.ts
+```
+
+Один сценарий внутри файла — фильтр по имени (`-t`):
+
+```bash
+docker compose run --rm --no-deps storefront pnpm vitest run \
+  tests/integration/store-payment-providers.spec.ts \
+  -t "неверная подпись"
+```
+
+`make test` автоматически поднимает Mailpit (при `MAILPIT_ENABLED=true`) и передает в контейнер: `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `MAILPIT_HOST`, `PAYMENT_DEMO_WEBHOOK_SECRET`, `MEILISEARCH_HOST`, `MEILISEARCH_MASTER_KEY`. При ручном запуске интеграционного файла передайте их сами (см. пример выше) — спеки честно падают в `beforeAll`, если переменной нет.
+
+## Подготовка окружения
+
+1. Стек запущен и здоров: `make up` → `make status` (postgres/redis/meilisearch/medusa/storefront/mailpit healthy).
+2. Seed актуален (регион, dems-товары, способы оплаты/доставки): `make init` или `make seed` идемпотентны.
+3. Mailpit включен (`MAILPIT_ENABLED=true`) — письма читаются тестами уведомлений; без него эти спеки **пропускаются** (`describe.skipIf`), а не падают.
+4. `PAYMENT_DEMO_WEBHOOK_SECRET` в корневом `.env` (генерируется `make init`).
+5. Остатки демо-варианта STICKER-PACK > 0: спеки отгрузок восстанавливают его в `afterAll`, но нулевой остаток до прогона не восстановится самим прогоном — при необходимости пополните штатным Admin API (`POST /admin/inventory-items/:id/location-levels/:location_id`, поле `stocked_quantity`); seed остатки не перезаписывает.
+
+## Fixtures и очистка данных
+
+Интеграционные тесты работают на общем dev-окружении. Изоляция прогона строится на уникальных данных, а не на очистке чужих:
+
+- **Уникальные идентификаторы на прогон**: email-ы вида `spec-<этап>-<Date.now()>-…@example.com`, номера треков с временным штампом. Письма фильтруются по адресу получателя — накопление ящика Mailpit между прогонами не ломает подсчеты.
+- **Резервирования инвентаря** тестовых заказов удаляются в `afterAll` через Admin API (`DELETE /admin/reservations/:id`) — только свои (по `line_item_id` своих заказов).
+- **Отгружаемые остатки**: shipment необратимо списывает `stocked_quantity`; спеки, отгружающие единицы (`store-shipping`, `store-order-notifications`, `store-order-tracking`), фиксируют остаток STICKER-PACK в `beforeAll` и восстанавливают его в `afterAll` тем же Admin API. Тесты воспроизводимы неограниченно.
+- **Побочный эффект, не влияющий на воспроизводимость**: тестовые заказы и строки `notification` остаются навсегда (API удаления заказов в Medusa 2.23 нет); seed-данные и пользовательские заказы не затрагиваются.
+- **Аварийное завершение прогона** (Ctrl+C, падение контейнера) оставляет активные резервирования тестовых корзин — следующий прогон не зависит от них (остатки списывает только shipment), но при необходимости зачистите вручную (см. «Диагностика»).
+- **Порядок файлов фиксирован** для auth-области (`sortTestsFiles`); остальные спеки независимы: каждый тест создает свои корзины/заказы и не читает данные чужих прогонов.
+
+## Написание unit-теста
+
+Unit-тесты проверяют чистый собственный код: утилиты витрины, трансформации, контракты провайдеров. Живая Medusa не нужна. Свой backend-код импортируется напрямую — исходники репозитория примонтированы в контейнер read-only:
+
+```ts
+// tests/unit/my-feature.spec.ts
+import { describe, expect, it } from "vitest"
+
+type BackendExports = Record<string, unknown>
+async function importBackend(relPath: string): Promise<BackendExports> {
+  const backendSrc = process.env.BACKEND_SRC_DIR ?? "/server/repo/backend/src"
+  return (await import(`${backendSrc}/${relPath}`)) as BackendExports
+}
+
+describe("моя функция", () => {
+  it("делает то-то", async () => {
+    const mod = await importBackend("utils/my-feature.ts")
+    expect((mod.myFunction as (x: number) => number)(2)).toBe(4)
+  })
+})
+```
+
+Образцы: `tests/unit/payment-providers.spec.ts` (контракт провайдера: исходы, HMAC, production-глушилка через `static validateOptions`), `tests/unit/search-documents.spec.ts` (импорт реального индексатора). Кросс-граничные type-only импорты из backend не используются — объявляйте локальные минимальные типы.
+
+Не тестируйте внутренности Medusa/Nuxt: если тестируемое поведение целиком в ядре, тесту нечего проверять (принцип 11 AGENTS.md); проверяйте только собственный слой и контракт совместимости.
+
+## Написание интеграционного теста
+
+Интеграционный тест ходит реальным HTTP в живую Medusa. Скелет (копируется из существующих спеков, см. `store-payment-providers.spec.ts`):
+
+```ts
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+
+const baseUrl = process.env.NUXT_MEDUSA_URL ?? "http://localhost:9000"
+const publishableKey = process.env.MEDUSA_PUBLISHABLE_KEY
+const adminEmail = process.env.ADMIN_EMAIL
+const adminPassword = process.env.ADMIN_PASSWORD
+
+async function rawFetch<T>(path: string, init?: { method?: string; body?: unknown; headers?: Record<string, string> }) {
+  const res = await fetch(`${baseUrl}${path}`, {
+    method: init?.method ?? "GET",
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    ...(init?.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+  })
+  return { status: res.status, body: (await res.json().catch(() => null)) as T | null }
+}
+function storeFetch<T>(path: string, init?: { method?: string; body?: unknown }) {
+  return rawFetch<T>(path, {
+    method: init?.method, body: init?.body,
+    headers: { "x-publishable-api-key": publishableKey! },
+  })
+}
+
+let adminToken = ""
+function adminFetch<T>(path: string, init?: { method?: string; body?: unknown }) {
+  return rawFetch<T>(path, {
+    method: init?.method, body: init?.body,
+    headers: { "x-publishable-api-key": publishableKey!, Authorization: `Bearer ${adminToken}` },
+  })
+}
+
+beforeAll(async () => {
+  // 1) вход администратора: POST /auth/user/emailpass (не лимитируется)
+  // 2) идентификация окружения: регион, вариант, shipping option
+  // 3) fail-fast проверки обязательных переменных: expect(env).toBeTruthy()
+  // 4) фиксация изменяемых состояний (остатки) для восстановления
+})
+afterAll(async () => {
+  // удаление своих резервирований; восстановление зафиксированных остатков
+})
+```
+
+Ключевые приемы:
+
+- **Гостевой доступ к заказу**: заголовок `x-cart-id` (proof модели 5.2.1); Store API заказа без proof — 404.
+- **Полинг асинхронных операций** (webhook delay, письма): helper `waitForStatus`/`waitForLetters` с ограниченным числом попыток и явным таймаутом теста (`it(..., 60_000)`).
+- **Уникальные данные прогона** — см. [Fixtures](#fixtures-и-очистка-данных).
+- **Тайминги**: `webhook_delay` демо-провайдера — 1 с; после webhook-а ждите статус полингом, не фиксированной паузой.
+
+## Проверка собственного API-маршрута
+
+Собственные маршруты (пример — `GET /store/orders/:id/tracking`) проверяются интеграционно: контракт ответа (допустимые поля — allowlist), матрица доступа (владелец/посторонний/аноним/гость+proof/после transfer), изоляция данных и восстановление остатков. Образец — `tests/integration/store-order-tracking.spec.ts`. Если маршрут меняет состав полей — обновите `docs/api.md` и `docs/openapi.yaml` в том же изменении (правило 6 AGENTS.md).
+
+## Проверка подписчика и провайдера
+
+- **Провайдер** (payment/notification/fulfillment): unit-тест контракта (образец — `payment-providers.spec.ts`: подпись webhook, `validateOptions`, исходы) + интеграционный жизненный цикл через штатные маршруты (образец — `store-payment-providers.spec.ts`: complete → capture → refund → webhook → повторные доставки).
+- **Подписчик событий**: интеграционный тест на фактическое поведение — выполните штатную операцию (capture/shipment) и проверьте письмо в Mailpit (образец — `store-order-notifications.spec.ts`, helpers `lettersTo/waitForLetters/letterText`); для идемпотентности повторите операцию и убедитесь, что дублей нет (idempotency_key).
+- **Событийные payload'ы** резолвятся Query API и содержат минимум идентификаторов — новый подписчик сначала проверяет фактический payload живой пробой (не по документации; так в 5.2.3 найдено расхождение имени события, а в 6.4 — no-op эмиссия capture).
+
+## Диагностика упавших тестов
+
+1. **Читайте вывод failing-теста**: витест печатает ожидание/факт и HTTP-статусы; `beforeAll`-падение почти всегда = отсутствующая переменная окружения или поднятый не весь стек.
+2. **ECONNREFUSED на `localhost:9000`/`medusa:9000`**: backend перезапускался во время прогона (`medusa develop` перезапускает сервер при каждой правке исходников в bind-mount) — **не правьте backend во время прогона тестов**; повторите после «Server is ready».
+3. **`insufficient_inventory`**: остаток демо-варианта исчерпан (shipment списывает необратимо) — пополните через Admin API (см. выше), либо прогон упал между `beforeAll` и `afterAll` и не восстановил остаток.
+4. **429 на auth-маршрутах**: исчерпаны IP-бакеты rate limiting — окно скользящее (60 с), подождите; `store-auth-ratelimit` всегда выполняется последним именно поэтому.
+5. **Письма не находятся**: Mailpit не поднят (`make test` поднимает сам) либо письмо осталось в `failure` (SMTP недоступен) — смотрите `docker compose logs medusa` (job `notification-retry` доставляет в свое окно).
+6. **Логи backend**: `docker compose logs medusa --since 10m`; подписчики ошибок не бросают — их сбои видны в логе (`payment.captured(...)` / «Не удалось создать уведомление»).
+7. **Прерывистые (flaky) проверки**: почти всегда гонки с асинхронными событиями — замените фиксированные паузы полингом, увеличьте таймаут теста, проверьте уникальность данных прогона.
+
+## Правила безопасного запуска
+
+1. **`make test` запрещен при `NODE_ENV=production`** (guard в Makefile): интеграционные тесты создают заказы и письма, списывают/восстанавливают остатки и исчерпывают rate-бакеты того магазина, на который указывает корневой `.env`.
+2. **Не очищайте общую рабочую БД, Redis, поисковые индексы или пользовательские данные** для «стабильности тестов» — изоляция строится на уникальных данных прогона (см. [Fixtures](#fixtures-и-очистка-данных)); восстановление общего seed-остатка не является механизмом изоляции.
+3. **Не правьте исходники backend во время прогона** — `medusa develop` перезапускается на каждом изменении, интеграционные запросы падают.
+4. **Полная аппаратная изоляция тестов** (отдельные postgres/redis/meilisearch/medusa) — принятое решение, вынесено в отдельный подэтап ([PROGRESS.md](PROGRESS.md), этап 6.5): до её реализации тесты гоняются только на dev-окружении.
+5. Каждый новый сценарий: уникальные данные на прогон + очистка своих резервирований/восстановление остатков в `afterAll` + никаких зависимостей от данных предыдущих прогонов и порядка файлов.

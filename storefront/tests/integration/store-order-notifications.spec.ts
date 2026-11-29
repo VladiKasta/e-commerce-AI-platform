@@ -16,10 +16,14 @@ import { beforeAll, afterAll, describe, expect, it } from "vitest"
  * Сознательно НЕ покрыто автотестами (зафиксировано в PROGRESS.md):
  * недоступность SMTP + работа job-а повторной доставки (нельзя управлять
  * контейнером Mailpit из теста — проверено живой пробой 29.11.2026),
- * расширенная приемка жизненного цикла — этап 6.5.
+ * расширенная приемка жизненного цикла — этап 6.5 (частично закрыта
+ * тестами ниже: потеря уведомлений при быстрых частичных операциях —
+ * дефект 6.4, воспроизведен и исправлен 6.5).
  *
  * Побочный эффект: тестовые заказы и строки notification не удаляются
- * (API удаления нет); резервирования инвентаря удаляются в afterAll.
+ * (API удаления нет); резервирования инвентаря удаляются в afterAll;
+ * отгружаемый остаток STICKER-PACK восстанавливается в afterAll
+ * (shipment необратимо списывает stocked_quantity — фиксация 6.4/6.5).
  */
 
 const mailpitUrl = process.env.MAILPIT_HOST ?? process.env.MAILPIT_URL ?? ""
@@ -131,7 +135,17 @@ const storeName = "Demo Store"
 let regionId = ""
 let variantId = ""
 let shippingOptionId = ""
+let initialStocked = 0
 const createdOrderIds: string[] = []
+
+/** Формат суммы как в письмах (Intl ru-RU, базовые единицы). */
+function money(amount: number): string {
+  return new Intl.NumberFormat("ru-RU", {
+    style: "currency",
+    currency: "rub",
+    currencyDisplay: "narrowSymbol",
+  }).format(amount)
+}
 
 async function guestCheckout(options: {
   provider: "pp_cod_cash" | "pp_demo_online"
@@ -292,6 +306,20 @@ describe.skipIf(!mailpitUrl || !webhookSecret)(
       )
       shippingOptionId = options.body?.shipping_options[0]?.id ?? ""
       if (!shippingOptionId) throw new Error("Seed-опции доставки не найдены")
+
+      // Фиксация остатка STICKER-PACK: тесты отгружают единицы (shipment
+      // необратимо списывает stocked_quantity) — afterAll восстановит
+      // значение (тот же механизм, что store-order-tracking.spec.ts).
+      const inv = await adminFetch<{
+        inventory_items: Array<{ id: string }>
+      }>("/admin/inventory-items?q=STICKER-PACK", {})
+      const invItemId = inv.body?.inventory_items[0]?.id
+      if (invItemId) {
+        const levels = await adminFetch<{
+          inventory_levels: Array<{ stocked_quantity: number }>
+        }>(`/admin/inventory-items/${invItemId}/location-levels`, {})
+        initialStocked = levels.body?.inventory_levels[0]?.stocked_quantity ?? 0
+      }
     })
 
     afterAll(async () => {
@@ -312,6 +340,28 @@ describe.skipIf(!mailpitUrl || !webhookSecret)(
           }
         } catch {
           // Очистка best-effort — эффект задокументирован
+        }
+      }
+      // Восстановление остатка STICKER-PACK (штатный Admin API): тесты
+      // прогона отгрузили 3 единицы — возвращаем зафиксированное значение.
+      if (initialStocked > 0) {
+        try {
+          const inv = await adminFetch<{
+            inventory_items: Array<{ id: string }>
+          }>("/admin/inventory-items?q=STICKER-PACK", {})
+          const invItemId = inv.body?.inventory_items[0]?.id
+          const levels = await adminFetch<{
+            inventory_levels: Array<{ location_id: string }>
+          }>(`/admin/inventory-items/${invItemId}/location-levels`, {})
+          const location = levels.body?.inventory_levels[0]?.location_id
+          if (invItemId && location) {
+            await adminFetch(
+              `/admin/inventory-items/${invItemId}/location-levels/${location}`,
+              { method: "POST", body: { stocked_quantity: initialStocked } }
+            )
+          }
+        } catch {
+          // Восстановление best-effort — эффект задокументирован
         }
       }
     })
@@ -545,6 +595,129 @@ describe.skipIf(!mailpitUrl || !webhookSecret)(
       await waitForLetters(email, 4)
       const fullLetter = await letterText((await lettersTo(email))[0].ID)
       expect(fullLetter.Text).toContain("на всю полученную оплату")
+    }, 60_000)
+
+    it("COD: два частичных capture ПОДРЯД — письмо на каждую операцию (регрессия потери уведомлений 6.5)", async () => {
+      // Дефект 6.4 (воспроизведен живой пробой 29.11.2026): событие
+      // payment.captured несет только id платежа; подписчик выбирал
+      // «новейший» capture на момент обработки — при двух capture до
+      // обработки первого события письмо о первом capture ПОТЕРЯНО
+      // (probe: 460+920 ₽ подряд → 1 письмо о 920). Исправление 6.5:
+      // уведомление на КАЖДЫЙ capture с idempotency_key по его id.
+      const email = `spec-65-race-cap-${runStamp}@example.com`
+      const { complete } = await guestCheckout({
+        provider: "pp_cod_cash",
+        quantity: 2,
+        email,
+      })
+      expect(complete.status).toBe(200)
+      const orderId = complete.body!.order!.id
+      const total = complete.body!.order!.total
+      const paymentId = await orderPaymentId(orderId)
+
+      // Два capture «спина к спине» — оба коммитятся до обработки
+      // первого события (живая проба: ~50 мс).
+      const partA = Math.floor(total / 3)
+      const partB = total - partA
+      const both = await Promise.allSettled([
+        adminFetch(`/admin/payments/${paymentId}/capture`, {
+          method: "POST",
+          body: { amount: partA },
+        }),
+        adminFetch(`/admin/payments/${paymentId}/capture`, {
+          method: "POST",
+          body: { amount: partB },
+        }),
+      ])
+      for (const capture of both) {
+        expect(capture.status).toBe("fulfilled")
+        expect(capture.value.status).toBe(200)
+      }
+
+      // Размещенный заказ + ПОСЛЕДОВАТЕЛЬНОЕ письмо на каждый capture.
+      const letters = await waitForLetters(email, 3, 25_000)
+      expect(letters.length).toBe(3)
+      const paymentLetters = [] as Array<{ Subject: string; Text: string }>
+      for (const letter of letters) {
+        const detail = await letterText(letter.ID)
+        if (detail.Subject.includes("Оплата")) paymentLetters.push(detail)
+      }
+      expect(paymentLetters.length).toBe(2)
+
+      const texts = paymentLetters.map((letter) => letter.Text).sort()
+      // Письмо первого capture: его сумма и частичная оплата на момент операции.
+      expect(texts.some((text) => text.includes(`оплату ${money(partA)}`))).toBe(true)
+      // Письмо второго capture: его сумма; к его моменту оплачено все.
+      expect(texts.some((text) => text.includes(`оплату ${money(partB)}`))).toBe(true)
+      expect(texts.some((text) => text.includes("оплачен полностью"))).toBe(true)
+      expect(texts.some((text) => text.includes("Получена частичная оплата"))).toBe(true)
+
+      // No-op повторный capture после полного: событие эмитируется,
+      // дубля быть не обязано (idempotency_key по id capture).
+      const noop = await adminFetch(`/admin/payments/${paymentId}/capture`, {
+        method: "POST",
+        body: {},
+      })
+      expect(noop.status).toBe(200)
+      await new Promise((resolve) => setTimeout(resolve, 4_000))
+      expect((await lettersTo(email)).length).toBe(3)
+    }, 60_000)
+
+    it("COD: два частичных возврата ПОДРЯД — письмо на каждый возврат с его суммой", async () => {
+      // Возвраты выполняются строго последовательно: конкурентные refund
+      // запросы ядро 2.23 отвергает 400 «already has an existing active
+      // order change» (refund идет через order change; один активный
+      // change на заказ — upstream-семантика, зафиксирована 6.5). Окно
+      // потери уведомлений все равно закрывается: оба события могут быть
+      // обработаны после коммита обоих возвратов — подписчик 6.5 создает
+      // письмо на каждый refund независимо от порядка обработки.
+      const email = `spec-65-race-ref-${runStamp}@example.com`
+      const { complete } = await guestCheckout({
+        provider: "pp_cod_cash",
+        quantity: 2,
+        email,
+      })
+      expect(complete.status).toBe(200)
+      const orderId = complete.body!.order!.id
+      const total = complete.body!.order!.total
+      const paymentId = await orderPaymentId(orderId)
+      await adminFetch(`/admin/payments/${paymentId}/capture`, {
+        method: "POST",
+        body: {},
+      })
+      await waitForLetters(email, 2)
+
+      const refundA = Math.floor(total / 3)
+      const refundB = total - refundA
+      const first = await adminFetch(`/admin/payments/${paymentId}/refund`, {
+        method: "POST",
+        body: { amount: refundA },
+      })
+      expect(first.status).toBe(200)
+      const second = await adminFetch(`/admin/payments/${paymentId}/refund`, {
+        method: "POST",
+        body: { amount: refundB },
+      })
+      expect(second.status).toBe(200)
+
+      const letters = await waitForLetters(email, 4, 25_000)
+      expect(letters.length).toBe(4)
+      const refundLetters = [] as Array<{ Subject: string; Text: string }>
+      for (const letter of letters) {
+        const detail = await letterText(letter.ID)
+        if (detail.Subject.includes("Возврат")) refundLetters.push(detail)
+      }
+      expect(refundLetters.length).toBe(2)
+      const texts = refundLetters.map((letter) => letter.Text)
+      expect(
+        texts.some((text) => text.includes(`возврат ${money(refundA)}`))
+      ).toBe(true)
+      expect(
+        texts.some((text) => text.includes(`возврат ${money(refundB)}`))
+      ).toBe(true)
+      // Семантика: первый — частичный, второй — на всю полученную оплату.
+      expect(texts.some((text) => text.includes("частичный возврат"))).toBe(true)
+      expect(texts.some((text) => text.includes("на всю полученную оплату"))).toBe(true)
     }, 60_000)
 
     it("отмена неоплаченного заказа: письмо «отменен» без обещаний возврата", async () => {

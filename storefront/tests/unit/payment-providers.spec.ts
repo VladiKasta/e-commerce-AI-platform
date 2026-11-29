@@ -192,6 +192,30 @@ describe("payment-demo-online: контракт провайдера (unit)", ()
       (await call({ event_type: "authorized", session_id: "x", amount: "abc" })).action
     ).toBe("not_supported")
   })
+
+  it("webhook: заявленная валюта не предусмотрена контрактом и игнорируется", async () => {
+    // Контракт webhook-а: {event_type, session_id, amount} — поля валюты нет
+    // (docs/payments.md): валюта платежа — всегда валюта сессии. Посторонние
+    // поля не должны менять поведение провайдера.
+    const provider = makeProvider()
+    const body = JSON.stringify({
+      event_type: "captured",
+      session_id: "payses_currency",
+      amount: 700,
+      currency: "USD",
+    })
+    const { createHmac } = await import("node:crypto")
+    const signature = createHmac("sha256", "unit-test-secret")
+      .update(Buffer.from(body, "utf8"))
+      .digest("hex")
+    const action = await provider.getWebhookActionAndData({
+      data: JSON.parse(body) as Record<string, unknown>,
+      rawData: Buffer.from(body, "utf8"),
+      headers: { "x-demo-signature": signature },
+    })
+    expect(action.action).toBe("captured")
+    expect(action.data?.session_id).toBe("payses_currency")
+  })
 })
 
 describe("payment-cod: контракт провайдера (unit)", () => {

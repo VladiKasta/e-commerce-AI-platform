@@ -1377,6 +1377,8 @@ curl "http://localhost:9000/store/orders/order_01M8…" \
 
 Ответ (200, сокращено): `{"order":{"id":"…","status":"pending","payment_status":"authorized","summary":{"paid_total":0,…}}}` — `payment_status` доступен прямо в Store API-ответе (`authorized` для `pp_system_default`; дополнительно подтверждено через Admin API). Возможные коды: 200; 404 (нет права/не существует).
 
+> **Санитизация relation `fulfillments` (этап 6.5):** при `fields=+fulfillments` (маршруты 39 и 45) ядро 2.23 раскрывало внутренние поля отгрузок (`data` провайдера, `location_id`, `created_by`/`marked_shipped_by`, `provider_id`, `metadata` — живая проба 29.11.2026). Middleware `order-fulfillment-sanitize.ts` на штатных Store-маршрутах заказа вырезает из каждого fulfillment все поля, кроме разрешенных покупателю: `id`, `created_at`, `packed_at`, `shipped_at`, `delivered_at`, `canceled_at`, `requires_shipping` (allowlist — будущие внутренние поля ядра скрываются автоматически). Трек-номера и товары отгрузок доставляет маршрут 64.
+
 > **Уточнение аудита 6.1:** `payment_status` отсутствует в ответе `POST /store/carts/:id/complete` (маршрут 38) — статус платежа читается этим маршрутом. Возможные значения и их эволюция (authorized → partially_captured → captured → partially_refunded → refunded; canceled; awaiting) — [раздел «Платежи: Admin API и webhook»](#платежи-admin-api-и-webhook-штатный-аудит-этапа-61). Перенос заказа покупателю — [маршрут 53](#53-перенос-гостевого-заказа-transfer).
 
 ### Безопасность корзины и заказов (проверено)
@@ -1831,7 +1833,7 @@ curl -X POST 'http://localhost:9000/auth/user/emailpass' \
 
 ### 56. Refund, в том числе частичный (Admin)
 
-`POST /admin/payments/{id}/refund` — тело `{ "amount"?: number, "refund_reason_id"?: string, "note"?: string }`. Ответ — `{payment}` с `refunds`. RBAC: `refund.create` + `order.update`; audit trail.
+`POST /admin/payments/{id}/refund` — тело `{ "amount"?: number, "refund_reason_id"?: string, "note"?: string }`. Ответ — `{payment}` с `refunds`. RBAC: `refund.create` + `order.update`; audit trail. **Upstream-семантика 2.23 (найдена приемкой 6.5):** конкурентные refund-запросы одного платежа ядро отвергает — 400 `invalid_data` `"Order (…) already has an existing active order change"` (refund оформляется через order change; активный order change на заказ один — второй конкурентный запрос не проходит). Последовательные возвраты (частичные, после завершения предыдущего) работают штатно.
 
 Фактическое поведение (проверено):
 - `amount` опционален; по умолчанию — вся сумма платежа; частичный refund → заказ `partially_refunded`; возврат остатка → `refunded`.

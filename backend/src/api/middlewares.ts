@@ -25,6 +25,7 @@ import {
   guardPaymentProviderPolicy,
   guardPaymentSessionsAccess,
 } from "./middlewares/payment-access"
+import { sanitizeStoreOrderFulfillments } from "./middlewares/order-fulfillment-sanitize"
 import {
   limitLogin,
   limitRegister,
@@ -92,7 +93,19 @@ export default defineMiddlewares({
           allowUnauthenticated: true,
         }),
         ensureOrderAccess,
+        // Этап 6.5: relation fulfillments штатного Store API содержит
+        // внутренние поля (data провайдера, id администраторов,
+        // location_id — находка 6.4.1 №2, живая проба 6.5) — вырезаем
+        // все, кроме разрешенных покупателю (allowlist).
+        sanitizeStoreOrderFulfillments,
       ],
+    },
+    // Этап 6.5: тот же allowlist для списка заказов (fields=+fulfillments
+    // разрешен и на list-маршруте ядра).
+    {
+      methods: ["GET"],
+      matcher: "/store/orders",
+      middlewares: [sanitizeStoreOrderFulfillments],
     },
     // Этап 6.4.1: собственный read-only маршрут отслеживания отгрузок
     // (GET /store/orders/:id/tracking) защищается ТЕМ ЖЕ guard-ом 5.2.1 —
