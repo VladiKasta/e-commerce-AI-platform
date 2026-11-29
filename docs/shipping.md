@@ -1,6 +1,6 @@
 # Доставка: демонстрационные способы, fulfillment и подключение собственных провайдеров
 
-Этап 6.3 (V1). Доставка Starter Kit — **штатный Fulfillment Module Medusa** (`@medusajs/medusa/fulfillment`; аудит 29.11.2026 — [PROGRESS.md](PROGRESS.md), решение №42): fulfillment set-ы, service zone-ы, shipping option-ы, условные цены, жизненный цикл отгрузок, события и идемпотентность — ядро Medusa 2.23.0. Собственный модуль доставки, провайдер, таблицы, механизм расчета стоимости и API-маршруты **не создаются**; изменения этапа — только seed (демо-данные) и документация. Внешние службы доставки (СДЭК, Яндекс Доставка, Почта России) **исключены из V1** — подключаются разработчиком самостоятельно по разделу [«Подключение собственного Fulfillment Provider»](#подключение-собственного-fulfillment-provider).
+Этап 6.3 (V1; отслеживание отгрузок для покупателя — этап 6.4.1). Доставка Starter Kit — **штатный Fulfillment Module Medusa** (`@medusajs/medusa/fulfillment`; аудит 29.11.2026 — [PROGRESS.md](PROGRESS.md), решение №42): fulfillment set-ы, service zone-ы, shipping option-ы, условные цены, жизненный цикл отгрузок, события и идемпотентность — ядро Medusa 2.23.0. Собственный модуль доставки, провайдер, таблицы и механизм расчета стоимости **не создаются**; изменения этапа — только seed (демо-данные) и документация. Внешние службы доставки (СДЭК, Яндекс Доставка, Почта России) **исключены из V1** — подключаются разработчиком самостоятельно по разделу [«Подключение собственного Fulfillment Provider»](#подключение-собственного-fulfillment-provider). Единственный собственный backend-маршрут доставки — read-only отслеживание отгрузок `GET /store/orders/:id/tracking` (этап 6.4.1, решение №44 — [PROGRESS.md](PROGRESS.md); переиспользует guard заказов 5.2.1, Medusa остается единственным источником данных).
 
 Справочник маршрутов — [docs/api.md](api.md) (Store: маршруты 34–35; Admin fulfillment: 60–63). Последовательность checkout — [docs/checkout.md](checkout.md).
 
@@ -130,7 +130,8 @@ Medusa Admin → **Settings → Localization → Location & Shipping**:
 | Расчет рассчитываемого тарифа | `POST /store/shipping-options/:id/calculate` | только `price_type: calculated` (не для manual) |
 | Выбор/переключение способа | `POST /store/carts/:id/shipping-methods` | тело `{option_id}`; сумма серверная; один метод на профиль |
 | Итоги корзины | `GET /store/carts/:id` | `shipping_total`, `shipping_subtotal`, `total` — все пересчитываются ядром |
-| Статус отгрузки заказа | `GET /store/orders/:id?fields=+fulfillments,+fulfillment_status` | `fulfillment_status` + `fulfillments[]` с метками времени; **трек-номера не раскрываются** (ограничение 2.23) |
+| Статус отгрузки заказа | `GET /store/orders/:id?fields=+fulfillments,+fulfillment_status` | `fulfillment_status` + `fulfillments[]` с метками времени; **трек-номера и товары отгрузки не раскрываются** (ограничение 2.23, ниже) |
+| **Отслеживание отгрузок (этап 6.4.1)** | `GET /store/orders/:id/tracking` | собственный read-only маршрут: трек-номера/ссылки (labels), товары и отправленные количества каждой отгрузки, статусы и даты; доступ — guard 5.2.1 (JWT владельца или `x-cart-id` гостя); контракт — [docs/api.md](api.md), маршрут 64 |
 
 Проверенный ответ листинга (Москва, `item_total` ниже порога):
 
@@ -229,13 +230,21 @@ curl "http://localhost:9000/store/orders/order_01M8…?fields=+fulfillments,+ful
   -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY" -H "x-cart-id: cart_01M8…"
 # → {"order":{"fulfillment_status":"partially_delivered",
 #             "fulfillments":[{"id":"ful_01M8…","packed_at":"…","shipped_at":"…","delivered_at":"…"}]}}
+
+# 7. Отслеживание отгрузок покупателем (этап 6.4.1): трек-номера, ссылки,
+#    товары конкретных отгрузок (несколько отгрузок и labels поддерживаются)
+curl "http://localhost:9000/store/orders/order_01M8…/tracking" \
+  -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY" -H "x-cart-id: cart_01M8…"
+# → {"order_id":"order_01M8…","fulfillments":[{"id":"ful_01M8…","status":"shipped",
+#       "shipped_at":"…","items":[{"line_item_id":"ordli_01M8…","title":"…","sku":"…","quantity":1}],
+#       "labels":[{"tracking_number":"RU-6300-EXAMPLE","tracking_url":"https://track.example.com/…"}]}]}
 ```
 
-Интеграционные тесты всех сценариев (листинг, зоны, порог, подмена суммы, пересчет, checkout, отгрузки, отмена) — `storefront/tests/integration/store-shipping.spec.ts` (`make test`).
+Интеграционные тесты всех сценариев (листинг, зоны, порог, подмена суммы, пересчет, checkout, отгрузки, отмена) — `storefront/tests/integration/store-shipping.spec.ts`; отслеживание отгрузок покупателем (контракт + матрица доступа) — `storefront/tests/integration/store-order-tracking.spec.ts` (`make test`).
 
 ## Ограничения Medusa 2.23 (зафиксировано)
 
-- **Трек-номера не раскрываются Store API**: allowlist полей заказа не пропускает вложенные поля `fulfillments` (`labels` отсутствуют при любом синтаксисе `fields` — проверено). Покупатель видит статусы и метки времени; трек — только Admin и **транзакционные письма этапа 6.4** ([docs/notifications.md](notifications.md)) — письмо «заказ отправлен» содержит трек-номер и ссылку отслеживания из labels. Если витрине (этап 9) понадобится трек на странице заказа — минимальное read-only расширение по образцу guards с обоснованием в PROGRESS: предложение-подэтап **6.4.1** зафиксирован в [ROADMAP.md](ROADMAP.md) (переиспользование защиты заказов 5.2.1, только разрешенные поля, поддержка частичных отгрузок).
+- **Трек-номера не раскрываются штатным Store API**: allowlist полей заказа (`allowedStoreOrderRetrieveExtraFields` ядра) не пропускает вложенные поля fulfillments — `labels` и `items` отгрузки отсутствуют при любом синтаксисе `fields` (проверено живой пробой по 8 вариантам, повторный аудит 6.4.1), а само relation `fulfillments` штатно раскрывается с избыточными внутренними полями (`data` провайдера, `location_id`, `marked_shipped_by`/`created_by`, `metadata`). Поэтому для покупателя реализован минимальный read-only маршрут **`GET /store/orders/:id/tracking`** (этап 6.4.1, решение №44 в [PROGRESS.md](PROGRESS.md)): только разрешенные поля (трек-номер/URL, товары отгрузки, метки времени, производный статус), переиспользованный guard заказов 5.2.1, поддержка частичных отгрузок и нескольких labels — контракт в [docs/api.md](api.md) (маршрут 64). Трек-номера также доставляет письмо «Заказ отправлен» ([docs/notifications.md](notifications.md)) и видит Medusa Admin.
 - **`order.fulfillment_status: canceled` после отмены отгрузок** — отмена единственного fulfillment помечает заказ `canceled` (не `not_fulfilled`); статус восстанавливается новыми отгрузками (проверено).
 - **У fulfillment нет поля `status`** — только метки времени `packed_at/shipped_at/delivered_at/canceled_at`.
 - **`provider_id` нельзя передать в `POST /admin/orders/:id/fulfillments`** (unrecognized field, 400) — провайдер берется из shipping option заказа.
@@ -243,9 +252,11 @@ curl "http://localhost:9000/store/orders/order_01M8…?fields=+fulfillments,+ful
 - **Условные цены ограничены атрибутом `item_total`** (валидатор Admin API) — для зон/весов нужны свои правила опций или провайдер.
 - **Страна адреса вне региона отвергается** при обновлении корзины (400) — «недоступная гео-зона» внутри региона демонстрируется зоной города.
 
-## Требования к будущему `useShipping()` (этап 9)
+## Требования к будущим composables этапа 9
 
-Composable витрины **не реализуется на этапе 6.3** (Backend First, Frontend Last). Зафиксированные требования (по образцу контрактов `useAuth`/`usePayment` в [docs/auth.md](auth.md), [docs/composables.md](composables.md)):
+Composable-слой витрины **не реализуется на этапе 6** (Backend First, Frontend Last). Зафиксированные требования (по образцу контрактов `useAuth`/`usePayment` в [docs/auth.md](auth.md), [docs/composables.md](composables.md)):
+
+### `useShipping()`
 
 - **API-поверхность**: `options(cartId)` → `ShippingOption[]` (кэш на запрос, поля `id`, `name`, `amount`, `insufficient_inventory`); `select(optionId)` → обновленная корзина; реактивные `shippingTotal`/`selectedOption` из состояния корзины (`useCart`).
 - **Серверные суммы**: composable никогда не принимает/не хранит цену от клиента; `amount` из листинга — только для отображения; после выбора — чтение `shipping_total` корзины.
@@ -253,6 +264,17 @@ Composable витрины **не реализуется на этапе 6.3** (B
 - **Порог бесплатной доставки**: витрина показывает «бесплатно от N ₽» из `amount === 0` и базовой цены опции; недостающая сумма — клиентский расчет (суммы серверные, отличие только в подаче).
 - **Потеря права и смена адреса**: после операций корзины composable перечитывает корзину; ядро могло удалить метод (сменить сумму) — витрина отражает фактическое состояние, не кэшируя его.
 - **Типизация**: типы ответов Store API в витрине — узкие локальные (по образцу интеграционных тестов), без дублирования SDK-типов.
+
+### `useOrderTracking()` (этап 6.4.1; или расширение `useOrders()`)
+
+Данные отслеживания покупателю — `GET /store/orders/:id/tracking` (маршрут 64, [docs/api.md](api.md)):
+
+- **API-поверхность**: `tracking(orderId)` → `{ order_id, fulfillments[] }` (один запрос на заказ; без пагинации); рендер: статус каждой отгрузки (`fulfilled|shipped|delivered|canceled`), даты, товары отгрузки (`items[]` с `line_item_id`/`title`/`sku`/`quantity`), трек-номера и ссылки (`labels[]`, несколько на отгрузку).
+- **Право доступа** — те же правила, что у `useOrders()`: авторизованный покупатель — JWT/сессия из серверного BFF; гостевой заказ — заголовок `x-cart-id` из httpOnly-cookie (серверно), никогда не из URL; 404 — ожидаемый кейс «нет доступа/не существует» (не показывать как ошибку сервера).
+- **Статус производный**: витрина не вычисляет статус сама — показывает `status` маршрута и даты; изменения статусов приходят повторным запросом (постоянных соединений и опроса нет — обновление при посещении страницы заказа).
+- **tracking_url**: кликабельна только при `tracking_url != null` (недопустимый протокол сервер уже отбелил в `null`); трек-номер показывается текстом всегда.
+- **Никаких внутренних данных**: маршрут их не возвращает; composable не обращается к Admin API и не хранит `label_url` (его в ответе нет).
+- **Типизация**: узкие локальные типы ответа (по образцу `store-order-tracking.spec.ts`).
 
 ## Подключение собственного Fulfillment Provider
 
@@ -267,7 +289,7 @@ Composable витрины **не реализуется на этапе 6.3** (B
 5. **Получение доступных способов**: `GET /store/shipping-options?cart_id=` — без изменений: опции провайдера появляются в списке, если провайдер включен складу канала, зона соответствует адресу, правила пройдены.
 6. **Создание отправления и отмена**: `POST /admin/orders/:id/fulfillments` вызывает `provider.createFulfillment` (итоговое состояние отправления — в `fulfillment.data`, трек — в `labels`); `…/cancel` → `provider.cancelFulfillment` (идемпотентность отмены — на провайдере). Отгрузка/трек/доставка — штатные shipment-операции (маршруты 61–63) поверх данных провайдера.
 7. **Webhook внешнего сервиса** (обновление статусов, печатные формы): свой маршрут `POST /hooks/fulfillment/<имя>` в `backend/src/api` (по образцу штатного `/hooks/payment/:provider`): проверка подписи провайдера над raw body, идемпотентность по внешнему id, обновление fulfillment через сервис модуля (`updateFulfillment`) и/или события. Задокументируйте маршрут в [docs/api.md](api.md) в том же изменении (правило AGENTS.md).
-8. **Трек-номер**: сохраняйте штатно в `labels` (shipment) — администратор видит их в Medusa Admin, покупателю их доставляет письмо «Заказ отправлен» (штатный канал этапа 6.4, [docs/notifications.md](notifications.md)); для показа на витрине учтите ограничение Store API (выше) и при необходимости минимальное расширение по образцу guards (предложение 6.4.1).
+8. **Трек-номер**: сохраняйте штатно в `labels` (shipment) — администратор видит их в Medusa Admin, покупателю их доставляют письмо «Заказ отправлен» (штатный канал этапа 6.4, [docs/notifications.md](notifications.md)) и маршрут отслеживания `GET /store/orders/:id/tracking` (этап 6.4.1, [docs/api.md](api.md) маршрут 64) — трек-номера и ссылки из labels возвращаются покупателю с правом доступа 5.2.1.
 9. **Расширяемость витрины**: специфичные данные (пункты выдачи, выбор окна доставки) — через `data` метода доставки (`validateFulfillmentData` провайдера валидирует и хранит их); composable-слой этапа 9 работает поверх тех же Store API, специфичный адаптер — только UI выбора ПВЗ.
 10. **Проверка**: живые сценарии по образцу 6.3 (листинг/выбор/подмена/пересчет/отгрузка/отмена) + автотесты по образцу `store-shipping.spec.ts`; seed сторонние опции не удаляет — свои демонстрационные набирайте через Medusa Admin или свой seed-скрипт.
 

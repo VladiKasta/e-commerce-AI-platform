@@ -3,12 +3,14 @@ info:
   title: eCommerce Starter Kit — Search & Catalog Attributes API
   version: 1.0.0
   description: |
-    Собственные маршруты поисковой подсистемы и характеристик каталога
-    eCommerce Starter Kit (этап 3), поверх Medusa v2.23.0.
+    Собственные маршруты eCommerce Starter Kit (этапы 3 и 6.4.1),
+    поверх Medusa v2.23.0.
 
     Спецификация покрывает ТОЛЬКО собственные маршруты проекта:
     - Store API каталога и поиска (`/store/catalog`, `/store/search`,
       `/store/search/suggestions`) — поверх Meilisearch;
+    - Store API отслеживания отгрузок заказа (`/store/orders/{id}/tracking`,
+      этап 6.4.1) — read-only данные fulfillments поверх штатного Query API;
     - Admin API характеристик каталога (модуль `catalog_attributes`);
     - Admin API сверки поискового индекса (`/admin/search/reconcile`).
 
@@ -24,6 +26,8 @@ servers:
 tags:
   - name: Store Catalog
     description: Каталог, поиск и подсказки (publishable API key)
+  - name: Store Order Tracking
+    description: Отслеживание отгрузок заказа покупателем (publishable API key + право доступа guard 5.2.1)
   - name: Admin Attributes
     description: Реестр характеристик, допустимые значения, привязки к категориям (Bearer JWT)
   - name: Admin Product Attribute Values
@@ -239,6 +243,60 @@ paths:
           $ref: '#/components/responses/InvalidQuery'
         '503':
           $ref: '#/components/responses/SearchUnavailable'
+
+  /store/orders/{id}/tracking:
+    get:
+      tags: [Store Order Tracking]
+      operationId: getOrderTracking
+      summary: Отгрузки и отслеживание заказа (read-only, этап 6.4.1)
+      description: |
+        Данные об отгрузках заказа для покупателя: несколько отгрузок
+        (частичные), товары и отправленные количества каждой, трек-номера
+        и ссылки отслеживания (несколько labels), метки времени и
+        производный статус. Заказ без отгрузок — 200 с пустым списком.
+
+        Доступ — guard заказов 5.2.1, правила идентичны
+        GET /store/orders/{id}: владелец по Bearer JWT/session cookie;
+        гостевой заказ — по заголовку x-cart-id (id корзины этого заказа);
+        прочие запросы — 404, неотличимый от несуществующего заказа.
+        cart_id в URL не передается; знание fulfillment_id права не дает.
+
+        Возвращаются только разрешенные покупателю поля; tracking_url
+        допускается только с протоколом http/https (иначе null).
+      parameters:
+        - $ref: '#/components/parameters/PublishableKey'
+        - $ref: '#/components/parameters/OrderIdPath'
+        - $ref: '#/components/parameters/GuestCartProof'
+        - $ref: '#/components/parameters/CustomerAuth'
+      responses:
+        '200':
+          description: Отгрузки заказа (может быть пустым списком)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderTrackingResponse' }
+              example:
+                order_id: order_01M8MBZHA1NVC4KQW8VSWAANHR
+                fulfillments:
+                  - id: ful_01M8MBZHFJX4G6Z9ZQVCE6JJDX
+                    status: delivered
+                    created_at: '2026-11-29T19:19:46.418Z'
+                    packed_at: '2026-11-29T19:19:46.415Z'
+                    shipped_at: '2026-11-29T19:19:46.525Z'
+                    delivered_at: '2026-11-29T19:19:46.710Z'
+                    canceled_at: null
+                    requires_shipping: true
+                    items:
+                      - line_item_id: ordli_01M8MBZHA2H7ACV8XVWSCHZW6E
+                        title: Стикерпак «Море»
+                        sku: STICKER-PACK
+                        quantity: 1
+                    labels:
+                      - tracking_number: RU-6300-EXAMPLE
+                        tracking_url: https://track.example.com/RU-6300-EXAMPLE
+                      - tracking_number: RU-6301-EXAMPLE
+                        tracking_url: https://track.example.com/RU-6301-EXAMPLE
+        '404':
+          $ref: '#/components/responses/OrderNotFound'
 
   /admin/catalog-attributes:
     get:
@@ -737,6 +795,28 @@ components:
       in: query
       required: false
       schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+    OrderIdPath:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+      description: ID заказа (order_…)
+    GuestCartProof:
+      name: x-cart-id
+      in: header
+      required: false
+      schema: { type: string }
+      description: |
+        Право доступа к гостевому заказу — id корзины (cart_…), из которой
+        заказ оформлен (possession-типа; хранится витриной серверно).
+        Обязателен для неавторизованного чтения гостевого заказа;
+        заказ зарегистрированного покупателя proof не открывается.
+    CustomerAuth:
+      name: Authorization
+      in: header
+      required: false
+      schema: { type: string, example: Bearer <jwt> }
+      description: 'JWT покупателя (POST /auth/customer/emailpass) или session cookie — для владельца заказа'
 
   responses:
     InvalidQuery:
@@ -775,6 +855,15 @@ components:
           example:
             type: search_unavailable
             message: 'Поисковый сервис временно недоступен. Повторите запрос позже. Каталог не может быть собран корректно.'
+    OrderNotFound:
+      description: |
+        Нет права доступа или заказ не существует — контролируемый 404,
+        неотличимый от несуществующего заказа (не раскрывает ни
+        существование, ни персональные данные).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { type: not_found, message: 'Order with id: order_01M8… was not found' }
 
   schemas:
     Error:
@@ -782,6 +871,56 @@ components:
       properties:
         type: { type: string }
         message: { type: string }
+
+    OrderTrackingLabel:
+      type: object
+      properties:
+        tracking_number: { type: string }
+        tracking_url:
+          type: [string, 'null']
+          description: Только http/https; иные протоколы отбрасываются (null)
+
+    OrderTrackingItem:
+      type: object
+      properties:
+        line_item_id: { type: [string, 'null'], description: "Позиция заказа (для сопоставления с GET /store/orders/{id})" }
+        title: { type: string, description: Заголовок позиции заказа }
+        sku: { type: [string, 'null'] }
+        quantity: { type: number, description: Отправленное количество в этой отгрузке }
+
+    OrderTrackingFulfillment:
+      type: object
+      properties:
+        id: { type: string }
+        status:
+          type: string
+          enum: [fulfilled, shipped, delivered, canceled]
+          description: |
+            Производный от штатных меток времени Medusa (поля status у
+            fulfillment в 2.23 нет): canceled_at → canceled;
+            delivered_at → delivered; shipped_at → shipped; иначе fulfilled.
+        created_at: { type: [string, 'null'], format: date-time }
+        packed_at: { type: [string, 'null'], format: date-time }
+        shipped_at: { type: [string, 'null'], format: date-time }
+        delivered_at: { type: [string, 'null'], format: date-time }
+        canceled_at: { type: [string, 'null'], format: date-time }
+        requires_shipping: { type: boolean }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OrderTrackingItem' }
+        labels:
+          type: array
+          description: Несколько трек-номеров на одну отгрузку поддерживаются
+          items: { $ref: '#/components/schemas/OrderTrackingLabel' }
+
+    OrderTrackingResponse:
+      type: object
+      properties:
+        order_id: { type: string }
+        fulfillments:
+          type: array
+          description: Поддерживаются частичные отгрузки (несколько на заказ)
+          items: { $ref: '#/components/schemas/OrderTrackingFulfillment' }
 
     FacetOption:
       type: object

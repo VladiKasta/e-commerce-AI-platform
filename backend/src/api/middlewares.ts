@@ -94,6 +94,24 @@ export default defineMiddlewares({
         ensureOrderAccess,
       ],
     },
+    // Этап 6.4.1: собственный read-only маршрут отслеживания отгрузок
+    // (GET /store/orders/:id/tracking) защищается ТЕМ ЖЕ guard-ом 5.2.1 —
+    // без нового механизма авторизации. Матчер маршрута ядра
+    // /store/orders/:id не покрывает вложенный путь (Express-паттерн
+    // точный), поэтому право доступа регистрируется отдельной записью;
+    // правила идентичны GET /store/orders/:id (владелец по JWT/сессии,
+    // гость — по proof x-cart-id, отказы — 404, знание fulfillment_id
+    // права не дает, cart_id в URL не передается).
+    {
+      methods: ["GET"],
+      matcher: "/store/orders/:id/tracking",
+      middlewares: [
+        authenticate("customer", ["session", "bearer"], {
+          allowUnauthenticated: true,
+        }),
+        ensureOrderAccess,
+      ],
+    },
     // Этап 5.2.2: распределенный rate limiting защищаемых маршрутов
     // (механизм и ограничения — решение №38 в docs/PROGRESS.md). Порядок:
     // лимит применяется ДО аутентификации и ДО guard-ов 5.2.1 —
