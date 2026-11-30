@@ -26,10 +26,11 @@ import {
   updateBannerSchema,
   updateContentNewsSchema,
   updateContentPageSchema,
+  updateNavigationItemSchema,
 } from "./utils/validation"
 
 /**
- * Сервис Content Module (этап 7.4, решение №47).
+ * Сервис Content Module (этап 7.4, решение №47; дополнения этапа 7.5).
  *
  * MedusaService генерирует CRUD для каждой модели (createContentPages,
  * updateContentNews, deleteBanners, retrieveBanner, listNavigationItems, ...)
@@ -37,20 +38,45 @@ import {
  *
  * - валидируемые обертки создания/обновления (zod-схемы utils/validation —
  *   те же переиспользуются Admin API этапа 7.5): slug (kebab-case, без
- *   зарезервированных), безопасные URL, Markdown без сырого HTML, типизированные
- *   JSON-контракты, расписание баннеров;
+ *   зарезервированных), безопасные URL (включая ссылки внутри Markdown),
+ *   типизированные JSON-контракты, расписание баннеров, медиа-пары
+ *   (file_id + alt);
  * - публикация/снятие с публикации: published_at фиксируется ПЕРВОЙ публикацией,
- *   не сбрасывается снятием и не меняется при повторной публикации/правках
+ *   не сбрасывается снятием и не меняется при повторных публикациях/правках
  *   (обновляется только updated_at);
  * - singleton-сущности (главная, настройки сайта): фиксированный первичный
- *   ключ — единственность гарантирует БД, upsert идемпотентен;
+ *   ключ — единственность гарантирует БД; при КОНКУРЕНТНОМ первом создании
+ *   проигравший запрос падает на дубликате ключа и дообновляет уже созданную
+ *   строку (механизм — ограничение БД, отдельных блокировок не нужно);
+ * - конкурентное создание с занятым slug переводит нарушение уникального
+ *   индекса в контролируемую 400 (вместо 500 от драйвера БД);
  * - навигация: максимум один уровень вложенности, родитель из того же меню,
- *   удаление родителя с детьми запрещено;
+ *   перемещение между меню запрещено при наличии родителя/детей, удаление
+ *   родителя с детьми запрещено;
  * - удаление непустой категории новостей запрещено (черновики тоже считаются).
  *
  * Правка опубликованного материала применяется сразу (продуктовое решение
  * этапа 7.4; предупреждение в Admin UI — 7.7).
+ *
+ * Гонки вида «удаление категории ↔ создание новости» и структурные изменения
+ * навигации сериализуются на уровне Admin API (этап 7.5, штатный Locking
+ * Module) — см. src/api/admin/content/utils.ts; сам сервис остается чистой
+ * бизнес-логикой модуля.
  */
+
+/** Нарушение уникального ограничения PostgreSQL (гонка создания записей). */
+function isUniqueViolation(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false
+  }
+  if (/duplicate key|unique constraint|23505/i.test(error.message)) {
+    return true
+  }
+  // Medusa-контракт «запись уже существует» (create с существующим PK):
+  // встречная параллельная запись успела закоммититься ДО попытки вставки.
+  return /already exists/i.test(error.message)
+}
+
 class ContentModuleService extends MedusaService({
   ContentPage,
   ContentNews,
@@ -84,6 +110,21 @@ class ContentModuleService extends MedusaService({
     return result.data
   }
 
+  /** Создание с переводом гонки уникального slug в контролируемую 400. */
+  private async createWithSlugGuard<T>(
+    create: () => Promise<T>,
+    slug: string | undefined
+  ): Promise<T> {
+    try {
+      return await create()
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new MedusaError(MedusaError.Types.INVALID_DATA, `slug "${slug}" уже занят`)
+      }
+      throw error
+    }
+  }
+
   // ── Информационные страницы ────────────────────────────────────────────────
 
   async createPage(input: Record<string, unknown>): Promise<unknown> {
@@ -92,7 +133,10 @@ class ContentModuleService extends MedusaService({
       (filter) => this.listContentPages(filter as never),
       data.slug
     )
-    return this.createContentPages([data] as never)
+    return this.createWithSlugGuard(
+      async () => this.createContentPages([data] as never),
+      data.slug
+    )
   }
 
   async updatePage(id: string, input: Record<string, unknown>): Promise<unknown> {
@@ -111,7 +155,10 @@ class ContentModuleService extends MedusaService({
     if (data.category_id !== undefined) {
       await this.retrieveNewsCategory(data.category_id)
     }
-    return this.createContentNews([data] as never)
+    return this.createWithSlugGuard(
+      async () => this.createContentNews([data] as never),
+      data.slug
+    )
   }
 
   async updateNews(id: string, input: Record<string, unknown>): Promise<unknown> {
@@ -132,7 +179,10 @@ class ContentModuleService extends MedusaService({
     if (data.slug !== undefined) {
       await this.assertSlugFree((filter) => this.listNewsCategories(filter as never), data.slug)
     }
-    return this.createNewsCategories([data] as never)
+    return this.createWithSlugGuard(
+      async () => this.createNewsCategories([data] as never),
+      data.slug
+    )
   }
 
   async updateNewsCategory(id: string, input: Record<string, unknown>): Promise<unknown> {
@@ -171,11 +221,12 @@ class ContentModuleService extends MedusaService({
     if (current.status === "published") {
       return current
     }
-    return update({
+    const result = await update({
       id,
       status: "published",
       published_at: current.published_at ?? new Date(),
     })
+    return Array.isArray(result) ? result[0] : result
   }
 
   async publishContentPage(id: string): Promise<unknown> {
@@ -188,7 +239,8 @@ class ContentModuleService extends MedusaService({
 
   async unpublishContentPage(id: string): Promise<unknown> {
     await this.retrieveContentPage(id)
-    return this.updateContentPages({ id, status: "draft" } as never)
+    const result = await this.updateContentPages({ id, status: "draft" } as never)
+    return Array.isArray(result) ? result[0] : result
   }
 
   async publishContentNews(id: string): Promise<unknown> {
@@ -201,7 +253,8 @@ class ContentModuleService extends MedusaService({
 
   async unpublishContentNews(id: string): Promise<unknown> {
     await this.retrieveContentNews(id)
-    return this.updateContentNews({ id, status: "draft" } as never)
+    const result = await this.updateContentNews({ id, status: "draft" } as never)
+    return Array.isArray(result) ? result[0] : result
   }
 
   // ── Баннеры ───────────────────────────────────────────────────────────────
@@ -209,7 +262,10 @@ class ContentModuleService extends MedusaService({
   async createBanner(input: Record<string, unknown>): Promise<unknown> {
     const data = this.parseOrThrow(createBannerSchema, input, "Баннер")
     await this.assertSlugFree((filter) => this.listBanners(filter as never), data.slug)
-    return this.createBanners([data] as never)
+    return this.createWithSlugGuard(
+      async () => this.createBanners([data] as never),
+      data.slug
+    )
   }
 
   async updateBanner(id: string, input: Record<string, unknown>): Promise<unknown> {
@@ -231,7 +287,17 @@ class ContentModuleService extends MedusaService({
     const data = this.parseOrThrow(contentHomeSchema, input, "Главная страница")
     const existing = await this.getHome()
     if (existing === null) {
-      return this.createContentHomes([{ id: CONTENT_HOME_ID, ...data }] as never)
+      try {
+        return await this.createContentHomes([{ id: CONTENT_HOME_ID, ...data }] as never)
+      } catch (error) {
+        // Конкурентное первое создание singleton: единственность строки
+        // гарантирует первичный ключ — проигравший дообновляет строку
+        // победителя (механизм — ограничение БД, минимально достаточный).
+        if (isUniqueViolation(error)) {
+          return this.updateContentHomes({ id: CONTENT_HOME_ID, ...data } as never)
+        }
+        throw error
+      }
     }
     return this.updateContentHomes({ id: CONTENT_HOME_ID, ...data } as never)
   }
@@ -247,7 +313,15 @@ class ContentModuleService extends MedusaService({
     const data = this.parseOrThrow(siteSettingsSchema, input, "Настройки сайта")
     const existing = await this.getSiteSettings()
     if (existing === null) {
-      return this.createSiteSettings([{ id: SITE_SETTINGS_ID, ...data }] as never)
+      try {
+        return await this.createSiteSettings([{ id: SITE_SETTINGS_ID, ...data }] as never)
+      } catch (error) {
+        // Конкурентное первое создание singleton — см. upsertHome.
+        if (isUniqueViolation(error)) {
+          return this.updateSiteSettings({ id: SITE_SETTINGS_ID, ...data } as never)
+        }
+        throw error
+      }
     }
     return this.updateSiteSettings({ id: SITE_SETTINGS_ID, ...data } as never)
   }
@@ -270,20 +344,41 @@ class ContentModuleService extends MedusaService({
   }
 
   async updateNavigationItem(id: string, input: Record<string, unknown>): Promise<unknown> {
-    const data = this.parseOrThrow(navigationItemSchema, input, "Пункт навигации")
-    if (data.parent_id !== undefined) {
+    const data = this.parseOrThrow(updateNavigationItemSchema, input, "Пункт навигации")
+    const current = await this.retrieveNavigationItem(id)
+
+    if (data.parent_id !== undefined && data.parent_id !== null) {
       if (data.parent_id === id) {
         throw new MedusaError(MedusaError.Types.INVALID_DATA, "Пункт навигации не может быть родителем себя")
       }
       const parent = await this.retrieveNavigationItem(data.parent_id)
       const problem = assertNavigationParent(
         { location: parent.location as string, parent_id: (parent.parent_id as string | null) ?? null },
-        data.location
+        (data.location ?? current.location) as string
       )
       if (problem !== null) {
         throw new MedusaError(MedusaError.Types.INVALID_DATA, `Пункт навигации: ${problem}`)
       }
     }
+
+    if (data.location !== undefined && data.location !== current.location) {
+      // Перенос в другое меню не должен ломать структуру: родитель
+      // принадлежит старому меню, дети остались бы в старом меню.
+      if (current.parent_id != null) {
+        throw new MedusaError(
+          MedusaError.Types.INVALID_DATA,
+          "Нельзя переместить пункт с родителем в другое меню — сначала отсоедините его от родителя"
+        )
+      }
+      const children = await this.listNavigationItems({ parent_id: id } as never)
+      if (children.length > 0) {
+        throw new MedusaError(
+          MedusaError.Types.INVALID_DATA,
+          `Пункт содержит подпункты (${children.length}) — сначала перенесите их`
+        )
+      }
+    }
+
     return this.updateNavigationItems({ id, ...data } as never)
   }
 
@@ -311,8 +406,7 @@ class ContentModuleService extends MedusaService({
     if (options?.visibleOnly === true) {
       filter.is_visible = true
     }
-    const rows = (await this.listNavigationItems({
-      ...filter,
+    const rows = (await this.listNavigationItems(filter as never, {
       order: { sort_order: "ASC", id: "ASC" },
     } as never)) as Array<Record<string, unknown>>
 

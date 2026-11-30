@@ -5,21 +5,29 @@ import { ContentPublicationStatuses } from "../models/content-page"
 import { NavigationLocations } from "../models/navigation-item"
 
 /**
- * Переиспользуемые серверные схемы валидации Content Module (этап 7.4).
+ * Переиспользуемые серверные схемы валидации Content Module (этап 7.4;
+ * усилены этапом 7.5 — безопасность контента).
  *
- * Применяются сервисом модуля при всех записях (а на этапе 7.5 — и Admin API
- * как первый контур). Правила:
+ * Применяются сервисом модуля при всех записях И Admin API этапа 7.5
+ * (те же схемы — validateAndTransformBody) как первый контур. Правила:
  * - slug: строгий kebab-case (маска локального источника 7.2 — совместимость
  *   адресов витрины), ≤128, не из зарезервированных имен системных
  *   маршрутов витрины;
  * - URL: только http(s):// или путь от корня сайта (`/…`); javascript:,
- *   data:, vbscript: и прочие схемы отвергаются;
+ *   data:, vbscript: и прочие схемы отвергаются; protocol-relative URL
+ *   (`//…`) и управляющие символы/пробелы отвергаются (браузеры вырезают
+ *   из URL табуляцию/переводы строк — обход через кодирование невозможен);
  * - rich text: Markdown без сырого HTML (набор узлов, представимый
- *   CommonMark). Хранение Markdown само по себе НЕ защищает от XSS:
- *   итоговый санитизирующий конвейер Markdown → HTML реализуется на 7.5/7.8;
+ *   CommonMark); адреса ссылок и изображений ВНУТРИ Markdown проверяются
+ *   теми же правилами безопасного URL, что и отдельные URL-поля;
+ *   Хранение Markdown само по себе НЕ защищает от XSS: итоговый
+ *   санитизирующий конвейер Markdown → HTML реализуется на 7.6/7.8;
+ * - текстовые поля: без управляющих символов (однострочные — вообще,
+ *   многострочные — кроме \t \n \r);
  * - даты расписания баннеров: ISO 8601 (UTC), starts_at <= ends_at;
  * - JSON-поля: строгие типизированные контракты (SEO, hero, блоки,
  *   контакты, соцсети, реквизиты) — неизвестные ключи отвергаются;
+ * - медиа-ссылки: файл (id File Module) и alt задаются вместе;
  * - публичные настройки сайта не содержат секретов (контракт ограничен
  *   презентационными полями).
  */
@@ -62,6 +70,14 @@ export const RESERVED_SLUGS: readonly string[] = [
 /** Только http(s)-URL или путь от корня сайта; опасные схемы запрещены. */
 const SAFE_URL_PATTERN = /^(https?:\/\/|\/)/
 const FORBIDDEN_URL_PATTERN = /^(javascript|data|vbscript|file|about|blob):/i
+/**
+ * Символы, недопустимые в URL: любые управляющие (браузеры вырезают
+ * \t \n \r из URL — иначе возможен обход `java\tscript:`) и любые
+ * пробелы (незакодированный пробел в URL — ошибка кодирования).
+ */
+const URL_INVALID_CHARS_PATTERN = /[\s\u0000-\u001F\u007F]/
+/** Управляющие символы, недопустимые в текстах (кроме \t \n \r). */
+const CONTROL_CHARS_PATTERN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/
 
 /** Текстовые лимиты (длина колонок/разумные границы полей). */
 export const FIELD_LIMITS = {
@@ -75,6 +91,29 @@ export const FIELD_LIMITS = {
   linkUrl: 2048,
 } as const
 
+/** Однострочный текст: без управляющих символов, включая переводы строк. */
+const singleLineText = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !CONTROL_CHARS_PATTERN.test(value), {
+      message: "Управляющие символы не допускаются",
+    })
+    .refine((value) => !/[\r\n\t]/.test(value), {
+      message: "Переводы строк и табуляция не допускаются",
+    })
+
+/** Многострочный текст: из управляющих символов допускаются только \t \n \r. */
+const multiLineText = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !CONTROL_CHARS_PATTERN.test(value), {
+      message: "Управляющие символы (кроме табуляции и переводов строк) не допускаются",
+    })
+
 /** Проверка slug: kebab-case, длина, не зарезервирован. */
 export const slugSchema = z
   .string()
@@ -85,6 +124,16 @@ export const slugSchema = z
     message: "slug зарезервирован за системным маршрутом витрины",
   })
 
+/** Безопасный URL (http(s) или путь от корня); общий предикат для полей и Markdown-ссылок. */
+function isSafeUrl(value: string): boolean {
+  return (
+    SAFE_URL_PATTERN.test(value) &&
+    !value.startsWith("//") &&
+    !FORBIDDEN_URL_PATTERN.test(value) &&
+    !URL_INVALID_CHARS_PATTERN.test(value)
+  )
+}
+
 /** Безопасный URL (http(s) или путь от корня). */
 export const safeUrlSchema = z
   .string()
@@ -93,25 +142,55 @@ export const safeUrlSchema = z
   .refine((value) => SAFE_URL_PATTERN.test(value), {
     message: "URL должен быть http(s)-адресом или путем от корня сайта (/…)",
   })
+  .refine((value) => !value.startsWith("//"), {
+    message: "Protocol-relative URL (//…) не допускается: укажите протокол или путь от корня",
+  })
   .refine((value) => !FORBIDDEN_URL_PATTERN.test(value), {
     message: "Опасная схема URL запрещена",
+  })
+  .refine((value) => !URL_INVALID_CHARS_PATTERN.test(value), {
+    message: "Управляющие символы и пробелы в URL не допускаются (закодируйте их)",
   })
 
 const optionalSafeUrl = safeUrlSchema.optional()
 
+/**
+ * Адреса ссылок/изображений внутри Markdown (inline `[…](url)` и
+ * ссылки определением `[ref]: url`). Кодовых блоков это тоже касается —
+ * документированное ограничение: URL-подобные адреса проверяются по
+ * всему телу (KISS; второй (парсерный) контур — санитизатор 7.6/7.8).
+ */
+const MARKDOWN_INLINE_DESTINATION = /\]\(\s*(?:<([^<>]*)>|([^)\s>]+))/g
+const MARKDOWN_REFERENCE_DESTINATION = /^[ \t]{0,3}\[[^\]\n]*\]:\s*(?:<([^<>]*)>|(\S+))/gm
+
+export function markdownLinkDestinations(value: string): string[] {
+  const destinations: string[] = []
+  for (const match of value.matchAll(MARKDOWN_INLINE_DESTINATION)) {
+    destinations.push((match[1] ?? match[2] ?? "").trim())
+  }
+  for (const match of value.matchAll(MARKDOWN_REFERENCE_DESTINATION)) {
+    destinations.push((match[1] ?? match[2] ?? "").trim())
+  }
+  return destinations
+}
+
 /** SEO-контракт: формат выровнен с будущим `metadata.seo` этапа 8. */
 export const contentSeoSchema = z
   .object({
-    metaTitle: z.string().min(1).max(FIELD_LIMITS.metaTitle).optional(),
-    metaDescription: z.string().min(1).max(FIELD_LIMITS.metaDescription).optional(),
-    h1: z.string().min(1).max(FIELD_LIMITS.heading).optional(),
+    metaTitle: singleLineText(FIELD_LIMITS.metaTitle).optional(),
+    metaDescription: singleLineText(FIELD_LIMITS.metaDescription).optional(),
+    h1: singleLineText(FIELD_LIMITS.heading).optional(),
     canonicalUrl: optionalSafeUrl,
     robotsIndex: z.boolean().optional(),
     robotsFollow: z.boolean().optional(),
-    /** Изображение OG: id файла штатного File Module. */
+    /** Изображение OG: файл штатного File Module + alt (задаются вместе). */
     ogFileId: z.string().min(1).optional(),
+    ogFileAlt: singleLineText(FIELD_LIMITS.label).optional(),
   })
   .strict()
+  .refine((data) => !((data.ogFileId && !data.ogFileAlt) || (!data.ogFileId && data.ogFileAlt)), {
+    message: "OG-изображение: file_id и alt задаются вместе",
+  })
   .optional()
 
 /** Markdown без сырого HTML (белый список узлов — CommonMark-представимые). */
@@ -120,6 +199,13 @@ export const markdownSchema = z
   .min(1, "Текст обязателен")
   .refine((value) => !/<\s*\/?\s*[a-zA-Z][^>]*>/.test(value), {
     message: "Сырой HTML в Markdown не допускается: используйте разметку Markdown",
+  })
+  .refine((value) => !CONTROL_CHARS_PATTERN.test(value), {
+    message: "Управляющие символы (кроме табуляции и переводов строк) не допускаются",
+  })
+  .refine((value) => markdownLinkDestinations(value).every((url) => url === "" || isSafeUrl(url)), {
+    message:
+      "Адрес ссылки/изображения в Markdown должен быть http(s)-URL или путем от корня сайта; javascript:/data:/protocol-relative и управляющие символы запрещены",
   })
 
 const publicationStatusSchema = z.enum(ContentPublicationStatuses).optional()
@@ -134,20 +220,22 @@ const publishedAtSchema = z
   .optional()
 
 /** Создание информационной страницы. */
-export const createContentPageSchema = z.object({
-  slug: slugSchema,
-  title: z.string().min(1).max(FIELD_LIMITS.title),
-  body: markdownSchema,
-  status: publicationStatusSchema,
-  published_at: publishedAtSchema,
-  seo: contentSeoSchema,
-})
+export const createContentPageSchema = z
+  .object({
+    slug: slugSchema,
+    title: singleLineText(FIELD_LIMITS.title),
+    body: markdownSchema,
+    status: publicationStatusSchema,
+    published_at: publishedAtSchema,
+    seo: contentSeoSchema,
+  })
+  .strict()
 
 /** Обновление информационной страницы (частичное). */
 export const updateContentPageSchema = z
   .object({
     slug: slugSchema.optional(),
-    title: z.string().min(1).max(FIELD_LIMITS.title).optional(),
+    title: singleLineText(FIELD_LIMITS.title).optional(),
     body: markdownSchema.optional(),
     status: publicationStatusSchema,
     published_at: publishedAtSchema,
@@ -166,14 +254,14 @@ const scheduleDateSchema = z
 export const createBannerSchema = z
   .object({
     slug: slugSchema,
-    title: z.string().min(1).max(FIELD_LIMITS.title).optional(),
+    title: singleLineText(FIELD_LIMITS.title).optional(),
     image_file_id: z.string().min(1),
-    image_alt: z.string().min(1, "alt изображения обязателен"),
+    image_alt: singleLineText(FIELD_LIMITS.label),
     mobile_image_file_id: z.string().min(1).optional(),
-    mobile_image_alt: z.string().min(1).optional(),
-    text: z.string().max(2000).optional(),
+    mobile_image_alt: singleLineText(FIELD_LIMITS.label).optional(),
+    text: multiLineText(2000).optional(),
     link_url: optionalSafeUrl,
-    link_label: z.string().max(FIELD_LIMITS.label).optional(),
+    link_label: singleLineText(FIELD_LIMITS.label).optional(),
     placement: z.enum(BannerPlacements).optional(),
     sort_order: z.number().int().optional(),
     starts_at: scheduleDateSchema.optional(),
@@ -184,19 +272,26 @@ export const createBannerSchema = z
   .refine((data) => !(data.starts_at && data.ends_at && Date.parse(data.starts_at) > Date.parse(data.ends_at)), {
     message: "starts_at позже ends_at — баннер никогда не показался бы",
   })
+  .refine(
+    (data) =>
+      !((data.mobile_image_file_id && !data.mobile_image_alt) || (!data.mobile_image_file_id && data.mobile_image_alt)),
+    {
+      message: "Мобильное изображение баннера: file_id и alt задаются вместе",
+    }
+  )
 
 /** Обновление баннера (частичное). */
 export const updateBannerSchema = z
   .object({
     slug: slugSchema.optional(),
-    title: z.string().min(1).max(FIELD_LIMITS.title).optional(),
+    title: singleLineText(FIELD_LIMITS.title).optional(),
     image_file_id: z.string().min(1).optional(),
-    image_alt: z.string().min(1).optional(),
+    image_alt: singleLineText(FIELD_LIMITS.label).optional(),
     mobile_image_file_id: z.string().min(1).optional(),
-    mobile_image_alt: z.string().min(1).optional(),
-    text: z.string().max(2000).optional(),
+    mobile_image_alt: singleLineText(FIELD_LIMITS.label).optional(),
+    text: multiLineText(2000).optional(),
     link_url: optionalSafeUrl,
-    link_label: z.string().max(FIELD_LIMITS.label).optional(),
+    link_label: singleLineText(FIELD_LIMITS.label).optional(),
     placement: z.enum(BannerPlacements).optional(),
     sort_order: z.number().int().optional(),
     starts_at: scheduleDateSchema.optional(),
@@ -207,16 +302,23 @@ export const updateBannerSchema = z
   .refine((data) => !(data.starts_at && data.ends_at && Date.parse(data.starts_at) > Date.parse(data.ends_at)), {
     message: "starts_at позже ends_at — баннер никогда не показался бы",
   })
+  .refine(
+    (data) =>
+      !((data.mobile_image_file_id && !data.mobile_image_alt) || (!data.mobile_image_file_id && data.mobile_image_alt)),
+    {
+      message: "Мобильное изображение баннера: file_id и alt задаются вместе",
+    }
+  )
 
 /** Создание новости. */
 export const createContentNewsSchema = z
   .object({
     slug: slugSchema,
-    title: z.string().min(1).max(FIELD_LIMITS.title),
-    excerpt: z.string().min(1).max(FIELD_LIMITS.excerpt).optional(),
+    title: singleLineText(FIELD_LIMITS.title),
+    excerpt: singleLineText(FIELD_LIMITS.excerpt).optional(),
     body: markdownSchema,
     cover_file_id: z.string().min(1).optional(),
-    cover_alt: z.string().min(1).optional(),
+    cover_alt: singleLineText(FIELD_LIMITS.label).optional(),
     category_id: z.string().min(1).optional(),
     status: publicationStatusSchema,
     published_at: publishedAtSchema,
@@ -231,11 +333,11 @@ export const createContentNewsSchema = z
 export const updateContentNewsSchema = z
   .object({
     slug: slugSchema.optional(),
-    title: z.string().min(1).max(FIELD_LIMITS.title).optional(),
-    excerpt: z.string().min(1).max(FIELD_LIMITS.excerpt).optional(),
+    title: singleLineText(FIELD_LIMITS.title).optional(),
+    excerpt: singleLineText(FIELD_LIMITS.excerpt).optional(),
     body: markdownSchema.optional(),
     cover_file_id: z.string().min(1).optional(),
-    cover_alt: z.string().min(1).optional(),
+    cover_alt: singleLineText(FIELD_LIMITS.label).optional(),
     category_id: z.string().min(1).nullable().optional(),
     status: publicationStatusSchema,
     published_at: publishedAtSchema,
@@ -250,8 +352,8 @@ export const updateContentNewsSchema = z
 export const newsCategorySchema = z
   .object({
     slug: slugSchema.optional(),
-    title: z.string().min(1).max(FIELD_LIMITS.title).optional(),
-    description: z.string().max(2000).optional(),
+    title: singleLineText(FIELD_LIMITS.title).optional(),
+    description: multiLineText(2000).optional(),
     rank: z.number().int().optional(),
     is_visible: z.boolean().optional(),
   })
@@ -260,18 +362,21 @@ export const newsCategorySchema = z
 /**
  * Hero главной страницы (типизированный JSON).
  * Ссылки на категории/коллекции — URL/хэндлы, без дублирования коммерческих
- * сущностей.
+ * сущностей. Изображение hero: файл и alt задаются вместе.
  */
 export const homeHeroSchema = z
   .object({
-    title: z.string().min(1).max(FIELD_LIMITS.title).optional(),
-    subtitle: z.string().max(512).optional(),
+    title: singleLineText(FIELD_LIMITS.title).optional(),
+    subtitle: multiLineText(512).optional(),
     imageFileId: z.string().min(1).optional(),
-    imageAlt: z.string().min(1).optional(),
+    imageAlt: singleLineText(FIELD_LIMITS.label).optional(),
     ctaUrl: optionalSafeUrl,
-    ctaLabel: z.string().max(FIELD_LIMITS.label).optional(),
+    ctaLabel: singleLineText(FIELD_LIMITS.label).optional(),
   })
   .strict()
+  .refine((data) => !((data.imageFileId && !data.imageAlt) || (!data.imageFileId && data.imageAlt)), {
+    message: "Изображение hero: file_id и alt задаются вместе",
+  })
   .optional()
 
 /** Закрытый набор блоков главной (без конструктора страниц). */
@@ -279,7 +384,7 @@ export const homeBlockSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("text"),
-      heading: z.string().min(1).max(FIELD_LIMITS.heading).optional(),
+      heading: singleLineText(FIELD_LIMITS.heading).optional(),
       text: markdownSchema,
     })
     .strict(),
@@ -287,17 +392,17 @@ export const homeBlockSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("image"),
       imageFileId: z.string().min(1),
-      imageAlt: z.string().min(1),
+      imageAlt: singleLineText(FIELD_LIMITS.label),
       url: optionalSafeUrl,
-      caption: z.string().max(FIELD_LIMITS.label).optional(),
+      caption: singleLineText(FIELD_LIMITS.label).optional(),
     })
     .strict(),
   z
     .object({
       type: z.literal("link"),
-      label: z.string().min(1).max(FIELD_LIMITS.label),
+      label: singleLineText(FIELD_LIMITS.label),
       url: safeUrlSchema,
-      note: z.string().max(FIELD_LIMITS.label).optional(),
+      note: singleLineText(FIELD_LIMITS.label).optional(),
     })
     .strict(),
 ])
@@ -314,13 +419,21 @@ export const contentHomeSchema = z
 export const navigationItemSchema = z
   .object({
     location: z.enum(NavigationLocations),
-    label: z.string().min(1).max(FIELD_LIMITS.label),
+    label: singleLineText(FIELD_LIMITS.label),
     url: safeUrlSchema,
     sort_order: z.number().int().optional(),
     is_visible: z.boolean().optional(),
     parent_id: z.string().min(1).optional(),
   })
   .strict()
+
+/**
+ * Обновление пункта навигации (частичное): location/label/url опциональны,
+ * parent_id = null снимает родителя (перенос на верхний уровень).
+ */
+export const updateNavigationItemSchema = navigationItemSchema.partial().extend({
+  parent_id: z.string().min(1).nullable().optional(),
+})
 
 /**
  * Чистая функция правила родителя навигации (unit-тестируется):
@@ -352,9 +465,9 @@ export function assertNavigationParent(
 /** Контакты (публичные настройки). */
 export const siteContactsSchema = z
   .object({
-    phone: z.string().max(64).optional(),
+    phone: singleLineText(64).optional(),
     email: z.string().email().max(255).optional(),
-    address: z.string().max(512).optional(),
+    address: multiLineText(512).optional(),
   })
   .strict()
   .optional()
@@ -364,7 +477,7 @@ export const siteSocialsSchema = z
   .array(
     z
       .object({
-        platform: z.string().min(1).max(64),
+        platform: singleLineText(64),
         url: safeUrlSchema,
       })
       .strict()
@@ -374,10 +487,10 @@ export const siteSocialsSchema = z
 /** Юридическая информация — только презентационные поля, без секретов. */
 export const siteLegalSchema = z
   .object({
-    legalName: z.string().max(255).optional(),
-    legalAddress: z.string().max(512).optional(),
-    inn: z.string().max(32).optional(),
-    note: z.string().max(2000).optional(),
+    legalName: singleLineText(255).optional(),
+    legalAddress: multiLineText(512).optional(),
+    inn: singleLineText(32).optional(),
+    note: multiLineText(2000).optional(),
   })
   .strict()
   .optional()
@@ -385,23 +498,34 @@ export const siteLegalSchema = z
 /** Глобальные SEO-шаблоны настроек сайта. */
 export const siteSeoDefaultsSchema = z
   .object({
-    metaTitleTemplate: z.string().min(1).max(FIELD_LIMITS.metaTitle).optional(),
-    metaDescription: z.string().min(1).max(FIELD_LIMITS.metaDescription).optional(),
+    metaTitleTemplate: singleLineText(FIELD_LIMITS.metaTitle).optional(),
+    metaDescription: singleLineText(FIELD_LIMITS.metaDescription).optional(),
     ogFileId: z.string().min(1).optional(),
+    ogFileAlt: singleLineText(FIELD_LIMITS.label).optional(),
   })
   .strict()
+  .refine((data) => !((data.ogFileId && !data.ogFileAlt) || (!data.ogFileId && data.ogFileAlt)), {
+    message: "OG-изображение настроек: file_id и alt задаются вместе",
+  })
   .optional()
 
-/** Глобальные настройки сайта (singleton). */
+/** Глобальные настройки сайта (singleton). Медиа-поля: файл и alt вместе. */
 export const siteSettingsSchema = z
   .object({
     logo_file_id: z.string().min(1).optional(),
-    logo_alt: z.string().min(1).optional(),
+    logo_alt: singleLineText(FIELD_LIMITS.label).optional(),
     favicon_file_id: z.string().min(1).optional(),
+    favicon_alt: singleLineText(FIELD_LIMITS.label).optional(),
     contacts: siteContactsSchema,
-    hours: z.string().max(512).optional(),
+    hours: multiLineText(512).optional(),
     socials: siteSocialsSchema,
     legal: siteLegalSchema,
     seo: siteSeoDefaultsSchema,
   })
   .strict()
+  .refine((data) => !((data.logo_file_id && !data.logo_alt) || (!data.logo_file_id && data.logo_alt)), {
+    message: "Логотип: file_id и alt задаются вместе",
+  })
+  .refine((data) => !((data.favicon_file_id && !data.favicon_alt) || (!data.favicon_file_id && data.favicon_alt)), {
+    message: "Favicon: file_id и alt задаются вместе",
+  })

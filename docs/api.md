@@ -4,7 +4,7 @@
 
 Перечислены только маршруты, которые **реально используются или проверены** на текущем этапе. Документ расширяется после реализации каждого модуля — актуальная документация API является критерием приемки этапа.
 
-Машиночитаемая OpenAPI-спецификация собственных маршрутов поиска, характеристик и отслеживания отгрузок (17 операций) — [docs/openapi.yaml](openapi.yaml).
+Машиночитаемая OpenAPI-спецификация собственных маршрутов поиска, характеристик, отслеживания отгрузок и контента (64 операции) — [docs/openapi.yaml](openapi.yaml).
 
 Базовый URL в примерах: `http://localhost:9000` (переменная `MEDUSA_PUBLIC_URL`).
 
@@ -101,6 +101,21 @@
   - [63. Отметка о доставке и чтение fulfillments](#63-отметка-о-доставке-и-чтение-fulfillments)
   - [64. Отслеживание отгрузок покупателем (Store)](#64-отслеживание-отгрузок-покупателем-store)
   - [Жизненный цикл fulfillment и статусы (проверено)](#жизненный-цикл-fulfillment-и-статусы-проверено)
+- [Контент: Admin и Store API (модуль content, этап 7.5)](#контент-admin-и-store-api-модуль-content-этап-75)
+  - [65. Страницы: список (Admin)](#65-страницы-список-admin)
+  - [66. Страницы: создание (Admin)](#66-страницы-создание-admin)
+  - [69. Страница: публикация/снятие (Admin)](#69-страница-публикацияснятие-admin)
+  - [71–76. Новости (Admin)](#7176-новости-admin)
+  - [77–79. Категории новостей (Admin)](#7779-категории-новостей-admin)
+  - [80–82. Баннеры (Admin)](#8082-баннеры-admin)
+  - [83–84. Главная страница (Admin, singleton)](#8384-главная-страница-admin-singleton)
+  - [85–88. Навигация (Admin)](#8588-навигация-admin)
+  - [89–90. Настройки сайта (Admin, singleton)](#8990-настройки-сайта-admin-singleton)
+  - [91. Опубликованные страницы (Store)](#91-опубликованные-страницы-store)
+  - [95. Рубрикатор новостей (Store)](#95-рубрикатор-новостей-store)
+  - [96. Баннеры слота (Store)](#96-баннеры-слота-store)
+  - [97. Навигация меню (Store)](#97-навигация-меню-store)
+  - [98. Главная и настройки сайта (Store)](#98-главная-и-настройки-сайта-store)
 - [Nuxt Server API](#nuxt-server-api)
   - [Health check витрины](#10-health-check-витрины)
 - [Справочно: аутентификация администратора](#11-аутентификация-администратора-справочно)
@@ -1798,6 +1813,237 @@ curl -X POST 'http://localhost:9000/auth/user/emailpass' \
 - Этапы 9–10: группы Commerce Client/composables и страницы витрины (каталог, корзина, checkout, авторизация, личный кабинет; страницы писем — `/reset-password`, `/account/order-transfer` — контракт ссылок в [docs/notifications.md](notifications.md)).
 
 Каждый новый модуль обязан сопровождаться разделом в этом файле.
+
+---
+
+## Контент: Admin и Store API (модуль content, этап 7.5)
+
+Собственные маршруты Content Module (решение №47 в [PROGRESS.md](PROGRESS.md); модели/сервис — этап 7.4, административные UI — 7.7, Medusa-адаптер витрины — 7.8). Машиночитаемая спецификация — [docs/openapi.yaml](openapi.yaml), разделы `Admin Content` / `Store Content`.
+
+| Семейство | Маршруты | Номера |
+|---|---|---|
+| Страницы (Admin) | CRUD + publish/unpublish | 65–70 |
+| Новости (Admin) | CRUD + publish/unpublish | 71–76 |
+| Категории новостей (Admin) | CRUD | 77–79 |
+| Баннеры (Admin) | CRUD | 80–82 |
+| Главная (Admin) | GET/POST | 83–84 |
+| Навигация (Admin) | CRUD | 85–88 |
+| Настройки сайта (Admin) | GET/POST | 89–90 |
+| Store API контента | 9 read-only маршрутов | 91–98 |
+
+Общие правила, проверенные живыми запросами (30.11.2026):
+
+- **Авторизация Admin API** — штатная Medusa для всех `/admin/*`: `Authorization: Bearer <jwt>` (24 ч, `POST /auth/user/emailpass`) или сессия Medusa Admin (`POST /auth/session` по токену → cookie `connect.sid`). Аноним/невалидный токен/JWT покупателя — **401**; собственный RBAC не создавался. Правка контента применяется сразу; `published_at` фиксируется первой публикацией (не сбрасывается снятием, не меняется повторной публикацией и правками).
+- **Store API** требует заголовок `x-publishable-api-key` (глобальный middleware Medusa на всем `/store/*`; без ключа или с неверным — **400**, не 401 — проверено). Ответы — DTO витрины ([storefront/shared/types/content.ts](../storefront/shared/types/content.ts), camelCase): медиа разрешаются в публичный URL, внутренних `file_id` и служебных полей (`id`, `status`, `created_at`, …) в ответах нет.
+- **Публикация**: Store API возвращает только `status="published"` — фильтр зашит в запрос сервера и не параметризуется (`?status=draft` → **400**, strict-схемы). Черновик, снятый с публикации, удаленный и несуществующий материал по одному slug — **байт-в-байт одинаковый 404** `{"type":"not_found","message":"Страница \"<slug>\" не найдена"}` (проверено на живом API).
+- **Валидация** — zod-схемы модуля (7.4, усилены 7.5) и в middleware (`validateAndTransformBody/Query`), и в сервисе при записи. Отвергаются: сырой HTML в Markdown, опасные схемы URL (`javascript:`, `data:`, `vbscript:`…), protocol-relative `//…`, управляющие символы и пробелы в URL (обход `jav\tascript:` невозможен), адреса ссылок/изображений **внутри** Markdown, зарезервированные slug витрины, неизвестные поля строгих JSON-контрактов, превышение длин, медиа без alt. Ошибки — штатный контракт `{type, message}` (400).
+- **Медиа** — штатный File Module/Admin Upload API (`POST /admin/uploads` → `{files:[{id,url}]}`; `GET/DELETE /admin/uploads/:id`). `file_id` проверяется на существование при записи (несуществующий → 400). Удаление файла, используемого контентом, **не блокируется** (глобальная защита не обещается): Store API деградирует корректно — медиа опускается, баннер без изображения/блок image пропускаются (проверено живой пробой). Прямой URL файла публичен независимо от статуса материала.
+- **Сортировки** детерминированы: Admin-списки — `updated_at DESC, id ASC`; Store: страницы/новости — `publishedAt DESC` (при равенстве `slug ASC`), рубрикатор — `rank ASC, slug ASC`, баннеры — `sortOrder ASC, slug ASC`, навигация — `(sort_order, id)`.
+- **Удаления** — hard delete MedusaService (запись удаляется целиком; `deleted_at`-колонки и частичные slug-индексы остаются страховкой уникальности): восстановление удаленного материала невозможно, slug освобождается сразу (проверено: повторное создание с тем же slug — 201).
+
+### 65. Страницы: список (Admin)
+
+| | |
+|---|---|
+| **Метод** | `GET` · **URL** `/admin/content/pages` |
+| **Авторизация** | Admin JWT/сессия |
+| **Параметры** | `q` (поиск по title/slug), `status` (`draft\|published`), `limit` (1–100, default 20), `offset` — strict; неизвестные → 400 |
+| **Ответ** | `{content_pages: ContentPage[], count, limit, offset}` |
+
+```bash
+curl "http://localhost:9000/admin/content/pages?limit=2&status=published" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+HTTP 200
+{ "content_pages": [
+    { "id": "01M8NTKH4M…", "slug": "about", "title": "О компании",
+      "body": "## О магазине\n\n…", "status": "published",
+      "published_at": "2026-11-01T00:00:00.000Z", "seo": { "metaTitle": "О компании — Demo Store", "…": "…" },
+      "created_at": "…", "updated_at": "2026-11-30T08:54:35.916Z", "deleted_at": null } ],
+  "count": 5, "limit": 2, "offset": 0 }
+```
+
+### 66. Страницы: создание (Admin)
+
+`POST /admin/content/pages` · Admin JWT · тело: `{slug, title, body, status?, published_at?, seo?}` (zod-контракт модуля; slug — kebab-case ≤128, не из зарезервированных; body — Markdown без HTML, ссылки внутри — безопасные URL; seo — строгий JSON `{metaTitle?, metaDescription?, h1?, canonicalUrl?, robotsIndex?, robotsFollow?, ogFileId?, ogFileAlt?}`). `ogFileId` проверяется на существование в File Module (пара с `ogFileAlt` обязательна).
+
+```bash
+curl -X POST "http://localhost:9000/admin/content/pages" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"slug":"returns","title":"Возврат","body":"## Условия возврата\n\nТекст","status":"published"}'
+```
+
+```json
+HTTP 201
+{ "content_page": { "id": "01M8NWW…", "slug": "returns", "title": "Возврат", "body": "## Условия возврата\n\nТекст",
+    "status": "published", "published_at": "2026-11-30T09:32:59.826Z", "seo": null, "…": "…" } }
+```
+
+Ошибки: 400 `invalid_data` (slug занят/зарезервирован, HTML в Markdown, опасный URL, неизвестное поле, длина); конфликтные параллельные создания с одинаковым slug — тоже 400 (`slug "…" уже занят`), дубль не создается.
+
+### 67. Страница: чтение (Admin)
+
+`GET /admin/content/pages/{id}` · Admin JWT → `200 {content_page}`; 404 `not_found` — нет записи.
+
+### 68. Страница: редактирование (Admin)
+
+`POST /admin/content/pages/{id}` (обновление через POST — соглашение Medusa) · Admin JWT · тело: частичное `{slug?, title?, body?, status?, published_at?, seo?}` → `200 {content_page}`. Правка опубликованной страницы применяется сразу (`updated_at` меняется, `published_at` — нет; предупреждение UI — 7.7). 404 — нет записи; 400 — валидация.
+
+### 69. Страница: публикация/снятие (Admin)
+
+```bash
+curl -X POST "http://localhost:9000/admin/content/pages/<id>/publish" -H "Authorization: Bearer $TOKEN"
+# → 200 {"content_page": {"status": "published", "published_at": "2026-11-30T09:32:59.826Z", …}}
+curl -X POST "http://localhost:9000/admin/content/pages/<id>/unpublish" -H "Authorization: Bearer $TOKEN"
+# → 200 {"content_page": {"status": "draft", "published_at": "2026-11-30T09:32:59.826Z", …}}  ← дата сохранена
+```
+
+Семантика (проверено): первая публикация фиксирует `published_at`; снятие не сбрасывает дату; повторная публикация возвращает исходную дату (no-op для уже опубликованной); правки меняют только `updated_at`.
+
+### 70. Страница: удаление (Admin)
+
+`DELETE /admin/content/pages/{id}` · Admin JWT → `200 {id, object: "content_page", deleted: true}` — hard delete, slug освобождается. 404 — нет записи.
+
+### 71–76. Новости (Admin)
+
+Полный аналог страниц: `GET/POST /admin/content/news`, `GET/POST/DELETE /admin/content/news/{id}`, `POST …/{id}/publish`, `POST …/{id}/unpublish` · Admin JWT · тела `{slug, title, excerpt?, body, cover_file_id?+cover_alt?, category_id?, status?, published_at?, seo?}` (пара обложки file_id+alt обязательна; `category_id` проверяется — несуществующая → 404). Ответы: `{content_news…}`, `{content_news, count, limit, offset}`. Доп. фильтр списка — `category_id`.
+
+Назначение категории сериализуется advisory-локом Locking Module против конкурентного удаления категории (TOCTOU «проверка категории пуста ↔ создание новости» закрыт; гонка была воспроизведена живой пробой до фикса — см. [PROGRESS.md](PROGRESS.md), итог 7.5).
+
+```bash
+curl -X POST "http://localhost:9000/admin/content/news" -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"slug":"novaya-kollekciya","title":"Новая коллекция","excerpt":"Анонс","body":"Текст","category_id":"01M8…","status":"published"}'
+# → 201 {"content_news": {…}}
+```
+
+### 77–79. Категории новостей (Admin)
+
+`GET /admin/content/news-categories` (q, пагинация; ответ `{news_categories, count, limit, offset}`; сортировка `rank ASC, slug ASC`), `POST /admin/content/news-categories` `{slug, title, description?, rank?, is_visible?}` → 201, `GET/POST/DELETE /admin/content/news-categories/{id}` · Admin JWT.
+
+```bash
+curl -X DELETE "http://localhost:9000/admin/content/news-categories/<id>" -H "Authorization: Bearer $TOKEN"
+# категория с новостями (в т.ч. черновиками) → 400 {"type":"not_allowed","message":"Категория содержит новости (1) — сначала удалите или перенесите их"}
+# пустая → 200 {"id":"…","object":"news_category","deleted":true}
+```
+
+Удаление непустой категории запрещено (черновики считаются); сама операция сериализована advisory-локом `content:news-category:<id>` против конкурентного создания/переноса новостей в неё.
+
+### 80–82. Баннеры (Admin)
+
+`GET /admin/content/banners` (q, `placement`, `is_active`, пагинация; **все** баннеры, включая неактивные и вне окна — расписание управляет только публичной выборкой), `POST /admin/content/banners`, `GET/POST/DELETE /admin/content/banners/{id}` · Admin JWT.
+
+Тело создания: `{slug, title?, image_file_id, image_alt, mobile_image_file_id?+mobile_image_alt?, text?, link_url?, link_label?, placement? ("home-top"), sort_order?, starts_at?, ends_at?, is_active?}` — изображение обязательно (существование файла проверяется), окно `starts_at ≤ ends_at` (ISO 8601 UTC, включительно).
+
+```bash
+curl -X POST "http://localhost:9000/admin/content/banners" -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"slug":"winter-sale","image_file_id":"1796031178476-probe-a.svg","image_alt":"Зимняя распродажа","placement":"home-top","starts_at":"2026-12-01T00:00:00.000Z","ends_at":"2026-12-31T00:00:00.000Z","sort_order":3}'
+# → 201 {"banner": {"id":"01M8…","slug":"winter-sale","is_active":true,…}}
+```
+
+### 83–84. Главная страница (Admin, singleton)
+
+`GET /admin/content/home` → `{home: row|null}`; `POST /admin/content/home` `{hero?: {title?, subtitle?, imageFileId?+imageAlt?, ctaUrl?, ctaLabel?}, blocks?: [{type:"text",heading?,text}|{type:"image",imageFileId,imageAlt,url?,caption?}|{type:"link",label,url,note?}]}` · Admin JWT. Upsert идемпотентен: фиксированный PK `home` гарантирует единственную строку (id не принимается схемой); **конкурентное первое сохранение** — оба запроса 200 (проигравший дообновляет строку победителя; гонка закрыта ограничением БД — проверено живой пробой). Файлы изображений проверяются на существование.
+
+### 85–88. Навигация (Admin)
+
+`GET /admin/content/navigation` (фильтры `location`, `parent_id` (null — корневые), пагинация; плоский список — `{navigation_items, count, limit, offset}`), `POST /admin/content/navigation` `{location, label, url, sort_order?, is_visible?, parent_id?}`, `GET/POST/DELETE /admin/content/navigation/{id}` · Admin JWT.
+
+Правила (сервис): максимум один уровень вложенности; родитель того же меню; `parent_id: null` снимает родителя; перенос пункта с родителем или родителя с детьми в другое меню → 400; удаление родителя с подпунктами → 400 `not_allowed`. Все структурные изменения сериализованы advisory-локом `content:navigation-structure`.
+
+### 89–90. Настройки сайта (Admin, singleton)
+
+`GET /admin/content/site-settings` → `{site_settings: row|null}`; `POST /admin/content/site-settings` — только презентационные поля (`logo_file_id`+`logo_alt`, `favicon_file_id`+`favicon_alt`, `contacts`, `hours`, `socials`, `legal`, `seo`) · Admin JWT. Контракт строгий: секреты и неизвестные поля → 400; отображаемое имя магазина — из штатного Store Module, здесь не дублируется. Upssert — тот же механизм singleton, что у главной.
+
+### 91. Опубликованные страницы (Store)
+
+| | |
+|---|---|
+| **Метод** | `GET` · **URL** `/store/content/pages` |
+| **Авторизация** | `x-publishable-api-key` (обязателен); JWT покупателя не требуется |
+| **Параметры** | `limit` (1–100, default 10), `offset` — strict; `status` не существует (→ 400) |
+| **DTO** | `PaginatedContent<ContentPage>` |
+
+```bash
+curl "http://localhost:9000/store/content/pages?limit=2" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
+```
+
+```json
+HTTP 200
+{ "items": [
+    { "slug": "delivery", "title": "Доставка", "body": "## Способы доставки\n\n…",
+      "publishedAt": "2026-11-05T00:00:00.000Z", "updatedAt": "2026-11-30T08:54:35.920Z",
+      "seo": { "metaTitle": "Доставка и самовывоз — Demo Store", "metaDescription": "…" } } ],
+  "total": 5, "limit": 2, "offset": 0 }
+```
+
+### 92. Страница по slug (Store)
+
+`GET /store/content/pages/{slug}` · publishable key · → `200` DTO `ContentPage` или **404** (черновик/снятая с публикации/удаленная/несуществующая — неотличимы, см. выше).
+
+```bash
+curl "http://localhost:9000/store/content/pages/about" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
+# HTTP 200 {"slug":"about","title":"О компании","body":"## О магазине\n\n…","publishedAt":"2026-11-01T00:00:00.000Z",…}
+curl "http://localhost:9000/store/content/pages/about?status=draft" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
+# параметры фильтром не являются — 200 (опубликованная) или 404; выборку не меняют
+```
+
+### 93. Опубликованные новости (Store)
+
+`GET /store/content/news` · publishable key · параметры: `category` (slug рубрики), `limit`, `offset` — strict → `PaginatedContent<NewsArticle>`.
+
+Поведение рубрик (зафиксировано): несуществующая/удаленная рубрика → `{items: [], total: 0}`; **скрытая** (`is_visible=false`) рубрика: её новости возвращаются (доступны по решению №47), но `category` в DTO опускается — данные скрытой рубрики не раскрываются; у нерубрицированных новостей `category` тоже отсутствует. `cover` — `{url, alt}` (URL файла File Module; `width/height` модель не хранит). Сортировка `publishedAt DESC, slug ASC`.
+
+### 94. Новость по slug (Store)
+
+`GET /store/content/news/{slug}` · publishable key → `200` DTO `NewsArticle` или одинаковый 404. Новость скрытой рубрики доступна; `category` опускается, если рубрика скрыта/отсутствует.
+
+```bash
+curl "http://localhost:9000/store/content/news/chernaya-pyatnitsa-v-demo-store" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
+# HTTP 200 {"slug":"chernaya-pyatnitsa…","title":"…","excerpt":"…","body":"Markdown",
+#   "cover":{"url":"http://localhost:9000/static/…svg","alt":"…"},
+#   "category":{"slug":"promotions","title":"Акции и события"},
+#   "publishedAt":"2026-11-24T00:00:00.000Z","updatedAt":"…"}
+```
+
+### 95. Рубрикатор новостей (Store)
+
+`GET /store/content/news-categories` · publishable key → `200` массив DTO `NewsCategory` `[{slug, title}]` — **только видимые**, сортировка `rank ASC, slug ASC`. DTO не содержит `id`/`is_visible`/`rank`.
+
+```bash
+curl "http://localhost:9000/store/content/news-categories" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
+# HTTP 200 [{"slug":"company","title":"Компания"},{"slug":"promotions","title":"Акции и события"}]
+```
+
+### 96. Баннеры слота (Store)
+
+`GET /store/content/banners?placement=home-top` · publishable key · `placement` **обязателен** (закрытый набор слотов; пропуск → 400). Серверный фильтр: `is_active=true` ∧ `starts_at ≤ now` (null — не ограничено) ∧ `now ≤ ends_at` (null — не ограничено) — **границы включительны, UTC** (семантика 7.3–7.4; Scheduled Job не нужен — фильтр точен на каждом запросе). Ответ — массив DTO `Banner`; сортировка `sortOrder ASC, slug ASC`. Баннер с удаленным файлом изображения не показывается.
+
+Проверено живыми пробами: будущий баннер скрыт; действующий виден; истекший скрыт; отключенный скрыт; без расписания виден; баннер, начинающийся «сейчас» (граница), виден.
+
+### 97. Навигация меню (Store)
+
+`GET /store/content/navigation/{location}` · publishable key · `location` ∈ `header|footer` (иначе 400) → DTO `SiteNavigation` `{location, items: [{label, url, children?}]}` — только видимые пункты, вложенность ≤ 1, сортировка `(sort_order, id)`; без `id`/`parent_id`/`sort_order`/`is_visible`.
+
+```bash
+curl "http://localhost:9000/store/content/navigation/header" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
+# HTTP 200 {"location":"header","items":[{"label":"Каталог","url":"/catalog"},{"label":"Доставка и оплата","url":"/delivery","children":[…]}]}
+```
+
+### 98. Главная и настройки сайта (Store)
+
+`GET /store/content/home` → DTO `HomeContent` (hero с изображением по URL, блоки text/image/link; 404, если никогда не сохранялась). `GET /store/content/site-settings` → DTO `SiteSettings` (logo/favicon `{url, alt}`, contacts, hours, socials, legal, seo; 404, если не заданы). Оба — publishable key; адаптер 7.8 трактует 404 как `null` (семантика отсутствия файлов локального источника).
+
+```bash
+curl "http://localhost:9000/store/content/home" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
+# HTTP 200 {"hero":{"title":"Demo Store","subtitle":"…","image":{"url":"http://localhost:9000/static/…hero-main.svg","alt":"Баннер главной страницы Demo Store"},"ctaUrl":"/catalog","ctaLabel":"Перейти в каталог"},"blocks":[…]}
+```
+
+> **Комposables этапа 9**: `useContent()` поверх Store API 91–98 через Medusa-адаптер `ContentSource` (7.8, `CONTENT_SOURCE=medusa`); DTO идентичны локальному источнику 7.2 — расширение контракта аддитивное. Официальные справочники: [Admin API Medusa](https://docs.medusajs.com/api/admin), [Store API Medusa](https://docs.medusajs.com/api/store); механизм upload — [File Module](https://docs.medusajs.com/resources/commerce-modules/file).
+
 
 ## Admin API: уведомления (штатный, этапы 5.2.3 и 6.4)
 

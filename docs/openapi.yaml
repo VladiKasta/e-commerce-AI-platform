@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
-  title: eCommerce Starter Kit — Search & Catalog Attributes API
-  version: 1.0.0
+  title: eCommerce Starter Kit — Search, Catalog Attributes & Content API
+  version: 1.1.0
   description: |
-    Собственные маршруты eCommerce Starter Kit (этапы 3 и 6.4.1),
+    Собственные маршруты eCommerce Starter Kit (этапы 3, 6.4.1 и 7.5),
     поверх Medusa v2.23.0.
 
     Спецификация покрывает ТОЛЬКО собственные маршруты проекта:
@@ -12,14 +12,18 @@ info:
     - Store API отслеживания отгрузок заказа (`/store/orders/{id}/tracking`,
       этап 6.4.1) — read-only данные fulfillments поверх штатного Query API;
     - Admin API характеристик каталога (модуль `catalog_attributes`);
-    - Admin API сверки поискового индекса (`/admin/search/reconcile`).
+    - Admin API сверки поискового индекса (`/admin/search/reconcile`);
+    - Admin API и Store API контента (модуль `content`, этап 7.5):
+      страницы, новости, рубрики, баннеры, главная, навигация, настройки
+      сайта — `/admin/content/*` и `/store/content/*`.
 
     Штатные маршруты Medusa (`/store/products`, `/store/product-categories`,
-    `/store/regions`, `/auth/*` и т.д.) документированы официальной
-    спецификацией Medusa и справочником docs/api.md; здесь не дублируются.
+    `/store/regions`, `/auth/*`, `/admin/uploads` и т.д.) документированы
+    официальной спецификацией Medusa и справочником docs/api.md; здесь не
+    дублируются.
 
-    Живые примеры ответов получены на демо-каталоге (12 товаров,
-    30 поисковых документов) 27.11.2026; идентификаторы будут отличаться.
+    Живые примеры ответов получены на демо-каталоге и демо-контенте
+    27–30.11.2026; идентификаторы будут отличаться.
 servers:
   - url: http://localhost:9000
     description: Локальное окружение (MEDUSA_PUBLIC_URL)
@@ -34,6 +38,34 @@ tags:
     description: Значения характеристик товара (Bearer JWT)
   - name: Admin Search
     description: Управление поисковым индексом (Bearer JWT)
+  - name: Admin Content Pages
+    description: 'Информационные страницы: CRUD + publish/unpublish (Bearer JWT)'
+  - name: Admin Content News
+    description: 'Новости: CRUD + publish/unpublish (Bearer JWT)'
+  - name: Admin Content News Categories
+    description: 'Рубрики новостей: CRUD; удаление непустой запрещено (Bearer JWT)'
+  - name: Admin Content Banners
+    description: 'Баннеры: CRUD; расписание управляет публичной выборкой (Bearer JWT)'
+  - name: Admin Content Home
+    description: 'Контент главной страницы — singleton upsert (Bearer JWT)'
+  - name: Admin Content Navigation
+    description: 'Меню шапки/подвала: CRUD, один уровень вложенности (Bearer JWT)'
+  - name: Admin Content Site Settings
+    description: 'Публичные настройки сайта — singleton upsert (Bearer JWT)'
+  - name: Store Content Pages
+    description: Опубликованные страницы витрины (publishable API key)
+  - name: Store Content News
+    description: Опубликованные новости (publishable API key)
+  - name: Store Content News Categories
+    description: 'Публичный рубрикатор — только видимые (publishable API key)'
+  - name: Store Content Banners
+    description: 'Активные баннеры слота по серверному расписанию (publishable API key)'
+  - name: Store Content Home
+    description: 'Контент главной — DTO HomeContent (publishable API key)'
+  - name: Store Content Navigation
+    description: 'Дерево меню header/footer (publishable API key)'
+  - name: Store Content Site Settings
+    description: Публичные настройки сайта (publishable API key)
 
 paths:
   /store/catalog:
@@ -714,6 +746,941 @@ paths:
                   errors: 0
         '401': { $ref: '#/components/responses/Unauthorized' }
 
+  # ── Этап 7.5: Content Module — Admin API ──────────────────────────────────
+
+  /admin/content/pages:
+    get:
+      tags: [Admin Content Pages]
+      operationId: listContentPages
+      summary: Список информационных страниц
+      description: 'Фильтры: q (title/slug), status; сортировка updated_at DESC, id ASC. Strict-схема query: неизвестные параметры → 400.'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: q, in: query, required: false, schema: { type: string } }
+        - { name: status, in: query, required: false, schema: { type: string, enum: [draft, published] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 20, minimum: 1, maximum: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0, minimum: 0 } }
+      responses:
+        '200':
+          description: Страница списка
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content_pages: { type: array, items: { $ref: '#/components/schemas/ContentPageRow' } }
+                  count: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Admin Content Pages]
+      operationId: createContentPage
+      summary: Создание страницы
+      description: zod-контракт модуля (slug kebab-case без зарезервированных, Markdown без HTML, безопасные ссылки внутри Markdown, строгий SEO-JSON; ogFileId проверяется в File Module).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContentPageCreate' }
+            example: { slug: returns, title: Возврат, body: '## Условия возврата', status: published }
+      responses:
+        '201':
+          description: Создана
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content_page: { $ref: '#/components/schemas/ContentPageRow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/pages/{id}:
+    get:
+      tags: [Admin Content Pages]
+      operationId: getContentPage
+      summary: Страница по ID
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Страница
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content_page: { $ref: '#/components/schemas/ContentPageRow' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Admin Content Pages]
+      operationId: updateContentPage
+      summary: Редактирование страницы (частичное)
+      description: 'Правка опубликованной применяется сразу: published_at не меняется, updated_at меняется. Обновление через POST — соглашение Medusa.'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContentPageCreate' }
+      responses:
+        '200':
+          description: Обновлена
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content_page: { $ref: '#/components/schemas/ContentPageRow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [Admin Content Pages]
+      operationId: deleteContentPage
+      summary: Удаление страницы (hard delete, slug освобождается)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Удалена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContentDeleteResponse' }
+              example: { id: '01M8…', object: content_page, deleted: true }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/pages/{id}/publish:
+    post:
+      tags: [Admin Content Pages]
+      operationId: publishContentPage
+      summary: Публикация страницы
+      description: 'published_at фиксируется первой публикацией; повторная публикация — no-op с исходной датой.'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Опубликована (или уже была)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content_page: { $ref: '#/components/schemas/ContentPageRow' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/pages/{id}/unpublish:
+    post:
+      tags: [Admin Content Pages]
+      operationId: unpublishContentPage
+      summary: Снятие страницы с публикации
+      description: Статус draft; published_at сохраняется (повторная публикация вернет исходную дату).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Снята
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content_page: { $ref: '#/components/schemas/ContentPageRow' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/news:
+    get:
+      tags: [Admin Content News]
+      operationId: listContentNews
+      summary: Список новостей
+      description: 'Фильтры: q, status, category_id; сортировка updated_at DESC, id ASC.'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: q, in: query, required: false, schema: { type: string } }
+        - { name: status, in: query, required: false, schema: { type: string, enum: [draft, published] } }
+        - { name: category_id, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 20 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Страница списка
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content_news: { type: array, items: { $ref: '#/components/schemas/ContentNewsRow' } }
+                  count: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Admin Content News]
+      operationId: createContentNews
+      summary: Создание новости
+      description: 'Обложка: cover_file_id + cover_alt вместе; category_id проверяется (несуществующая → 404); назначение категории сериализовано advisory-локом против конкурентного удаления категории.'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContentNewsCreate' }
+      responses:
+        '201':
+          description: Создана
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content_news: { $ref: '#/components/schemas/ContentNewsRow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/news/{id}:
+    get:
+      tags: [Admin Content News]
+      operationId: getContentNews
+      summary: Новость по ID
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Новость
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content_news: { $ref: '#/components/schemas/ContentNewsRow' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Admin Content News]
+      operationId: updateContentNews
+      summary: 'Редактирование новости (частичное; category_id: null снимает рубрику)'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContentNewsCreate' }
+      responses:
+        '200':
+          description: Обновлена
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content_news: { $ref: '#/components/schemas/ContentNewsRow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [Admin Content News]
+      operationId: deleteContentNews
+      summary: Удаление новости
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Удалена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContentDeleteResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/news/{id}/publish:
+    post:
+      tags: [Admin Content News]
+      operationId: publishContentNews
+      summary: Публикация новости (published_at — первой публикацией)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Опубликована
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content_news: { $ref: '#/components/schemas/ContentNewsRow' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/news/{id}/unpublish:
+    post:
+      tags: [Admin Content News]
+      operationId: unpublishContentNews
+      summary: Снятие новости с публикации (published_at сохраняется)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Снята
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content_news: { $ref: '#/components/schemas/ContentNewsRow' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/news-categories:
+    get:
+      tags: [Admin Content News Categories]
+      operationId: listNewsCategories
+      summary: Рубрикатор (включая скрытые)
+      description: 'Сортировка rank ASC, slug ASC; скрытые видны только Admin API.'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: q, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 20 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Список категорий
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  news_categories: { type: array, items: { $ref: '#/components/schemas/NewsCategoryRow' } }
+                  count: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Admin Content News Categories]
+      operationId: createNewsCategory
+      summary: Создание категории
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewsCategoryUpsert' }
+      responses:
+        '201':
+          description: Создана
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  news_category: { $ref: '#/components/schemas/NewsCategoryRow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/news-categories/{id}:
+    get:
+      tags: [Admin Content News Categories]
+      operationId: getNewsCategory
+      summary: Категория по ID
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Категория
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  news_category: { $ref: '#/components/schemas/NewsCategoryRow' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Admin Content News Categories]
+      operationId: updateNewsCategory
+      summary: Редактирование категории (частичное)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewsCategoryUpsert' }
+      responses:
+        '200':
+          description: Обновлена
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  news_category: { $ref: '#/components/schemas/NewsCategoryRow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [Admin Content News Categories]
+      operationId: deleteNewsCategory
+      summary: 'Удаление категории (запрещено с новостями, черновики считаются: 400 not_allowed)'
+      description: Операция сериализована advisory-локом Locking Module против конкурентного создания/переноса новостей в категорию.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Удалена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContentDeleteResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/banners:
+    get:
+      tags: [Admin Content Banners]
+      operationId: listBanners
+      summary: Список баннеров (все, включая неактивные)
+      description: 'Фильтры: q, placement, is_active; сортировка sort_order ASC, slug ASC. Расписание управляет только Store-выборкой.'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: q, in: query, required: false, schema: { type: string } }
+        - { name: placement, in: query, required: false, schema: { type: string, enum: [home-top] } }
+        - { name: is_active, in: query, required: false, schema: { type: boolean } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 20 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Список баннеров
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  banners: { type: array, items: { $ref: '#/components/schemas/BannerRow' } }
+                  count: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Admin Content Banners]
+      operationId: createBanner
+      summary: Создание баннера
+      description: 'Изображение обязательно (file_id проверяется в File Module, alt обязателен); окно starts_at ≤ ends_at (UTC, включительно).'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BannerUpsert' }
+      responses:
+        '201':
+          description: Создан
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  banner: { $ref: '#/components/schemas/BannerRow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/banners/{id}:
+    get:
+      tags: [Admin Content Banners]
+      operationId: getBanner
+      summary: Баннер по ID
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Баннер
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  banner: { $ref: '#/components/schemas/BannerRow' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Admin Content Banners]
+      operationId: updateBanner
+      summary: Редактирование баннера (частичное)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BannerUpsert' }
+      responses:
+        '200':
+          description: Обновлен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  banner: { $ref: '#/components/schemas/BannerRow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [Admin Content Banners]
+      operationId: deleteBanner
+      summary: Удаление баннера
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Удален
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContentDeleteResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/home:
+    get:
+      tags: [Admin Content Home]
+      operationId: getContentHome
+      summary: Контент главной (singleton; null до первого сохранения)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+      responses:
+        '200':
+          description: Singleton-запись или null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  home:
+                    oneOf:
+                      - { $ref: '#/components/schemas/ContentHomeRow' }
+                      - { type: 'null' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Admin Content Home]
+      operationId: upsertContentHome
+      summary: Upsert контента главной
+      description: 'Единственность — фиксированный PK "home" (id не принимается); конкурентное первое сохранение — оба 200 (проигравший дообновляет строку). Изображения проверяются в File Module.'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContentHomeUpsert' }
+      responses:
+        '200':
+          description: Сохранено
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  home: { $ref: '#/components/schemas/ContentHomeRow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/navigation:
+    get:
+      tags: [Admin Content Navigation]
+      operationId: listNavigationItems
+      summary: Пункты меню (плоский список)
+      description: 'Фильтры: location, parent_id (null — корневые); сортировка (sort_order, id). Дерево строит UI.'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: location, in: query, required: false, schema: { type: string, enum: [header, footer] } }
+        - { name: parent_id, in: query, required: false, schema: { type: string, nullable: true } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 20 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Список пунктов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  navigation_items: { type: array, items: { $ref: '#/components/schemas/NavigationItemRow' } }
+                  count: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Admin Content Navigation]
+      operationId: createNavigationItem
+      summary: Создание пункта меню
+      description: 'Один уровень вложенности; родитель того же меню. Структурные изменения сериализованы advisory-локом.'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NavigationItemCreate' }
+      responses:
+        '201':
+          description: Создан
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  navigation_item: { $ref: '#/components/schemas/NavigationItemRow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/navigation/{id}:
+    get:
+      tags: [Admin Content Navigation]
+      operationId: getNavigationItem
+      summary: Пункт меню по ID
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Пункт
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  navigation_item: { $ref: '#/components/schemas/NavigationItemRow' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Admin Content Navigation]
+      operationId: updateNavigationItem
+      summary: 'Редактирование пункта (частичное; parent_id: null снимает родителя)'
+      description: Перенос пункта с родителем/родителя с детьми в другое меню → 400.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NavigationItemUpdate' }
+      responses:
+        '200':
+          description: Обновлен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  navigation_item: { $ref: '#/components/schemas/NavigationItemRow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [Admin Content Navigation]
+      operationId: deleteNavigationItem
+      summary: 'Удаление пункта (с подпунктами запрещено: 400)'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Удален
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContentDeleteResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/content/site-settings:
+    get:
+      tags: [Admin Content Site Settings]
+      operationId: getSiteSettings
+      summary: Настройки сайта (singleton; null до первого сохранения)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+      responses:
+        '200':
+          description: Singleton-запись или null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  site_settings:
+                    oneOf:
+                      - { $ref: '#/components/schemas/SiteSettingsRow' }
+                      - { type: 'null' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Admin Content Site Settings]
+      operationId: upsertSiteSettings
+      summary: Upsert настроек сайта
+      description: Только презентационные поля; строгий контракт (секреты и неизвестные поля → 400); отображаемое имя магазина — из штатного Store Module.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SiteSettingsUpsert' }
+      responses:
+        '200':
+          description: Сохранено
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  site_settings: { $ref: '#/components/schemas/SiteSettingsRow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ── Этап 7.5: Content Module — Store API (только опубликованное) ──────────
+
+  /store/content/pages:
+    get:
+      tags: [Store Content Pages]
+      operationId: storeListContentPages
+      summary: Опубликованные страницы (DTO витрины)
+      description: 'Только status=published (фильтр серверный, не параметризуется). DTO PaginatedContent<ContentPage>: без id/status/file_id. Сортировка publishedAt DESC, slug ASC.'
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PublishableKey'
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 10, minimum: 1, maximum: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Страница списка DTO
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/StoreContentPage' } }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /store/content/pages/{slug}:
+    get:
+      tags: [Store Content Pages]
+      operationId: storeGetContentPage
+      summary: Страница по slug
+      description: 'Черновик, снятая с публикации, удаленная и несуществующая — одинаковый 404 (тело байт-в-байт совпадает для одного slug).'
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PublishableKey'
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: DTO ContentPage
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreContentPage' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/content/news:
+    get:
+      tags: [Store Content News]
+      operationId: storeListContentNews
+      summary: Опубликованные новости
+      description: 'Фильтр category — slug рубрики: несуществующая → total 0; скрытая — её новости возвращаются, но category в DTO опускается (данные скрытой рубрики не раскрываются).'
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PublishableKey'
+        - { name: category, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 10 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Страница списка DTO
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/StoreNewsArticle' } }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /store/content/news/{slug}:
+    get:
+      tags: [Store Content News]
+      operationId: storeGetContentNews
+      summary: Новость по slug (одинаковый 404 для недоступных)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PublishableKey'
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: DTO NewsArticle
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreNewsArticle' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/content/news-categories:
+    get:
+      tags: [Store Content News Categories]
+      operationId: storeListNewsCategories
+      summary: Публичный рубрикатор (только видимые)
+      description: DTO NewsCategory [{slug, title}] без id/is_visible; сортировка rank ASC, slug ASC.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PublishableKey'
+      responses:
+        '200':
+          description: Список рубрик
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    slug: { type: string }
+                    title: { type: string }
+
+  /store/content/banners:
+    get:
+      tags: [Store Content Banners]
+      operationId: storeListBanners
+      summary: Активные баннеры слота
+      description: 'placement обязателен. Серверный фильтр: is_active ∧ starts_at ≤ now ≤ ends_at (границы включительны, UTC; null — не ограничено). Баннер с недоступным изображением пропускается. Сортировка sortOrder ASC, slug ASC.'
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PublishableKey'
+        - { name: placement, in: query, required: true, schema: { type: string, enum: [home-top] } }
+      responses:
+        '200':
+          description: Список DTO Banner
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/StoreBanner' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /store/content/home:
+    get:
+      tags: [Store Content Home]
+      operationId: storeGetHome
+      summary: Контент главной (DTO HomeContent; 404 до первого сохранения)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PublishableKey'
+      responses:
+        '200':
+          description: DTO HomeContent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreHomeContent' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/content/navigation/{location}:
+    get:
+      tags: [Store Content Navigation]
+      operationId: storeGetNavigation
+      summary: Дерево меню (header|footer)
+      description: 'Только видимые пункты; DTO SiteNavigation {location, items: [{label, url, children?}]} без id/parent_id; location ∉ {header, footer} → 400.'
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PublishableKey'
+        - { name: location, in: path, required: true, schema: { type: string, enum: [header, footer] } }
+      responses:
+        '200':
+          description: DTO SiteNavigation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreSiteNavigation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /store/content/site-settings:
+    get:
+      tags: [Store Content Site Settings]
+      operationId: storeGetSiteSettings
+      summary: Публичные настройки сайта (DTO SiteSettings; 404 до сохранения)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PublishableKey'
+      responses:
+        '200':
+          description: DTO SiteSettings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreSiteSettings' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -864,6 +1831,16 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
           example: { type: not_found, message: 'Order with id: order_01M8… was not found' }
+    BadRequest:
+      description: 'Ошибка валидации/query (контракт Medusa {type, message}; для Store: отсутствует/неверен publishable key)'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            invalidData:
+              value: { type: invalid_data, message: 'Страница: body Сырой HTML в Markdown не допускается' }
+            notAllowed:
+              value: { type: not_allowed, message: 'Publishable API key required in the request header: x-publishable-api-key' }
 
   schemas:
     Error:
@@ -1161,3 +2138,501 @@ components:
         id: { type: string }
         object: { type: string }
         deleted: { type: boolean }
+
+    # ── Этап 7.5: Content Module ─────────────────────────────────────────────
+
+    ContentSeoJson:
+      type: object
+      description: SEO-JSON моделей (формат выровнен с metadata.seo этапа 8)
+      additionalProperties: false
+      properties:
+        metaTitle: { type: string }
+        metaDescription: { type: string }
+        h1: { type: string }
+        canonicalUrl: { type: string, description: 'http(s):// или /путь (strict: //…, javascript: и пр. — 400)' }
+        robotsIndex: { type: boolean }
+        robotsFollow: { type: boolean }
+        ogFileId: { type: string, description: 'id файла File Module (пара с ogFileAlt)' }
+        ogFileAlt: { type: string }
+
+    ContentPageRow:
+      type: object
+      properties:
+        id: { type: string }
+        slug: { type: string }
+        title: { type: string }
+        body: { type: string, description: Markdown (без сырого HTML) }
+        status: { type: string, enum: [draft, published] }
+        published_at: { type: string, nullable: true, description: 'Фиксируется первой публикацией' }
+        seo:
+          oneOf:
+            - { $ref: '#/components/schemas/ContentSeoJson' }
+            - { type: 'null' }
+        created_at: { type: string }
+        updated_at: { type: string }
+        deleted_at: { type: string, nullable: true }
+
+    ContentPageCreate:
+      type: object
+      required: [slug, title, body]
+      properties:
+        slug: { type: string, description: 'kebab-case ≤128, не из зарезервированных маршрутов витрины' }
+        title: { type: string }
+        body: { type: string }
+        status: { type: string, enum: [draft, published] }
+        published_at: { type: string, nullable: true }
+        seo: { $ref: '#/components/schemas/ContentSeoJson' }
+
+    ContentNewsRow:
+      type: object
+      properties:
+        id: { type: string }
+        slug: { type: string }
+        title: { type: string }
+        excerpt: { type: string, nullable: true }
+        body: { type: string }
+        cover_file_id: { type: string, nullable: true }
+        cover_alt: { type: string, nullable: true }
+        category_id: { type: string, nullable: true }
+        status: { type: string, enum: [draft, published] }
+        published_at: { type: string, nullable: true }
+        seo:
+          oneOf:
+            - { $ref: '#/components/schemas/ContentSeoJson' }
+            - { type: 'null' }
+        created_at: { type: string }
+        updated_at: { type: string }
+        deleted_at: { type: string, nullable: true }
+
+    ContentNewsCreate:
+      type: object
+      required: [slug, title, body]
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        excerpt: { type: string }
+        body: { type: string }
+        cover_file_id: { type: string, description: 'Всегда вместе с cover_alt' }
+        cover_alt: { type: string }
+        category_id: { type: string, nullable: true, description: 'Рубрика (проверяется; несуществующая → 404)' }
+        status: { type: string, enum: [draft, published] }
+        published_at: { type: string, nullable: true }
+        seo: { $ref: '#/components/schemas/ContentSeoJson' }
+
+    NewsCategoryRow:
+      type: object
+      properties:
+        id: { type: string }
+        slug: { type: string }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        rank: { type: integer }
+        is_visible: { type: boolean }
+        created_at: { type: string }
+        updated_at: { type: string }
+        deleted_at: { type: string, nullable: true }
+
+    NewsCategoryUpsert:
+      type: object
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        description: { type: string }
+        rank: { type: integer }
+        is_visible: { type: boolean, description: 'false — не выводится в публичном рубрикаторе (новости остаются доступными)' }
+
+    BannerRow:
+      type: object
+      properties:
+        id: { type: string }
+        slug: { type: string }
+        title: { type: string, nullable: true }
+        image_file_id: { type: string }
+        image_alt: { type: string }
+        mobile_image_file_id: { type: string, nullable: true }
+        mobile_image_alt: { type: string, nullable: true }
+        text: { type: string, nullable: true }
+        link_url: { type: string, nullable: true }
+        link_label: { type: string, nullable: true }
+        placement: { type: string, enum: [home-top] }
+        sort_order: { type: integer }
+        starts_at: { type: string, nullable: true }
+        ends_at: { type: string, nullable: true }
+        is_active: { type: boolean }
+        created_at: { type: string }
+        updated_at: { type: string }
+        deleted_at: { type: string, nullable: true }
+
+    BannerUpsert:
+      type: object
+      required: [slug, image_file_id, image_alt]
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        image_file_id: { type: string, description: 'id файла File Module (проверяется на существование)' }
+        image_alt: { type: string }
+        mobile_image_file_id: { type: string }
+        mobile_image_alt: { type: string }
+        text: { type: string }
+        link_url: { type: string }
+        link_label: { type: string }
+        placement: { type: string, enum: [home-top] }
+        sort_order: { type: integer }
+        starts_at: { type: string, description: 'ISO 8601 UTC; starts_at ≤ ends_at (включительно)' }
+        ends_at: { type: string }
+        is_active: { type: boolean }
+
+    ContentHomeRow:
+      type: object
+      properties:
+        id: { type: string, example: home }
+        hero:
+          type: object
+          nullable: true
+          properties:
+            title: { type: string }
+            subtitle: { type: string }
+            imageFileId: { type: string }
+            imageAlt: { type: string }
+            ctaUrl: { type: string }
+            ctaLabel: { type: string }
+        blocks:
+          type: array
+          nullable: true
+          items:
+            oneOf:
+              - type: object
+                properties:
+                  type: { type: string, enum: [text] }
+                  heading: { type: string }
+                  text: { type: string }
+              - type: object
+                properties:
+                  type: { type: string, enum: [image] }
+                  imageFileId: { type: string }
+                  imageAlt: { type: string }
+                  url: { type: string }
+                  caption: { type: string }
+              - type: object
+                properties:
+                  type: { type: string, enum: [link] }
+                  label: { type: string }
+                  url: { type: string }
+                  note: { type: string }
+        created_at: { type: string }
+        updated_at: { type: string }
+        deleted_at: { type: string, nullable: true }
+
+    ContentHomeUpsert:
+      type: object
+      properties:
+        hero:
+          type: object
+          properties:
+            title: { type: string }
+            subtitle: { type: string }
+            imageFileId: { type: string, description: 'Всегда вместе с imageAlt' }
+            imageAlt: { type: string }
+            ctaUrl: { type: string }
+            ctaLabel: { type: string }
+        blocks:
+          type: array
+          items:
+            oneOf:
+              - type: object
+                required: [type, text]
+                properties:
+                  type: { type: string, enum: [text] }
+                  heading: { type: string }
+                  text: { type: string }
+              - type: object
+                required: [type, imageFileId, imageAlt]
+                properties:
+                  type: { type: string, enum: [image] }
+                  imageFileId: { type: string }
+                  imageAlt: { type: string }
+                  url: { type: string }
+                  caption: { type: string }
+              - type: object
+                required: [type, label, url]
+                properties:
+                  type: { type: string, enum: [link] }
+                  label: { type: string }
+                  url: { type: string }
+                  note: { type: string }
+
+    NavigationItemRow:
+      type: object
+      properties:
+        id: { type: string }
+        location: { type: string, enum: [header, footer] }
+        label: { type: string }
+        url: { type: string }
+        sort_order: { type: integer }
+        is_visible: { type: boolean }
+        parent_id: { type: string, nullable: true }
+        created_at: { type: string }
+        updated_at: { type: string }
+        deleted_at: { type: string, nullable: true }
+
+    NavigationItemCreate:
+      type: object
+      required: [location, label, url]
+      properties:
+        location: { type: string, enum: [header, footer] }
+        label: { type: string }
+        url: { type: string, description: 'http(s):// или /путь' }
+        sort_order: { type: integer }
+        is_visible: { type: boolean }
+        parent_id: { type: string, description: 'Пункт верхнего уровня того же меню' }
+
+    NavigationItemUpdate:
+      type: object
+      properties:
+        location: { type: string, enum: [header, footer] }
+        label: { type: string }
+        url: { type: string }
+        sort_order: { type: integer }
+        is_visible: { type: boolean }
+        parent_id: { type: string, nullable: true, description: 'null — снять родителя' }
+
+    SiteSettingsRow:
+      type: object
+      properties:
+        id: { type: string, example: site-settings }
+        logo_file_id: { type: string, nullable: true }
+        logo_alt: { type: string, nullable: true }
+        favicon_file_id: { type: string, nullable: true }
+        favicon_alt: { type: string, nullable: true }
+        contacts:
+          type: object
+          nullable: true
+          properties:
+            phone: { type: string }
+            email: { type: string }
+            address: { type: string }
+        hours: { type: string, nullable: true }
+        socials:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              platform: { type: string }
+              url: { type: string }
+        legal:
+          type: object
+          nullable: true
+          properties:
+            legalName: { type: string }
+            legalAddress: { type: string }
+            inn: { type: string }
+            note: { type: string }
+        seo:
+          type: object
+          nullable: true
+          properties:
+            metaTitleTemplate: { type: string }
+            metaDescription: { type: string }
+            ogFileId: { type: string }
+            ogFileAlt: { type: string }
+        created_at: { type: string }
+        updated_at: { type: string }
+        deleted_at: { type: string, nullable: true }
+
+    SiteSettingsUpsert:
+      type: object
+      description: Только презентационные поля (секреты/неизвестные ключи → 400)
+      properties:
+        logo_file_id: { type: string, description: 'Всегда вместе с logo_alt' }
+        logo_alt: { type: string }
+        favicon_file_id: { type: string, description: 'Всегда вместе с favicon_alt' }
+        favicon_alt: { type: string }
+        contacts:
+          type: object
+          properties:
+            phone: { type: string }
+            email: { type: string }
+            address: { type: string }
+        hours: { type: string }
+        socials:
+          type: array
+          items:
+            type: object
+            required: [platform, url]
+            properties:
+              platform: { type: string }
+              url: { type: string }
+        legal:
+          type: object
+          properties:
+            legalName: { type: string }
+            legalAddress: { type: string }
+            inn: { type: string }
+            note: { type: string }
+        seo:
+          type: object
+          properties:
+            metaTitleTemplate: { type: string }
+            metaDescription: { type: string }
+            ogFileId: { type: string, description: 'Всегда вместе с ogFileAlt' }
+            ogFileAlt: { type: string }
+
+    ContentDeleteResponse:
+      type: object
+      properties:
+        id: { type: string }
+        object: { type: string }
+        deleted: { type: boolean }
+
+    StoreContentMedia:
+      type: object
+      description: 'Медиа DTO: id файла File Module резолвлен в публичный URL'
+      properties:
+        url: { type: string }
+        alt: { type: string }
+
+    StoreContentPage:
+      type: object
+      description: DTO ContentPage контракта витрины (camelCase, без служебных полей)
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        body: { type: string, description: Markdown (санитизированный рендер — 7.6/7.8) }
+        publishedAt: { type: string }
+        updatedAt: { type: string }
+        seo:
+          type: object
+          properties:
+            metaTitle: { type: string }
+            metaDescription: { type: string }
+            h1: { type: string }
+            canonicalUrl: { type: string }
+            robotsIndex: { type: boolean }
+            robotsFollow: { type: boolean }
+            ogImage: { $ref: '#/components/schemas/StoreContentMedia' }
+
+    StoreNewsArticle:
+      type: object
+      description: DTO NewsArticle; category опускается для скрытой/отсутствующей рубрики
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        excerpt: { type: string }
+        body: { type: string }
+        cover: { $ref: '#/components/schemas/StoreContentMedia' }
+        category:
+          type: object
+          properties:
+            slug: { type: string }
+            title: { type: string }
+        publishedAt: { type: string }
+        updatedAt: { type: string }
+        seo:
+          type: object
+          properties:
+            ogImage: { $ref: '#/components/schemas/StoreContentMedia' }
+
+    StoreBanner:
+      type: object
+      description: DTO Banner (только активные в окне показа)
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        image: { $ref: '#/components/schemas/StoreContentMedia' }
+        mobileImage: { $ref: '#/components/schemas/StoreContentMedia' }
+        text: { type: string }
+        linkUrl: { type: string }
+        linkLabel: { type: string }
+        placement: { type: string }
+        sortOrder: { type: integer }
+        activeFrom: { type: string }
+        activeTo: { type: string }
+
+    StoreHomeContent:
+      type: object
+      description: DTO HomeContent
+      properties:
+        hero:
+          type: object
+          properties:
+            title: { type: string }
+            subtitle: { type: string }
+            image: { $ref: '#/components/schemas/StoreContentMedia' }
+            ctaUrl: { type: string }
+            ctaLabel: { type: string }
+        blocks:
+          type: array
+          items:
+            oneOf:
+              - type: object
+                properties:
+                  type: { type: string, enum: [text] }
+                  heading: { type: string }
+                  text: { type: string }
+              - type: object
+                properties:
+                  type: { type: string, enum: [image] }
+                  image: { $ref: '#/components/schemas/StoreContentMedia' }
+                  url: { type: string }
+                  caption: { type: string }
+              - type: object
+                properties:
+                  type: { type: string, enum: [link] }
+                  label: { type: string }
+                  url: { type: string }
+                  note: { type: string }
+
+    StoreSiteNavigation:
+      type: object
+      description: DTO SiteNavigation (только видимые пункты)
+      properties:
+        location: { type: string, enum: [header, footer] }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              label: { type: string }
+              url: { type: string }
+              children:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    label: { type: string }
+                    url: { type: string }
+
+    StoreSiteSettings:
+      type: object
+      description: DTO SiteSettings (только презентационные поля, без секретов)
+      properties:
+        logo: { $ref: '#/components/schemas/StoreContentMedia' }
+        favicon: { $ref: '#/components/schemas/StoreContentMedia' }
+        contacts:
+          type: object
+          properties:
+            phone: { type: string }
+            email: { type: string }
+            address: { type: string }
+        hours: { type: string }
+        socials:
+          type: array
+          items:
+            type: object
+            properties:
+              platform: { type: string }
+              url: { type: string }
+        legal:
+          type: object
+          properties:
+            legalName: { type: string }
+            legalAddress: { type: string }
+            inn: { type: string }
+            note: { type: string }
+        seo:
+          type: object
+          properties:
+            metaTitleTemplate: { type: string }
+            metaDescription: { type: string }
+            ogImage: { $ref: '#/components/schemas/StoreContentMedia' }

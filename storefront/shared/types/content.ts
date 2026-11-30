@@ -26,12 +26,17 @@ export interface ContentMedia {
 }
 
 /**
- * SEO-метаданные контентной записи. Имена полей выровнены с `metadata.seo` этапа 8.
+ * SEO-метаданные контентной записи. Единый тип SEO для локального
+ * источника и Content Module Medusa (этап 7.5), выровненный с будущим
+ * `metadata.seo` Medusa (этап 8): Medusa-модуль хранит OG-изображение
+ * как file_id+alt и резолвится в `ogImage` публичным Store API.
  * Все поля опциональны: витрина наследует глобальные SEO-шаблоны (этап 9).
  */
 export interface ContentSeo {
   metaTitle?: string
   metaDescription?: string
+  /** Пользовательский H1 (Content Module, этап 7.4/7.5). */
+  h1?: string
   ogImage?: ContentMedia
   canonicalUrl?: string
   robotsIndex?: boolean

@@ -175,19 +175,21 @@ function optionalSeo(record: Record<string, unknown>, where: string): ContentSeo
   const seo: ContentSeo = {}
   const metaTitle = optionalString(seoRecord, "metaTitle", `${where}.seo`)
   const metaDescription = optionalString(seoRecord, "metaDescription", `${where}.seo`)
+  const h1 = optionalString(seoRecord, "h1", `${where}.seo`)
   const canonicalUrl = optionalUrl(seoRecord, "canonicalUrl", `${where}.seo`)
   const robotsIndex = optionalBoolean(seoRecord, "robotsIndex", `${where}.seo`)
   const robotsFollow = optionalBoolean(seoRecord, "robotsFollow", `${where}.seo`)
   const ogImage = optionalMedia(seoRecord, "ogImage", `${where}.seo`)
   if (metaTitle !== undefined) seo.metaTitle = metaTitle
   if (metaDescription !== undefined) seo.metaDescription = metaDescription
+  if (h1 !== undefined) seo.h1 = h1
   if (canonicalUrl !== undefined) seo.canonicalUrl = canonicalUrl
   if (robotsIndex !== undefined) seo.robotsIndex = robotsIndex
   if (robotsFollow !== undefined) seo.robotsFollow = robotsFollow
   if (ogImage !== undefined) seo.ogImage = ogImage
   assertAllowedKeys(
     seoRecord,
-    ["metaTitle", "metaDescription", "ogImage", "canonicalUrl", "robotsIndex", "robotsFollow"],
+    ["metaTitle", "metaDescription", "h1", "ogImage", "canonicalUrl", "robotsIndex", "robotsFollow"],
     `${where}.seo`
   )
   return seo

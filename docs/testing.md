@@ -46,12 +46,13 @@ storefront/tests/
 │   payment-providers — контракты демо-провайдеров, HMAC-webhook, production-глушилка
 │   search-documents / search-reconcile / search-meilisearch-unavailable — поисковый слой
 │   content-local-source / content-demo — локальный источник контента и демо-набор (этап 7.2)
-│   content-module-validation — серверная валидация Medusa Content Module (этап 7.4)
-└── integration/  (14 файлов) — живая Medusa: Store/Admin API, Mailpit
+│   content-module-validation — серверная валидация Medusa Content Module (7.4, усилена 7.5)
+└── integration/  (16 файлов) — живая Medusa: Store/Admin API, Mailpit
     store-api, store-cart-checkout, store-shipping, store-payment-providers,
     store-order-notifications, store-order-tracking, store-auth-customers,
     store-auth-security, store-auth-ratelimit, store-auth-notifications,
-    catalog-search, search-reconcile, search-sync-events, admin-attributes
+    catalog-search, search-reconcile, search-sync-events, admin-attributes,
+    admin-content, store-content
 ```
 
 | Файл | Тип | Что проверяет | Чей код |
@@ -66,7 +67,7 @@ storefront/tests/
 | unit/search-meilisearch-unavailable | unit | Деградация каталог-сервера при недоступности Meilisearch | собственный |
 | unit/content-local-source | unit | Локальный источник контента: валидация, черновики, дубликаты slug, пагинация/сортировки, расписание баннеров, path traversal, некорректные файлы (изолированные fixtures во временных каталогах) | собственный |
 | unit/content-demo | unit | Поставляемый демо-набор контента: read-only проверка записей, черновика, медиа и согласованности с демо-способами backend | собственные данные |
-| unit/content-module-validation | unit | Серверная валидация Content Module (этап 7.4): slug/зарезервированные имена, Markdown без HTML, безопасные URL, расписание баннеров, SEO-контракт, блоки главной, навигация, публичные настройки (импорт реального кода модуля из backend) | собственный модуль |
+| unit/content-module-validation | unit | Серверная валидация Content Module (этап 7.4, усилена 7.5): slug/зарезервированные имена, Markdown без HTML и с безопасными ссылками внутри, protocol-relative URL и управляющие символы, расписание баннеров, SEO-контракт (пары ogFileId+alt), блоки главной, навигация, публичные настройки (импорт реального кода модуля из backend) | собственный модуль |
 | integration/store-api | интегр. | Контракт штатного Store API (products/regions/categories/collections), на который опирается витрина | контракт зависимости |
 | integration/store-cart-checkout | интегр. | Критический сценарий покупки: корзина→заказ, серверные цены/остатки, промокоды, защита от подмены, guards | сценарий + guards |
 | integration/store-shipping | интегр. | Способы доставки (seed-конфигурация, порог бесплатной), полный COD checkout с отгрузкой | сценарий + seed |
@@ -81,6 +82,8 @@ storefront/tests/
 | integration/search-reconcile | интегр. | Сверка и ремонт индекса (4 типа повреждений + полная потеря) | собственный job |
 | integration/search-sync-events | интегр. | Событийная синхронизация характеристик с индексом | собственный подписчик |
 | integration/admin-attributes | интегр. | Admin API модуля `catalog_attributes` (CRUD, каскады) | собственный модуль |
+| integration/admin-content | интегр. | Admin API Content Module (этап 7.5): жизненный цикл страниц, публикация (`published_at`), правила категорий/навигации, singleton, slug/зарезервированные имена, медиа (несуществующий file_id, повторное использование), серверная валидация вредоносных данных, матрица авторизации (аноним/invalid token/customer JWT → 401; admin JWT/session → 200) | собственный модуль |
+| integration/store-content | интегр. | Store API контента (этап 7.5): только опубликованное, байт-в-байт одинаковый 404 (черновик/снятие/удаление), невозможность обхода фильтров, скрытая рубрика (доступ без раскрытия), расписание баннеров (границы UTC), DTO-проекция (медиа по URL, без `file_id` и служебных полей), publishable key обязателен | собственный модуль |
 
 Аудит 6.5 (все 22 файла): удалять/объединять нечего — каждый файл закрывает отдельную доменную область; дублирования внутренних тестов Medusa нет (штатные маршруты покрыты только как контракты/критические сценарии витрины). Обоснования — в [PROGRESS.md](PROGRESS.md), этап 6.5.
 

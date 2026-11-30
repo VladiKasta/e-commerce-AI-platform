@@ -125,10 +125,14 @@ describe("Content Module: SEO-контракт", () => {
         robotsIndex: true,
         robotsFollow: false,
         ogFileId: "file_1",
+        ogFileAlt: "OG-изображение",
       }).success
     ).toBe(true)
     expect(v.contentSeoSchema.safeParse({ canonicalUrl: "javascript:x" }).success).toBe(false)
     expect(v.contentSeoSchema.safeParse({ unknownKey: "x" }).success).toBe(false)
+    // Этап 7.5: OG-изображение — пара file_id + alt (как обложка новости)
+    expect(v.contentSeoSchema.safeParse({ ogFileId: "f" }).success).toBe(false)
+    expect(v.contentSeoSchema.safeParse({ ogFileAlt: "alt" }).success).toBe(false)
   })
 })
 
@@ -208,5 +212,84 @@ describe("Content Module: обложка новости", () => {
     expect(
       v.createContentNewsSchema.safeParse({ ...base, cover_file_id: "f", cover_alt: "alt" }).success
     ).toBe(true)
+  })
+})
+
+describe("Content Module: безопасность контента (этап 7.5)", () => {
+  it("отвергает protocol-relative URL и пробелы/управляющие символы в URL", async () => {
+    const v = await loadValidation()
+    expect(v.safeUrlSchema.safeParse("//evil.example/x").success).toBe(false)
+    expect(v.safeUrlSchema.safeParse("/ката лог?x=1").success).toBe(false)
+    expect(v.safeUrlSchema.safeParse("https://example.com/путь с пробелом").success).toBe(false)
+    expect(v.safeUrlSchema.safeParse("jav\tascript:alert(1)").success).toBe(false)
+    expect(v.safeUrlSchema.safeParse(" javascript:alert(1)").success).toBe(false)
+    expect(v.safeUrlSchema.safeParse("/delivery").success).toBe(true)
+    expect(v.safeUrlSchema.safeParse("https://example.com/a?b=1&c=2").success).toBe(true)
+  })
+
+  it("проверяет адреса ссылок и изображений ВНУТРИ Markdown", async () => {
+    const v = await loadValidation()
+    const base = { slug: "m1", title: "T", body: "Текст" }
+    expect(
+      v.createContentPageSchema.safeParse({
+        ...base,
+        body: "Ссылка [каталог](/catalog) и [внешняя](https://example.com).",
+      }).success
+    ).toBe(true)
+    expect(
+      v.createContentPageSchema.safeParse({ ...base, body: "[x](javascript:alert(1))" }).success
+    ).toBe(false)
+    expect(
+      v.createContentPageSchema.safeParse({
+        ...base,
+        body: "![img](data:text/html;base64,PHNjcmlwdD4=",
+      }).success
+    ).toBe(false)
+    expect(
+      v.createContentPageSchema.safeParse({ ...base, body: "[x](//evil.example)" }).success
+    ).toBe(false)
+    expect(
+      v.createContentPageSchema.safeParse({ ...base, body: "[ref]\n\n[ref]: javascript:alert(1)" })
+        .success
+    ).toBe(false)
+    expect(
+      v.createContentPageSchema.safeParse({ ...base, body: "[ref]\n\n[ref]: https://example.com" })
+        .success
+    ).toBe(true)
+  })
+
+  it("отвергает управляющие символы в однострочных текстовых полях", async () => {
+    const v = await loadValidation()
+    expect(
+      v.createContentPageSchema.safeParse({ slug: "c1", title: "за\u0007головок", body: "Т" }).success
+    ).toBe(false)
+    expect(
+      v.createContentPageSchema.safeParse({ slug: "c1", title: "п\nперенос", body: "Т" }).success
+    ).toBe(false)
+    expect(
+      v.createContentPageSchema.safeParse({ slug: "c1", title: "Нормальный", body: "Т\nс переносом\tи табом" })
+        .success
+    ).toBe(true)
+  })
+
+  it("медиа-пары настроек сайта: logo/favicon задаются с alt", async () => {
+    const v = await loadValidation()
+    expect(v.siteSettingsSchema.safeParse({ logo_file_id: "f" }).success).toBe(false)
+    expect(
+      v.siteSettingsSchema.safeParse({ logo_file_id: "f", logo_alt: "Логотип" }).success
+    ).toBe(true)
+    expect(v.siteSettingsSchema.safeParse({ favicon_file_id: "f" }).success).toBe(false)
+    expect(
+      v.siteSettingsSchema.safeParse({ favicon_file_id: "f", favicon_alt: "Favicon" }).success
+    ).toBe(true)
+  })
+
+  it("обновление пункта навигации — частичное, parent_id снимается null", async () => {
+    const v = await loadValidation()
+    expect(v.updateNavigationItemSchema.safeParse({ label: "Только подпись" }).success).toBe(true)
+    expect(v.updateNavigationItemSchema.safeParse({ parent_id: null }).success).toBe(true)
+    expect(
+      v.updateNavigationItemSchema.safeParse({ location: "sidemenu" }).success
+    ).toBe(false)
   })
 })

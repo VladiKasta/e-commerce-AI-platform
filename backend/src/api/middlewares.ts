@@ -14,6 +14,29 @@ import {
   AdminUpdateAttributeOption,
   AdminUpdateCatalogAttribute,
 } from "./admin/catalog-attributes/validators"
+import {
+  AdminCreateBanner,
+  AdminCreateContentNews,
+  AdminCreateContentPage,
+  AdminCreateNavigationItem,
+  AdminListBannersParams,
+  AdminListContentNewsParams,
+  AdminListContentPagesParams,
+  AdminListNavigationItemsParams,
+  AdminListNewsCategoriesParams,
+  AdminUpdateBanner,
+  AdminUpdateContentNews,
+  AdminUpdateContentPage,
+  AdminUpdateNavigationItem,
+  AdminUpsertHome,
+  AdminUpsertNewsCategory,
+  AdminUpsertSiteSettings,
+} from "./admin/content/validators"
+import {
+  StoreListBannersParams,
+  StoreListContentNewsParams,
+  StoreListContentPagesParams,
+} from "./store/content/validators"
 import { serializeCartCompletion } from "./middlewares/cart-completion"
 import { guardCartAccess, guardCartClaim } from "./middlewares/cart-access"
 import {
@@ -234,6 +257,113 @@ export default defineMiddlewares({
       middlewares: [
         validateAndTransformQuery(AdminDeleteProductAttributeValuesParams, {}),
       ],
+    },
+    // ── Этап 7.5: Admin API Content Module (валидация — те же zod-схемы,
+    // что применяет сервис модуля при записи; авторизация — штатная для
+    // всех /admin/*). Схемы query строгие: неизвестные параметры → 400.
+    {
+      methods: ["GET"],
+      matcher: "/admin/content/pages",
+      middlewares: [validateAndTransformQuery(AdminListContentPagesParams, {})],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/content/pages",
+      middlewares: [validateAndTransformBody(AdminCreateContentPage)],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/content/pages/:id",
+      middlewares: [validateAndTransformBody(AdminUpdateContentPage)],
+    },
+    {
+      methods: ["GET"],
+      matcher: "/admin/content/news",
+      middlewares: [validateAndTransformQuery(AdminListContentNewsParams, {})],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/content/news",
+      middlewares: [validateAndTransformBody(AdminCreateContentNews)],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/content/news/:id",
+      middlewares: [validateAndTransformBody(AdminUpdateContentNews)],
+    },
+    {
+      methods: ["GET"],
+      matcher: "/admin/content/news-categories",
+      middlewares: [validateAndTransformQuery(AdminListNewsCategoriesParams, {})],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/content/news-categories",
+      middlewares: [validateAndTransformBody(AdminUpsertNewsCategory)],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/content/news-categories/:id",
+      middlewares: [validateAndTransformBody(AdminUpsertNewsCategory)],
+    },
+    {
+      methods: ["GET"],
+      matcher: "/admin/content/banners",
+      middlewares: [validateAndTransformQuery(AdminListBannersParams, {})],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/content/banners",
+      middlewares: [validateAndTransformBody(AdminCreateBanner)],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/content/banners/:id",
+      middlewares: [validateAndTransformBody(AdminUpdateBanner)],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/content/home",
+      middlewares: [validateAndTransformBody(AdminUpsertHome)],
+    },
+    {
+      methods: ["GET"],
+      matcher: "/admin/content/navigation",
+      middlewares: [validateAndTransformQuery(AdminListNavigationItemsParams, {})],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/content/navigation",
+      middlewares: [validateAndTransformBody(AdminCreateNavigationItem)],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/content/navigation/:id",
+      middlewares: [validateAndTransformBody(AdminUpdateNavigationItem)],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/content/site-settings",
+      middlewares: [validateAndTransformBody(AdminUpsertSiteSettings)],
+    },
+    // Этап 7.5: Store API контента — строгие query-схемы (неизвестные
+    // параметры → 400; фильтр публикации не параметризуется вовсе).
+    // Publishable API key проверяется глобальным middleware Medusa
+    // на всем пространстве /store/*.
+    {
+      methods: ["GET"],
+      matcher: "/store/content/pages",
+      middlewares: [validateAndTransformQuery(StoreListContentPagesParams, {})],
+    },
+    {
+      methods: ["GET"],
+      matcher: "/store/content/news",
+      middlewares: [validateAndTransformQuery(StoreListContentNewsParams, {})],
+    },
+    {
+      methods: ["GET"],
+      matcher: "/store/content/banners",
+      middlewares: [validateAndTransformQuery(StoreListBannersParams, {})],
     },
   ],
 })
