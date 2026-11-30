@@ -15,6 +15,14 @@ SCRIPTS := infrastructure/scripts
 # при MAILPIT_ENABLED=true в корневом .env (profile compose; в production — false).
 MAILPIT := $(shell test "$$(grep -E '^MAILPIT_ENABLED=true' .env 2>/dev/null | head -1)" = "MAILPIT_ENABLED=true" && echo mailpit)
 
+# Флаги --profile для команд up/dev, запускающих ПОЛНЫЙ стек: перечисление
+# опционального сервиса в аргументах up ограничивало бы запуск только им и
+# его зависимостями (make up при MAILPIT_ENABLED=true поднимал только
+# mailpit, не поднимая остальной остановленный стек). Перенесено из
+# archive/strapi-experiment (исправление этапа 7.3) без CMS-части.
+MAILPIT_PROFILE := $(shell test "$$(grep -E '^MAILPIT_ENABLED=true' .env 2>/dev/null | head -1)" = "MAILPIT_ENABLED=true" && echo --profile mailpit)
+PROFILES := $(MAILPIT_PROFILE)
+
 .PHONY: help init up down dev build logs status migrate seed lint typecheck test search-init search-reindex search-status search-reconcile search-logs
 
 help: ## Показать список команд
@@ -45,14 +53,16 @@ endif
 # ── Управление стеком ────────────────────────────────────────────────────────
 
 up: ## Запустить все сервисы в фоне (после make init)
-	@docker compose up -d --build --renew-anon-volumes $(MAILPIT) --wait
+	@docker compose $(PROFILES) up -d --build --renew-anon-volumes --wait
 	@bash $(SCRIPTS)/status.sh --wait
 
 down: ## Остановить все сервисы (данные и volumes сохраняются)
-	@docker compose down
+	# Флаг профиля обязателен: без него docker compose down не останавливает
+	# сервисы неактивного профиля (mailpit продолжал бы работать после down).
+	@docker compose --profile mailpit down
 
 dev: ## Запустить все сервисы в foreground с логами (hot reload)
-	@docker compose up --build --renew-anon-volumes $(MAILPIT)
+	@docker compose $(PROFILES) up --build --renew-anon-volumes
 
 build: ## Пересобрать Docker-образы backend и storefront
 	@docker compose build medusa storefront
