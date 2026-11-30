@@ -109,6 +109,7 @@ make search-reconcile # сверка индекса с PostgreSQL, точечн�
 - **Публичный SEO API (этап 8.4)**: read-only allowlist-маршруты `GET /store/{products|product-categories|collections}/:handle/seo` — витрина получает SEO-поля (DTO `CommerceSeo`: метаполя, H1, canonical, robots, OG-изображение по URL, SEO-текст Markdown с положением) без раскрытия остального metadata; видимость — штатные правила Store API (publication, sales channel ключа, активность категории; недоступная и несуществующая сущность — одинаковый 404). Контракты composables этапа 9 (`useStoreSeo`, `useSeoContent`) зафиксированы — [docs/composables.md](docs/composables.md); маршруты 100–102 — [docs/api.md](docs/api.md) + OpenAPI.
 - Демо-страницы витрины (SSR): главная, `/catalog` (пагинация), `/product/:handle` (варианты, характеристики, 404 для отсутствующего товара).
 - Автотесты: 644 (unit + интеграционные на живых Medusa/Meilisearch/Mailpit, `make test`); принцип **Test Our Code, Not Dependencies**, структура и правила прогонов — [docs/testing.md](docs/testing.md).
+- **Руководство по расширению (этап 8.6)**: полный аудит штатных механизмов расширения Medusa 2.23 (модули/DML/MedusaService/Module Links/Query API/workflows/hooks/subscribers/Event Bus/scheduled jobs/API routes/middleware/провайдеры платежей-доставки-уведомлений-файлов-поиска/виджеты и разделы Admin UI/DI/Cache/Locking), карта точек расширения проекта (17 рецептов), практические сценарии (реакция на заказ, проверка checkout через hook `validate`, собственные данные товара, расширение админки, интеграция с внешней системой, фоновая задача) и правила безопасности расширений — [docs/customization.md](docs/customization.md). Каталог подтвержденных событий Medusa 2.23 и модулей Starter Kit (payload, эмитенты, идемпотентность) — [docs/events.md](docs/events.md). Обновление Medusa, проверки совместимости и работа с Git — [docs/upgrading.md](docs/upgrading.md).
 - Документированные API-маршруты: [docs/api.md](docs/api.md) + OpenAPI-спецификация собственных маршрутов: [docs/openapi.yaml](docs/openapi.yaml); поиск: [docs/search.md](docs/search.md); фильтры: [docs/filters.md](docs/filters.md); индексация: [docs/indexing.md](docs/indexing.md).
 
 ## Документация
@@ -118,6 +119,9 @@ make search-reconcile # сверка индекса с PostgreSQL, точечн�
 - [Архитектура](docs/ARCHITECTURE.md)
 - [API-справочник](docs/api.md) · [OpenAPI (поиск и характеристики)](docs/openapi.yaml)
 - [Поиск (Meilisearch)](docs/search.md)
+- [Кастомизация: механизмы расширения Medusa 2.23](docs/customization.md)
+- [Каталог событий](docs/events.md)
+- [Обновление и сопровождение](docs/upgrading.md)
 - [Email-уведомления](docs/notifications.md)
 - [Фасетная фильтрация и характеристики](docs/filters.md)
 - [Индексация каталога](docs/indexing.md)
