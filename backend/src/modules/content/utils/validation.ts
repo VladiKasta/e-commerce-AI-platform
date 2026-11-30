@@ -177,39 +177,97 @@ export function markdownLinkDestinations(value: string): string[] {
   return destinations
 }
 
-/** SEO-контракт: формат выровнен с будущим `metadata.seo` этапа 8. */
+/**
+ * Поля SEO, общие для контентной схемы (страницы/новости/настройки сайта) и
+ * коммерческого контракта `metadata.seo` (этап 8.2): единый формат,
+ * вторая несовместимая вариация SEO-метаданных в проекте не создается.
+ */
+const seoCommonFields = {
+  metaTitle: singleLineText(FIELD_LIMITS.metaTitle).optional(),
+  metaDescription: singleLineText(FIELD_LIMITS.metaDescription).optional(),
+  h1: singleLineText(FIELD_LIMITS.heading).optional(),
+  canonicalUrl: optionalSafeUrl,
+  robotsIndex: z.boolean().optional(),
+  robotsFollow: z.boolean().optional(),
+  /** Изображение OG: файл штатного File Module + alt (задаются вместе). */
+  ogFileId: z.string().min(1).optional(),
+  ogFileAlt: singleLineText(FIELD_LIMITS.label).optional(),
+}
+
+/** ogFileId и ogFileAlt задаются вместе (общий предикат SEO-схем). */
+function ogPairDefinedTogether(data: {
+  ogFileId?: string
+  ogFileAlt?: string
+}): boolean {
+  return !((data.ogFileId && !data.ogFileAlt) || (!data.ogFileId && data.ogFileAlt))
+}
+
+/** SEO-контракт контента: формат выровнен с `metadata.seo` этапа 8. */
 export const contentSeoSchema = z
-  .object({
-    metaTitle: singleLineText(FIELD_LIMITS.metaTitle).optional(),
-    metaDescription: singleLineText(FIELD_LIMITS.metaDescription).optional(),
-    h1: singleLineText(FIELD_LIMITS.heading).optional(),
-    canonicalUrl: optionalSafeUrl,
-    robotsIndex: z.boolean().optional(),
-    robotsFollow: z.boolean().optional(),
-    /** Изображение OG: файл штатного File Module + alt (задаются вместе). */
-    ogFileId: z.string().min(1).optional(),
-    ogFileAlt: singleLineText(FIELD_LIMITS.label).optional(),
-  })
+  .object(seoCommonFields)
   .strict()
-  .refine((data) => !((data.ogFileId && !data.ogFileAlt) || (!data.ogFileId && data.ogFileAlt)), {
+  .refine(ogPairDefinedTogether, {
     message: "OG-изображение: file_id и alt задаются вместе",
   })
   .optional()
 
 /** Markdown без сырого HTML (белый список узлов — CommonMark-представимые). */
-export const markdownSchema = z
-  .string()
-  .min(1, "Текст обязателен")
-  .refine((value) => !/<\s*\/?\s*[a-zA-Z][^>]*>/.test(value), {
-    message: "Сырой HTML в Markdown не допускается: используйте разметку Markdown",
+const markdownText = (max?: number) => {
+  const base = z.string().min(1, "Текст обязателен")
+  const sized = max === undefined ? base : base.max(max, `Текст длиннее ${max} символов`)
+  return sized
+    .refine((value) => !/<\s*\/?\s*[a-zA-Z][^>]*>/.test(value), {
+      message: "Сырой HTML в Markdown не допускается: используйте разметку Markdown",
+    })
+    .refine((value) => !CONTROL_CHARS_PATTERN.test(value), {
+      message: "Управляющие символы (кроме табуляции и переводов строк) не допускаются",
+    })
+    .refine((value) => markdownLinkDestinations(value).every((url) => url === "" || isSafeUrl(url)), {
+      message:
+        "Адрес ссылки/изображения в Markdown должен быть http(s)-URL или путем от корня сайта; javascript:/data:/protocol-relative и управляющие символы запрещены",
+    })
+}
+
+export const markdownSchema = markdownText()
+
+/**
+ * Максимальная длина SEO-текста коммерческих сущностей (этап 8.2, решение
+ * №49): 20 000 символов — soft-лимит визуального редактора 7.6; штатное
+ * ядро размер jsonb metadata не ограничивает (аудит 8.1: 40 КБ принято),
+ * ограничение устанавливает серверный контракт.
+ */
+export const SEO_TEXT_LIMIT = 20_000
+
+/** Расположение SEO-текста относительно основного содержимого. */
+export const SEO_TEXT_POSITIONS = ["before", "after"] as const
+
+/**
+ * Коммерческий SEO-контракт — `metadata.seo` товаров/категорий/коллекций
+ * (этап 8.2, решение №49): общие поля контентной схемы + расширенный
+ * SEO-контент. Применяется middleware штатных Admin-маршрутов записи
+ * (backend/src/api/middlewares/seo-metadata.ts) и обязателен для
+ * внутренних программных записей `metadata.seo`.
+ *
+ * Семантика значений ключа `seo` (merge-семантика ядра, аудит 8.1):
+ * объект — атомарная замена; `""` — удаление ключа; `null` — явная
+ * очистка (штатный MetadataForm передает null-значения как есть);
+ * отсутствие — не SEO-операция.
+ */
+const commerceSeoObjectSchema = z
+  .object({
+    ...seoCommonFields,
+    seoText: markdownText(SEO_TEXT_LIMIT).optional(),
+    seoTextPosition: z.enum(SEO_TEXT_POSITIONS).optional(),
   })
-  .refine((value) => !CONTROL_CHARS_PATTERN.test(value), {
-    message: "Управляющие символы (кроме табуляции и переводов строк) не допускаются",
+  .strict()
+  .refine(ogPairDefinedTogether, {
+    message: "OG-изображение: file_id и alt задаются вместе",
   })
-  .refine((value) => markdownLinkDestinations(value).every((url) => url === "" || isSafeUrl(url)), {
-    message:
-      "Адрес ссылки/изображения в Markdown должен быть http(s)-URL или путем от корня сайта; javascript:/data:/protocol-relative и управляющие символы запрещены",
-  })
+
+export const commerceSeoSchema = commerceSeoObjectSchema.optional()
+
+/** Коммерческий SEO-объект после валидации (тип для 8.3–8.4). */
+export type CommerceSeoValue = z.infer<typeof commerceSeoObjectSchema>
 
 const publicationStatusSchema = z.enum(ContentPublicationStatuses).optional()
 

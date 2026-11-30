@@ -175,16 +175,21 @@ PostgreSQL: product.metadata.seo · product_category.metadata.seo · product_col
 Ключевые решения:
 
 1. **Хранение** — `metadata.seo` в существующих сущностях (§3). Единственное типизированное пространство; чужие ключи не перезаписываются (подтверждено merge-семантикой ядра + живьем).
-2. **Валидация на запись** — middleware на штатных Admin update-маршрутах (`POST /admin/products/:id`, `POST /admin/product-categories/:id`, `POST /admin/collections/:id`, batch-варианты — по результату 8.2): если в payload есть `metadata.seo`, он обязан пройти строгую схему; формы `seo: "строка"`/неизвестные поля/опасные URL/XSS → 400. Payload без `seo` и чужие ключи проходят без изменений (валидация не мешает другим расширениям). Механизм — тот же, что 4.5/5.2.1/5.3.1/7.6 (middleware на маршрутах ядра, ядро не трогается).
+2. **Валидация на запись** — ✅ реализовано в 8.2 (решение №49): middleware `seo-metadata.ts` на штатных Admin-маршрутах записи (`POST /admin/products`, `POST /admin/products/:id`, `POST /admin/products/batch` — create[]+update[], `POST /admin/product-categories`, `POST /admin/product-categories/:id`, `POST /admin/collections`, `POST /admin/collections/:id`): если в payload есть `metadata.seo`, он обязан пройти строгую схему; формы `seo: "строка"`/неизвестные поля/опасные URL/XSS → 400; `ogFileId` проверяется на существование в File Module. Payload без `seo` и чужие ключи проходят без изменений (валидация не мешает другим расширениям). Механизм — тот же, что 4.5/5.2.1/5.3.1/7.6 (middleware на маршрутах ядра, ядро не трогается); выполняется после штатной авторизации и zod-валидации.
 3. **Публичная выдача** — read-only маршрут(ы) с allowlist-проекцией (8.4), потому что штатный `fields=+metadata` раскрывает все ключи (§1.2). Витрина не запрашивает сырой metadata.
-4. **SEO-текст коммерческих сущностей** — Markdown в `metadata.seo.seoText` (единый формат rich text проекта, решение №47), рендер — единственный конвейер `renderMarkdown` (7.6); положение — `seoTextPosition: "before" | "after"` (default `"after"`); очистка — удалением значения (null) или ключа seo целиком (`{seo: ""}`).
-5. **Изображения** — только штатный File Module: в metadata хранится `ogFileId`+`ogFileAlt` (пары, как в контенте); Base64 не хранится; guard удаления файлов расширяется на SEO-ссылки трех сущностей (8.2).
+4. **SEO-текст коммерческих сущностей** — Markdown в `metadata.seo.seoText` (единый формат rich text проекта, решение №47; серверный лимит 20 000 символов — реализовано 8.2), рендер — единственный конвейер `renderMarkdown` (7.6); положение — `seoTextPosition: "before" | "after"` (default `"after"`); очистка — удалением поля из объекта seo или ключа seo целиком (`{seo: ""}`/`{seo: null}`).
+5. **Изображения** — только штатный File Module: в metadata хранится `ogFileId`+`ogFileAlt` (пары, как в контенте); Base64 не хранится; guard удаления файлов расширен на SEO-ссылки трех сущностей (✅ 8.2: `ogFileId` + URL внутри `seoText`, целевые jsonb-запросы через PG_CONNECTION, soft-deleted строки не учитываются).
 6. **Виджеты** — штатные injection zones (§6); переиспользование компонентов 7.6–7.7 (§7); контент-менеджер JSON не редактирует.
 7. **События/кеш** — отдельных SEO-событий и SEO-кеша не создается (§11).
 
 ---
 
 ## 5. Единый SEO-контракт (DTO)
+
+> **Реализовано в 8.2**: контракт закреплен кодом — `commerceSeoSchema` в
+> `backend/src/modules/content/utils/validation.ts` (общие поля выделены из
+> `contentSeoSchema` 7.5 без изменения её поведения), применяется middleware
+> `backend/src/api/middlewares/seo-metadata.ts` на штатных маршрутах записи.
 
 ### 5.1. Хранение (`metadata.seo`, серверная форма)
 
@@ -200,15 +205,17 @@ metadata.seo = {
   robotsFollow?:      boolean
   ogFileId?:          string   // file штатного File Module; пары:
   ogFileAlt?:         string   // ogFileId и ogFileAlt задаются вместе
-  seoText?:           string   // Markdown (dialect 7.6, без сырого HTML, безопасные URL)
+  seoText?:           string   // Markdown (dialect 7.6, ≤20 000 символов — серверный лимит 8.2)
   seoTextPosition?:   "before" | "after"  // default "after"
 }
 ```
 
-- `strict()`: неизвестные поля → 400 (защита от мусора в metadata.seo; проверено живьем, что штатный API без middleware принимает любую форму — §2 №14–15).
+- `strict()`: неизвестные поля → 400 (реализовано middleware 8.2; до него штатный Admin API принимал любую форму — пробы 8.1 §2 №14–15).
 - **meta keywords не добавляются** (доказанной необходимости нет).
 - Второй несовместимый формат SEO-метаданных не создается: поля 1–8 идентичны контентному контракту 7.5, `seoText`/`seoTextPosition` — аддитивные расширения для коммерческих сущностей (у контента их нет; контентный SEO-текст — это `body` самого материала).
+- **Семантика значений ключа `seo`** (merge-семантика ядра, живые пробы 8.1; закреплена middleware 8.2): объект — атомарная замена (вложенные объекты не мержатся); `""` — удаление ключа; `null` — допустимая явная очистка (штатный MetadataForm админки передает null-значения ключей как есть — блокировка сломала бы штатный UI); отсутствие поля — не SEO-операция. Любой другой тип значения → 400.
 - Очистка: удаление отдельного поля — виджет отправляет новый объект seo без него (вложенный объект заменяется целиком — §2 №7); удаление всего SEO-блока — `{ metadata: { seo: "" } }` (проверено живьем, §2 №13). Обе операции затрагивают только ключ `seo`.
+- **Существование `ogFileId`** проверяется при записи через File Module (переиспользуемый `assertFilesExist` 7.5) — ссылка на удаленный файл не сохраняется.
 
 ### 5.2. Витринный DTO (публичная проекция, 8.4)
 
@@ -311,7 +318,7 @@ GET /store/collections/:handle/seo
 ### 10.1. metadata
 
 - **Раскрытие через публичный API**: главный вектор — `fields=+metadata` (все ключи, §2 №5). Закрытие: SEO выдается только через allowlist-маршрут (§8); витрине запрещено запрашивать сырой metadata (контракт composables 9; SEO-поля идут в Nuxt payload отдельным DTO, без остального metadata).
-- **Обход SEO-валидации через штатный Admin API**: подтвержден живьем (§2 №14–16: строка вместо объекта, XSS-текст, `javascript:`-URL, 40 КБ — всё принято). Закрытие (8.2): middleware на update-маршрутах трех сущностей — при наличии `metadata.seo` в payload строгая схема (типы, длины, URL-allowlist http(s)/путь, Markdown без сырого HTML, запрет control-символов — все правила уже есть в `contentSeoSchema`/`markdownSchema`/`optionalSafeUrl` 7.5, второй конвейер не пишется); `metadata: null`/`{}` и прочие ключи не блокируются (чужие расширения и штатный MetadataForm не ломаются) — SEO-данные при полном обнулении metadata теряются, это задокументированное поведение администратора (§14-Р3).
+- **Обход SEO-валидации через штатный Admin API**: подтвержден живьем до 8.2 (§2 №14–16: строка вместо объекта, XSS-текст, `javascript:`-URL, 40 КБ — всё принято). **Закрыто в 8.2**: middleware `seo-metadata.ts` на семи штатных маршрутах записи трех сущностей (§4) — при наличии `metadata.seo` в payload строгая схема (типы, длины, URL-allowlist http(s)/путь, Markdown без сырого HTML, запрет control-символов, лимит seoText 20 000, парность ogFileId+ogFileAlt, существование файла — все правила переиспользованы из `contentSeoSchema`/`markdownSchema`/`optionalSafeUrl` 7.5, второй конвейер не писался); `metadata: null`/`{}` и прочие ключи не блокируются (чужие расширения и штатный MetadataForm не ломаются) — SEO-данные при полном обнулении metadata теряются, это задокументированное поведение администратора (§14-Р1). Внутренние программные workflows (мимо HTTP) обязаны использовать `commerceSeoSchema` напрямую (решение №49 п. 5).
 - **XSS в выдаваемом SEO**: валидация при записи (первый контур) + `renderMarkdown`/sanitize-html при выводе seoText (второй контур — защита в глубине, 7.6); `metaTitle`/`metaDescription`/`h1` выводятся как текст (useHead не интерпретирует HTML).
 - **Небезопасные URL**: `canonicalUrl` и ссылки внутри seoText — серверный allowlist (http(s)/путь от корня; `javascript:`/`data:`/protocol-relative/управляющие символы → 400 при записи, вырезаются при выводе — конвейер 7.5/7.6).
 - **OG-изображение**: `ogFileId` обязан существовать в File Module на момент записи (проверка при сохранении — как у контента 7.5); в выдаче — только резолвнутый URL+alt.
@@ -368,7 +375,7 @@ Guard `DELETE /admin/uploads/:id` (`backend/src/api/middlewares/upload-delete-gu
 |---|---|---|
 | Р1 | `metadata: null`/`{}` в update стирает **всю** колонку metadata, включая seo и чужие ключи (штатное поведение ядра 2.23, живая проба §2 №9–10) | допустимое V1 с ограничением: middleware 8.2 не блокирует (иначе ломается штатный MetadataForm и сторонние расширения); риск сознательного обнуления администратором задокументирован; SEO-виджет показывает данные и позволяет быстро восстановить |
 | Р2 | Штатный MetadataForm показывает `seo` как залоченную строку (объект не редактируем) — UX-шум для контент-менеджера, зато случайная порча исключена (§1.6) | свойство штатного UI (не баг); форк дашборда не делается |
-| Р3 | `metadata.seo` может быть записан в обход виджета (штатный Admin API принимает любую форму — до 8.2; после 8.2 — только через строгую схему) | закрывается 8.2 (middleware), см. §10.1 |
+| Р3 | `metadata.seo` может быть записан в обход виджета | ✅ **закрыто в 8.2** (middleware строгой схемы на всех штатных HTTP-путях записи, решение №49): произвольная форма `metadata.seo` через Admin API более невозможна; программные workflows обязаны использовать `commerceSeoSchema` (документировано) |
 | Р4 | CSV import/export каталога не переносит metadata (upstream TODO) | ограничение ядра 2.23; 8.7 выбирает механизм (batch/расширение шаблона) отдельно |
 | Р5 | У коллекций нет side-зон виджетов и штатного поля description | ограничение ядра; виджет в `product_collection.details.after`, fallback описания — глобальный шаблон (§9) |
 | Р6 | JSONB-метаданные не типизируются на уровне БД (constraint по структуре seo нет) | принимается: контроль на gateway-уровне (8.2), БД хранит совместимое историческое значение без ломки |
@@ -394,7 +401,7 @@ Guard `DELETE /admin/uploads/:id` (`backend/src/api/middlewares/upload-delete-gu
 
 | Подэтап | Содержание | Ключевое |
 |---|---|---|
-| **8.2** | Хранение и серверная валидация | middleware строгой схемы `metadata.seo` на update-маршрутах товара/категории/коллекции (+batch); расширение upload-delete-guard на SEO-ссылки (ogFileId + URL в seoText); серверные лимиты размеров; unit-тесты схем + интеграционные на живом API (positive/negative, чужие ключи, null/{}/""-семантика — по §2); **решение №49 в PROGRESS до реализации** |
+| **8.2 ✅** (30.11.2026) | Хранение и серверная валидация | **Реализовано (решение №49)**: `commerceSeoSchema` (общие поля `contentSeoSchema` 7.5 + `seoText` ≤20 000 Markdown 7.6 + `seoTextPosition`) в `backend/src/modules/content/utils/validation.ts`; middleware `backend/src/api/middlewares/seo-metadata.ts` на 7 штатных маршрутах записи (create/update/batch товара, create/update категории и коллекции); существование `ogFileId` (`assertFilesExist` 7.5); расширение `upload-delete-guard.ts` на SEO-ссылки трех сущностей (jsonb-запросы через PG_CONNECTION). Тесты: +46 (17 unit `commerce-seo.spec.ts` + 29 интеграционных `admin-commerce-seo.spec.ts`), `make test` **585/585, 41 файл** |
 | **8.3** | Admin Widgets | три виджета (зоны §6), SeoForm+RichTextEditor+MediaField (§7), seoText+position, сохранение через штатные Admin API, инвалидация React Query; интеграционные проверки контракта Admin UI |
 | **8.4** | Публичные API и контракты | read-only allowlist-маршрут(ы) §8 с серверной проверкой доступности (publish/SK), документация api.md+OpenAPI, контракты composables 9 (`useSeoContent`/`useProductSeo`/`useCategorySeo`/`useCollectionSeo`/`useStoreSeo` — в [docs/composables.md](composables.md)) |
 | **8.6** | Документация по кастомизации | `docs/customization.md` (эталонные образцы №№39–43 + middleware 8.2), `docs/events.md` (сквозное требование V1), актуализация seo.md/README |

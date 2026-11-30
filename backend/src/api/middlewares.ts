@@ -58,6 +58,7 @@ import {
 } from "./middlewares/auth-rate-limit"
 import { protectUploads } from "./middlewares/upload-protection"
 import { guardUploadDelete } from "./middlewares/upload-delete-guard"
+import { validateSeoMetadata } from "./middlewares/seo-metadata"
 
 /**
  * Валидация Admin API характеристик каталога — штатные middleware
@@ -363,6 +364,54 @@ export default defineMiddlewares({
       methods: ["DELETE"],
       matcher: "/admin/uploads/:id",
       middlewares: [guardUploadDelete],
+    },
+    // ── Этап 8.2 (решение №49): серверная валидация `metadata.seo`
+    // коммерческих сущностей на ШТАТНЫХ маршрутах записи товара/
+    // категории/коллекции (ядро не изменяется; параллельный CRUD не
+    // создается). Проектные middleware выполняются ПОСЛЕ штатной
+    // авторизации и zod-валидации тела. Правила: `seo`-объект — строгая
+    // commerceSeoSchema (общие поля contentSeoSchema 7.5 + seoText/
+    // seoTextPosition) + существование ogFileId в File Module; `""`/
+    // null — штатные операции удаления/очистки; чужие ключи metadata и
+    // `metadata: null`/`{}` не блокируются (штатный MetadataForm,
+    // сторонние расширения — риски Р1/Р7 docs/seo.md §14).
+    // Матчер `/admin/products/:id` покрывает и `/admin/products/batch`
+    // (batch-тело разбирается коллектором; дубль запуска идемпотентен),
+    // и `/admin/products/import` (multipart без metadata — пропуск).
+    {
+      methods: ["POST"],
+      matcher: "/admin/products",
+      middlewares: [validateSeoMetadata],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/products/:id",
+      middlewares: [validateSeoMetadata],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/products/batch",
+      middlewares: [validateSeoMetadata],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/product-categories",
+      middlewares: [validateSeoMetadata],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/product-categories/:id",
+      middlewares: [validateSeoMetadata],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/collections",
+      middlewares: [validateSeoMetadata],
+    },
+    {
+      methods: ["POST"],
+      matcher: "/admin/collections/:id",
+      middlewares: [validateSeoMetadata],
     },
     // Этап 7.5: Store API контента — строгие query-схемы (неизвестные
     // параметры → 400; фильтр публикации не параметризуется вовсе).

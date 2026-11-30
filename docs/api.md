@@ -118,6 +118,7 @@
   - [97. Навигация меню (Store)](#97-навигация-меню-store)
   - [98. Главная и настройки сайта (Store)](#98-главная-и-настройки-сайта-store)
   - [99. Реестр шаблонов страниц (Admin, read-only; этап 7.9)](#99-реестр-шаблонов-страниц-admin-read-only-этап-79)
+- [SEO-контракт metadata.seo (штатные Admin-маршруты; этап 8.2)](#seo-контракт-metadataseo-штатные-admin-маршруты-этап-82-решение-49)
 - [Nuxt Server API](#nuxt-server-api)
   - [Health check витрины](#10-health-check-витрины)
 - [Справочно: аутентификация администратора](#11-аутентификация-администратора-справочно)
@@ -1812,6 +1813,7 @@ curl -X POST 'http://localhost:9000/auth/user/emailpass' \
 
 - Этап 5 — завершен ✅ (5.1–5.4, включая 5.3.1 — серверную защиту платежных коллекций и сессий).
 - Этап 6: **6.1 — аудит Payment Module ✅** (28.11.2026; контракт `AbstractPaymentProvider`, жизненный цикл/статусы, Admin API и webhook — маршруты 54–59; решение №41 в [PROGRESS.md](PROGRESS.md) зафиксировано до реализации). **6.2 — демонстрационные провайдеры ✅** (28.11.2026: `pp_cod_cash` — оплата при получении; `pp_demo_online` — тестовая онлайн-оплата с исходами success/decline/pending и подписанным webhook-ом; production-защита — условная регистрация + `validateOptions` + guard `payment-access.ts`; seed синхронизирует способы региона; [docs/payments.md](payments.md) создан). **6.3 — базовые способы доставки ✅** (29.11.2026: три демо-способа — самовывоз 0 ₽ (pickup fulfillment set, зона «Москва»), курьерская 500 ₽ (зона «Россия») и бесплатная при `item_total ≥ 5000 ₽` через штатные условные цены; fulfillment Admin API — маршруты 60–63; аудит и решение №42 в [PROGRESS.md](PROGRESS.md), руководство — [docs/shipping.md](shipping.md)). **6.4 — транзакционные уведомления ✅** (29.11.2026: шесть писем покупателю на штатных событиях ядра в контуре Notification Module 5.2.3 — подписчики, шаблоны, идемпотентность по бизнес-операции, раздельные окна retry; живая эмиссия всех событий проверена, включая no-op capture и мертвый встроенный подписчик ядра; решение №43 и таблица проверок — [PROGRESS.md](PROGRESS.md), каталог — [docs/notifications.md](notifications.md)). **6.4.1 — отслеживание отгрузок покупателем ✅** (29.11.2026: read-only маршрут 64 `GET /store/orders/:id/tracking` — трек-номера/ссылки/товары конкретных отгрузок под guard-ом заказов 5.2.1; повторный аудит Store API и решение №44 — [PROGRESS.md](PROGRESS.md)). **6.5 — стабилизация тестов ✅** (29.11.2026: исправлена потеря уведомлений о частичных capture/refund — уведомление на каждую операцию; санитизация relation `fulfillments` Store API; конкурентные/повторные webhook, перезапуск backend, воспроизводимость остатков, запрет `make test` при `NODE_ENV=production`; итог — [PROGRESS.md](PROGRESS.md)). **6.6 — финальная приемка ✅** (29.11.2026: сверка реализации и документации, контракты composables этапа 9, реестр техдолга 8.5/10 — [PROGRESS.md](PROGRESS.md)). Реальные платежные интеграции и внешние службы доставки исключены из V1.
+- Этап 8: **8.1 — аудит SEO-возможностей и архитектура ✅** (30.11.2026; [docs/seo.md](seo.md), итог аудита и решение №49 в [PROGRESS.md](PROGRESS.md)). **8.2 — серверный контракт `metadata.seo` ✅** (30.11.2026: `commerceSeoSchema` + middleware на 7 штатных маршрутах записи товара/категории/коллекции + расширение guard удаления файлов на SEO-ссылки — раздел «[SEO-контракт metadata.seo](#seo-контракт-metadataseo-штатные-admin-маршруты-этап-82-решение-49)»; тесты 585/585). Далее: 8.3 — Admin-виджеты «SEO и контент», 8.4 — публичный allowlist-маршрут SEO и контракты composables, 8.6 — документация (`docs/customization.md`, `docs/events.md`), 8.7 — массовый импорт/экспорт, 8.5 — финальная приемка backend.
 - Этапы 9–10: группы Commerce Client/composables и страницы витрины (каталог, корзина, checkout, авторизация, личный кабинет; страницы писем — `/reset-password`, `/account/order-transfer` — контракт ссылок в [docs/notifications.md](notifications.md)).
 
 Каждый новый модуль обязан сопровождаться разделом в этом файле.
@@ -2120,6 +2122,38 @@ HTTP 200
 
 Ошибок валидации нет (тело не принимается); 401 — без админ-аутентификации. Статический маршрут не конфликтует с динамическим `/admin/content/pages/:id` (другой первый сегмент, как `pages/create`). Реестр расширяется разработчиком редактированием `page-templates.ts` — без миграций БД и без изменений Admin UI (список читается из этого маршрута).
 
+
+## SEO-контракт `metadata.seo` (штатные Admin-маршруты; этап 8.2, решение №49)
+
+Серверная валидация SEO-полей товаров, категорий и коллекций в едином типизированном пространстве `metadata.seo` (архитектура и аудит — [docs/seo.md](seo.md)). Своих маршрутов этап 8.2 не добавляет: контракт навешан middleware ([backend/src/api/middlewares/seo-metadata.ts](../backend/src/api/middlewares/seo-metadata.ts)) на **штатные** маршруты записи Medusa 2.23 (ядро не изменяется):
+
+| Маршрут | Тело | Поведение |
+|---|---|---|
+| `POST /admin/products` | `metadata` опционально | `metadata.seo` строго валидируется при наличии |
+| `POST /admin/products/{id}` | то же | то же |
+| `POST /admin/products/batch` | `create[]`/`update[]` с `metadata` | каждый элемент с `metadata.seo` валидируется |
+| `POST /admin/product-categories` | `metadata` опционально | то же |
+| `POST /admin/product-categories/{id}` | то же | то же |
+| `POST /admin/collections` | `metadata` опционально | то же |
+| `POST /admin/collections/{id}` | то же | то же |
+
+Контракт `metadata.seo` (строгая схема `commerceSeoSchema`, общие поля контентного `contentSeoSchema` 7.5): `metaTitle` ≤255, `metaDescription` ≤512, `h1` ≤255, `canonicalUrl` (http(s) или путь от корня), `robotsIndex`/`robotsFollow` (boolean, отсутствие ≠ false), `ogFileId`+`ogFileAlt` (пары; файл обязан существовать в File Module), `seoText` (Markdown диалекта 7.6, ≤20 000 символов, без сырого HTML, безопасные ссылки), `seoTextPosition` (`before|after`, отсутствие = `after`). Неизвестные SEO-поля → 400.
+
+Семантика значений ключа `seo` (merge-семантика ядра): объект — атомарная замена (глубокий merge отсутствует); `""` — удаление ключа; `null` — явная очистка; отсутствие — не SEO-операция; прочие типы → **400** `invalid_data` с перечнем ошибочных полей (`metadata.seo: <поле>: <причина>`). Чужие ключи `metadata` и `metadata: null`/`{}` **не блокируются** (штатный редактор метаданных Medusa Admin и сторонние расширения работают без изменений; стирание всей колонки metadata — задокументированное поведение ядра, риск Р1 в seo.md §14).
+
+Guard удаления файлов (7.6) расширен: `DELETE /admin/uploads/{id}` возвращает **409**, если файл используется как `ogFileId` или его URL встречается в `seoText` любого товара/категории/коллекции (soft-deleted строки не учитываются); после очистки seo удаление проходит штатно.
+
+```bash
+# Валидное обновление SEO товара
+curl -X POST "http://localhost:9000/admin/products/prod_01M8..." \
+  -H "Authorization: Bearer $ADMIN_JWT" -H "Content-Type: application/json" \
+  -d '{"metadata":{"seo":{"metaTitle":"Мета-заголовок","robotsIndex":false,"seoTextPosition":"after"}}}'
+
+# 400: неизвестное SEO-поле
+# {"type":"invalid_data","message":"metadata.seo: Unrecognized key: \"keywords\""}
+```
+
+Metadata **вариантов** товара (`POST /admin/products/{id}/variants…`) SEO-контрактом не покрывается (вариантных SEO-полей этап 8 не предусматривает); CSV-импорт каталога (`POST /admin/products/import`) metadata не переносит (ядро 2.23, аудит 8.1). Публичная allowlist-выдача SEO витрине — этап 8.4.
 
 ## Admin API: уведомления (штатный, этапы 5.2.3 и 6.4)
 

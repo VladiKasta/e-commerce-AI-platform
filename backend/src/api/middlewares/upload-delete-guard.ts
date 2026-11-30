@@ -3,7 +3,7 @@ import type {
   MedusaRequest,
   MedusaResponse,
 } from "@medusajs/framework/http"
-import { Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 import {
   resolveContentService,
@@ -17,17 +17,25 @@ import type { ContentModuleService } from "../../modules/content"
 
 /**
  * Guard удаления загруженных файлов — штатный DELETE /admin/uploads/:id
- * (этап 7.6): файл, используемый контентом Content Module, не удаляется —
- * 409 с понятным перечнем мест использования.
+ * (этап 7.6; расширен этапом 8.2): файл, используемый контентом Content
+ * Module или SEO коммерческих сущностей (`metadata.seo` товаров, категорий,
+ * коллекций — 8.2), не удаляется — 409 с перечнем мест использования.
  *
  * Проверяются:
  * - прямые ссылки file_id: обложки новостей (cover_file_id), изображения
  *   баннеров (image_file_id/mobile_image_file_id), hero и image-блоки
- *   главной, логотип/favicon, OG-изображения SEO (страниц, новостей,
- *   настроек сайта);
- * - URL файла внутри Markdown (страницы, новости, text-блоки главной):
- *   в Markdown хранится URL, а не file_id — ищем вхождение публичного
- *   URL файла в теле материалов.
+ *   главной, логотип/favicon, OG-изображения SEO (страниц/новостей/
+ *   настроек сайта — 7.6; metadata.seo.ogFileId товаров/категорий/
+ *   коллекций — 8.2);
+ * - URL файла внутри Markdown (в теле хранится URL, а не file_id):
+ *   страницы, новости, text-блоки главной и `metadata.seo.seoText`
+ *   коммерческих сущностей (8.2) — ищется вхождение публичного URL файла.
+ *
+ * Коммерческие сущности проверяются целевыми jsonb-запросами через
+ * PG_CONNECTION (`metadata->'seo'->>'ogFileId'`,
+ * `position(url in …seoText)`) — листинг каталога в память не выполняется;
+ * soft-deleted строки (deleted_at IS NOT NULL) использованием не считаются;
+ * GIN-индекс по metadata — по потребности на объемах этапа 8.7.
  *
  * Границы (задокументированы): защита покрывает только Content Module
  * Starter Kit; использование файла другими подсистемами Medusa
@@ -65,6 +73,71 @@ function bodyUsesUrl(body: unknown, url: string | undefined): boolean {
   if (url === undefined || typeof body !== "string" || body.length === 0) return false
   return body.includes(url)
 }
+
+// ── SEO коммерческих сущностей (этап 8.2) ────────────────────────────────────
+
+interface PgConnectionLike {
+  raw(sql: string, bindings?: unknown[]): Promise<unknown>
+}
+
+interface CommerceSeoUsageRow {
+  handle: string | null
+  label: string | null
+  seo_text: string | null
+  og: boolean | null
+}
+
+/** Таблицы и подписи для мест использования `metadata.seo`. */
+const COMMERCE_SEO_SOURCES = [
+  { table: "product", labelColumn: "title", entity: "товар" },
+  { table: "product_category", labelColumn: "name", entity: "категория" },
+  { table: "product_collection", labelColumn: "title", entity: "коллекция" },
+] as const
+
+/** Извлечение строк результата connection.raw (формат pg — {rows}). */
+function rawRows<T>(result: unknown): T[] {
+  if (Array.isArray(result)) {
+    return (result[0] as T[]) ?? []
+  }
+  return ((result as { rows?: T[] })?.rows ?? []) as T[]
+}
+
+/**
+ * Места использования файла в `metadata.seo` товаров/категорий/коллекций:
+ * прямая ссылка ogFileId и URL внутри seoText. Целевые jsonb-запросы по
+ * трем таблицам; чужие ключи metadata и строки без seo не читаются.
+ */
+export async function commerceSeoUsages(
+  scope: { resolve<T>(key: string): T },
+  fileId: string,
+  url: string
+): Promise<string[]> {
+  const connection = scope.resolve<PgConnectionLike>(ContainerRegistrationKeys.PG_CONNECTION)
+  const usages: string[] = []
+  for (const source of COMMERCE_SEO_SOURCES) {
+    const result = await connection.raw(
+      `SELECT handle, ${source.labelColumn} AS label,
+              metadata->'seo'->>'seoText' AS seo_text,
+              (metadata->'seo'->>'ogFileId' = ?) AS og
+         FROM ${source.table}
+        WHERE deleted_at IS NULL
+          AND (metadata->'seo'->>'ogFileId' = ?
+               OR position(? in coalesce(metadata->'seo'->>'seoText', '')) > 0)`,
+      [fileId, fileId, url]
+    )
+    for (const row of rawRows<CommerceSeoUsageRow>(result)) {
+      const name = row.label ?? row.handle ?? "без названия"
+      if (row.og === true) {
+        usages.push(`${source.entity} «${name}» (OG-изображение)`)
+      }
+      if (typeof row.seo_text === "string" && row.seo_text.includes(url)) {
+        usages.push(`${source.entity} «${name}» (изображение в SEO-тексте)`)
+      }
+    }
+  }
+  return usages
+}
+
 
 function pageUsage(row: ContentPageRow, fileId: string, url: string | undefined): string | null {
   if (readString(row.seo, "ogFileId") === fileId) return `страница «${row.slug}» (OG-изображение)`
@@ -158,6 +231,11 @@ export async function guardUploadDelete(
   for (const row of settings) {
     const usage = settingsUsage(row, fileId)
     if (usage) usages.push(usage)
+  }
+  // url определен: файл существует (retrieveFile выше), TS не сужает тип
+  // после присвоения в try — проверка для типобезопасности.
+  if (url !== undefined) {
+    usages.push(...(await commerceSeoUsages(scope, fileId, url)))
   }
 
   if (usages.length > 0) {

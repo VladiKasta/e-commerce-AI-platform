@@ -41,7 +41,7 @@ Helpers и fixtures централизованно НЕ вынесены: каж
 
 ```text
 storefront/tests/
-├── unit/  (19 файлов) — без Medusa: чистые функции, собственные модули
+├── unit/  (20 файлов) — без Medusa: чистые функции, собственные модули
 │   commerce-client / commerce-error / format-price / product-price — фасад витрины
 │   payment-providers — контракты демо-провайдеров, HMAC-webhook, production-глушилка
 │   search-documents / search-reconcile / search-meilisearch-unavailable — поисковый слой
@@ -54,14 +54,15 @@ storefront/tests/
 │   markdown-render — единый безопасный конвейер Markdown → HTML: диалект + XSS fixtures (этап 7.6)
 │   content-module-validation — серверная валидация Medusa Content Module (7.4, усилена 7.5)
 │   content-page-templates — реестр шаблонов страниц: инварианты конфигурации, валидация template при записи, проекция Store API (7.9)
+│   commerce-seo — серверный SEO-контракт metadata.seo: commerceSeoSchema + чистые функции middleware (8.2)
 │   content-admin-form — чистые помощники форм Admin UI контента: slug/даты/состояние баннеров/порядок/сериализация (этап 7.7, template — 7.9)
-├── integration/  (20 файлов) — живая Medusa: Store/Admin API, Mailpit
+├── integration/  (21 файл) — живая Medusa: Store/Admin API, Mailpit
     store-api, store-cart-checkout, store-shipping, store-payment-providers,
     store-order-notifications, store-order-tracking, store-auth-customers,
     store-auth-security, store-auth-ratelimit, store-auth-notifications,
     catalog-search, search-reconcile, search-sync-events, admin-attributes,
     admin-content, store-content, admin-uploads-security,
-    admin-content-ui-contract,
+    admin-content-ui-contract, admin-commerce-seo,
     content-medusa-adapter — приемочный сценарий этапа 7.8 через MedusaContentSource на живой Medusa,
     store-content-cache — кеш/инвалидация/расписание баннеров Store API контента (7.8)
 ```
@@ -87,6 +88,7 @@ storefront/tests/
 | unit/content-page-templates | unit | Реестр шаблонов страниц (7.9, импорт реального кода backend): стартовые идентификаторы, инварианты конфигурации (дубликаты/отсутствие default/пустые поля/мусорный id), серверная валидация template (зарегистрированный принят; неизвестный/null/пустая строка/путь/URL отвергнуты; отсутствие = default/«не менять»), публичная проекция Store API передает значение БД как есть (включая удаленный из реестра) с защитным default | собственный модуль |
 | unit/rich-text-roundtrip | unit | Round-trip контракт редактора (этап 7.6): поддерживаемые узлы Tiptap без потерь, идемпотентность повторного открытия, round-trip вывод валидируется серверными схемами 7.5, демо-контент, голые email не превращаются в mailto | собственная конфигурация |
 | unit/markdown-render | unit | Единый безопасный конвейер Markdown → HTML (этап 7.6): рендер диалекта, XSS fixtures (javascript:/data:/vbscript:, entities, protocol-relative, event handlers, script/iframe, inline styles), детерминированность SSR | собственный конвейер |
+| unit/commerce-seo | unit | Серверный SEO-контракт `metadata.seo` (этап 8.2, импорт реального кода backend): `commerceSeoSchema` (общие поля contentSeoSchema + seoText ≤20 000/seoTextPosition; strict, типы, URL, Markdown, парность ogFileId+ogFileAlt, false ≠ отсутствие), совместимость контентной схемы (коммерческие поля не приняты), чистые функции middleware (семантика undefined/""/null/объект/чужой тип, сбор metadata из batch-форм) | собственный контракт |
 | integration/store-api | интегр. | Контракт штатного Store API (products/regions/categories/collections), на который опирается витрина | контракт зависимости |
 | integration/store-cart-checkout | интегр. | Критический сценарий покупки: корзина→заказ, серверные цены/остатки, промокоды, защита от подмены, guards | сценарий + guards |
 | integration/store-shipping | интегр. | Способы доставки (seed-конфигурация, порог бесплатной), полный COD checkout с отгрузкой | сценарий + seed |
@@ -104,6 +106,7 @@ storefront/tests/
 | integration/admin-content | интегр. | Admin API Content Module (этап 7.5; шаблоны — 7.9): жизненный цикл страниц, публикация (`published_at`), правила категорий/навигации, singleton, slug/зарезервированные имена, медиа (несуществующий file_id, повторное использование), серверная валидация вредоносных данных, матрица авторизации (аноним/invalid token/customer JWT → 401; admin JWT/session → 200); реестр шаблонов (маршрут 99: авторизация, стартовые записи), template страниц (default при создании, смена без изменения остальных полей, «не менять» при отсутствии, неизвестный/null/пустая строка/путь/URL → 400) | собственный модуль |
 | integration/store-content | интегр. | Store API контента (этап 7.5; template — 7.9): только опубликованное, байт-в-байт одинаковый 404 (черновик/снятие/удаление), невозможность обхода фильтров, скрытая рубрика (доступ без раскрытия), расписание баннеров (границы UTC), DTO-проекция (медиа по URL, без `file_id` и служебных полей), publishable key обязателен; `template` в DTO страницы и списках, смена шаблона видна немедленно (страницы не кешируются) | собственный модуль |
 | integration/admin-uploads-security | интегр. | Серверная защита Upload API (этап 7.6): валидные JPEG/PNG/WebP (включая сценарий изображений товаров), поддельный MIME/EXE и SVG → 400, лимиты размера/количества, управляющие символы в имени, guard удаления — 409 для используемых контентом (file_id и URL в Markdown), физическое удаление свободного файла, демо-SVG seed остаются доступны | собственные middleware |
+| integration/admin-commerce-seo | интегр. | Серверный SEO-контракт `metadata.seo` на штатных Admin-маршрутах (этап 8.2): merge-семантика (seo целиком, чужие ключи сохраняются), `""`/null, batch-обновление, отрицательная матрица (строка/unknown/типы/javascript:/HTML/лимит/пары/несуществующий ogFileId → 400), категории и коллекции, guard удаления файлов — 409 для `ogFileId`/URL в seoText товара/категории/коллекции и 200 после очистки; изолированные сущности прогона удаляются набором | собственные middleware + контракт |
 | integration/admin-content-ui-contract | интегр. | Контракт Admin UI контента (этап 7.7): null-очистка полей новости/баннера/настроек (null ≠ undefined, пары file_id+alt вместе), favicon_alt хранится и возвращается (дефект 7.5 исправлен), редакционная дата published_at фиксируется первой публикацией; singleton настроек восстанавливается в afterAll | собственный модуль + UI-контракт |
 | integration/content-medusa-adapter | интегр. | Приемочный сценарий этапа 7 через MedusaContentSource на живой Medusa (7.8; template — 7.9): черновик → null, публикация → DTO, безопасный Markdown-рендер, правка отражается, снятие/удаление без устаревшего ответа, пагинация, фильтр рубрики, баннеры (mobile/linkLabel), меню/настройки/главная; баннеры — полингом (кеш + инвалидация); `template` через адаптер (default после создания, смена — мгновенно, паритет контракта) | собственный адаптер |
 | integration/store-content-cache | интегр. | Кеш публичного контента Store API (7.8): событийная инвалидация навигации (создание/удаление пункта) и настроек (правка/восстановление), расписание баннеров через кеш (появление/исчезновение точно по границе без события модели), мгновенная публикация/снятие страницы (маршруты по slug не кешируются) | собственный кеш-слой |
