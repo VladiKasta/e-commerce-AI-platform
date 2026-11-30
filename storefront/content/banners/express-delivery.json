@@ -1,0 +1,13 @@
+{
+  "slug": "express-delivery",
+  "title": "Экспресс-доставка по Москве за 990 ₽",
+  "image": {
+    "url": "/content/banner-express.svg",
+    "alt": "Баннер экспресс-доставки Demo Store",
+    "width": 1200,
+    "height": 300
+  },
+  "linkUrl": "/delivery",
+  "placement": "home-top",
+  "sortOrder": 2
+}

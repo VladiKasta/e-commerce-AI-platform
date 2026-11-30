@@ -1,0 +1,15 @@
+{
+  "slug": "black-friday",
+  "title": "Черная пятница: скидки до 40%",
+  "image": {
+    "url": "/content/banner-black-friday.svg",
+    "alt": "Баннер акции Черная пятница в Demo Store",
+    "width": 1200,
+    "height": 300
+  },
+  "linkUrl": "/news/chernaya-pyatnitsa-v-demo-store",
+  "placement": "home-top",
+  "sortOrder": 1,
+  "activeFrom": "2026-11-24T00:00:00Z",
+  "activeTo": "2026-12-01T00:00:00Z"
+}

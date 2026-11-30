@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-label="Баннер акции Черная пятница">
+  <defs>
+    <linearGradient id="bf" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#4c1d95"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="300" fill="url(#bf)"/>
+  <text x="70" y="140" font-family="system-ui, sans-serif" font-size="64" font-weight="800" fill="#facc15">Черная пятница</text>
+  <text x="70" y="200" font-family="system-ui, sans-serif" font-size="32" fill="#e2e8f0">Скидки до 40% на демо-каталог</text>
+  <rect x="70" y="230" width="270" height="44" rx="22" fill="#facc15"/>
+  <text x="205" y="259" text-anchor="middle" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="#0f172a">Смотреть акции</text>
+</svg>

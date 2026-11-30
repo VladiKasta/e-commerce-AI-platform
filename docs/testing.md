@@ -41,10 +41,11 @@ Helpers и fixtures централизованно НЕ вынесены: каж
 
 ```text
 storefront/tests/
-├── unit/         (8 файлов) — без Medusa: чистые функции, собственные модули
+├── unit/         (10 файлов) — без Medusa: чистые функции, собственные модули
 │   commerce-client / commerce-error / format-price / product-price — фасад витрины
 │   payment-providers — контракты демо-провайдеров, HMAC-webhook, production-глушилка
 │   search-documents / search-reconcile / search-meilisearch-unavailable — поисковый слой
+│   content-local-source / content-demo — локальный источник контента и демо-набор (этап 7.2)
 └── integration/  (14 файлов) — живая Medusa: Store/Admin API, Mailpit
     store-api, store-cart-checkout, store-shipping, store-payment-providers,
     store-order-notifications, store-order-tracking, store-auth-customers,
@@ -62,6 +63,8 @@ storefront/tests/
 | unit/search-documents | unit | Трансформацию товаров/вариантов/характеристик/цен в поисковые документы (импорт реального кода индексатора) | собственный |
 | unit/search-reconcile | unit | Каноническое сравнение сверки индекса | собственный |
 | unit/search-meilisearch-unavailable | unit | Деградация каталог-сервера при недоступности Meilisearch | собственный |
+| unit/content-local-source | unit | Локальный источник контента: валидация, черновики, дубликаты slug, пагинация/сортировки, расписание баннеров, path traversal, некорректные файлы (изолированные fixtures во временных каталогах) | собственный |
+| unit/content-demo | unit | Поставляемый демо-набор контента: read-only проверка записей, черновика, медиа и согласованности с демо-способами backend | собственные данные |
 | integration/store-api | интегр. | Контракт штатного Store API (products/regions/categories/collections), на который опирается витрина | контракт зависимости |
 | integration/store-cart-checkout | интегр. | Критический сценарий покупки: корзина→заказ, серверные цены/остатки, промокоды, защита от подмены, guards | сценарий + guards |
 | integration/store-shipping | интегр. | Способы доставки (seed-конфигурация, порог бесплатной), полный COD checkout с отгрузкой | сценарий + seed |

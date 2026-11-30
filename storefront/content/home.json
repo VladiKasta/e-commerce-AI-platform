@@ -1,0 +1,26 @@
+{
+  "hero": {
+    "title": "Demo Store",
+    "subtitle": "Демонстрационный интернет-магазин на Medusa v2 и Nuxt 4",
+    "image": {
+      "url": "/content/hero-main.svg",
+      "alt": "Баннер главной страницы Demo Store",
+      "width": 1200,
+      "height": 400
+    },
+    "ctaUrl": "/catalog",
+    "ctaLabel": "Перейти в каталог"
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "heading": "О магазине",
+      "text": "Starter Kit с готовым коммерческим бэкендом, SSR-витриной и инфраструктурой в Docker. [Подробнее о проекте](/about)."
+    },
+    {
+      "type": "text",
+      "heading": "Доставка и оплата",
+      "text": "Самовывоз, курьерская и экспресс-доставка; оплата при получении. [Условия доставки](/delivery), [способы оплаты](/payment)."
+    }
+  ]
+}
