@@ -121,6 +121,7 @@ make search-reconcile # сверка индекса с PostgreSQL, точечн�
 - [Commerce Client](docs/commerce-client.md)
 - [Composables](docs/composables.md)
 - [Информационный контент](docs/content.md)
+- [SEO: аудит Medusa 2.23 и архитектура SEO Management](docs/seo.md)
 - [Шаблоны информационных страниц](docs/page-templates.md)
 - [Контент: административные интерфейсы Medusa Admin](docs/content-admin.md)
 - [Rich text: редактор, медиа и безопасный рендер](docs/rich-text.md)
