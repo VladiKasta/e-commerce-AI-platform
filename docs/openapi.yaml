@@ -995,7 +995,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/ContentNewsCreate' }
+            schema: { $ref: '#/components/schemas/ContentNewsUpdate' }
       responses:
         '200':
           description: Обновлена
@@ -1255,7 +1255,7 @@ paths:
     post:
       tags: [Admin Content Banners]
       operationId: updateBanner
-      summary: Редактирование баннера (частичное)
+      summary: 'Редактирование баннера (частичное; null — очистить значение)'
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/AdminAuth'
@@ -1264,7 +1264,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/BannerUpsert' }
+            schema: { $ref: '#/components/schemas/BannerUpdate' }
       responses:
         '200':
           description: Обновлен
@@ -2219,6 +2219,21 @@ components:
         published_at: { type: string, nullable: true }
         seo: { $ref: '#/components/schemas/ContentSeoJson' }
 
+    ContentNewsUpdate:
+      type: object
+      description: 'Частичное обновление (контракт Admin UI 7.7): null — «очистить значение», отсутствие поля — «не менять». Пары file_id+alt задаются и очищаются вместе.'
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        excerpt: { type: string, nullable: true }
+        body: { type: string }
+        cover_file_id: { type: string, nullable: true }
+        cover_alt: { type: string, nullable: true }
+        category_id: { type: string, nullable: true }
+        status: { type: string, enum: [draft, published] }
+        published_at: { type: string, nullable: true }
+        seo: { $ref: '#/components/schemas/ContentSeoJson' }
+
     NewsCategoryRow:
       type: object
       properties:
@@ -2234,10 +2249,11 @@ components:
 
     NewsCategoryUpsert:
       type: object
+      description: 'Создание/обновление; description: null — «очистить» (7.7)'
       properties:
         slug: { type: string }
         title: { type: string }
-        description: { type: string }
+        description: { type: string, nullable: true }
         rank: { type: integer }
         is_visible: { type: boolean, description: 'false — не выводится в публичном рубрикаторе (новости остаются доступными)' }
 
@@ -2280,6 +2296,25 @@ components:
         sort_order: { type: integer }
         starts_at: { type: string, description: 'ISO 8601 UTC; starts_at ≤ ends_at (включительно)' }
         ends_at: { type: string }
+        is_active: { type: boolean }
+
+    BannerUpdate:
+      type: object
+      description: 'Частичное обновление (контракт Admin UI 7.7): null — «очистить значение» (снимает расписание/мобильное изображение/текст), отсутствие поля — «не менять». Основное изображение обязательно всегда.'
+      properties:
+        slug: { type: string }
+        title: { type: string, nullable: true }
+        image_file_id: { type: string }
+        image_alt: { type: string }
+        mobile_image_file_id: { type: string, nullable: true }
+        mobile_image_alt: { type: string, nullable: true }
+        text: { type: string, nullable: true }
+        link_url: { type: string, nullable: true }
+        link_label: { type: string, nullable: true }
+        placement: { type: string, enum: [home-top] }
+        sort_order: { type: integer }
+        starts_at: { type: string, nullable: true }
+        ends_at: { type: string, nullable: true }
         is_active: { type: boolean }
 
     ContentHomeRow:
@@ -2442,19 +2477,19 @@ components:
 
     SiteSettingsUpsert:
       type: object
-      description: Только презентационные поля (секреты/неизвестные ключи → 400)
+      description: 'Только презентационные поля (секреты/неизвестные ключи → 400). Медиа и график допускают null — «очистить значение» (контракт Admin UI 7.7); JSON-поля (contacts/socials/legal/seo) заменяются целиком.'
       properties:
-        logo_file_id: { type: string, description: 'Всегда вместе с logo_alt' }
-        logo_alt: { type: string }
-        favicon_file_id: { type: string, description: 'Всегда вместе с favicon_alt' }
-        favicon_alt: { type: string }
+        logo_file_id: { type: string, nullable: true, description: 'Всегда вместе с logo_alt' }
+        logo_alt: { type: string, nullable: true }
+        favicon_file_id: { type: string, nullable: true, description: 'Всегда вместе с favicon_alt' }
+        favicon_alt: { type: string, nullable: true }
         contacts:
           type: object
           properties:
             phone: { type: string }
             email: { type: string }
             address: { type: string }
-        hours: { type: string }
+        hours: { type: string, nullable: true }
         socials:
           type: array
           items:

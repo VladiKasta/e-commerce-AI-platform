@@ -1819,7 +1819,7 @@ curl -X POST 'http://localhost:9000/auth/user/emailpass' \
 
 ## Контент: Admin и Store API (модуль content, этап 7.5)
 
-Собственные маршруты Content Module (решение №47 в [PROGRESS.md](PROGRESS.md); модели/сервис — этап 7.4, административные UI — 7.7, Medusa-адаптер витрины — 7.8). Машиночитаемая спецификация — [docs/openapi.yaml](openapi.yaml), разделы `Admin Content` / `Store Content`.
+Собственные маршруты Content Module (решение №47 в [PROGRESS.md](PROGRESS.md); модели/сервис — этап 7.4, административные UI — 7.7 [docs/content-admin.md](content-admin.md), Medusa-адаптер витрины — 7.8). Машиночитаемая спецификация — [docs/openapi.yaml](openapi.yaml), разделы `Admin Content` / `Store Content`.
 
 | Семейство | Маршруты | Номера |
 |---|---|---|
@@ -1935,7 +1935,7 @@ HTTP 201
 
 ### 68. Страница: редактирование (Admin)
 
-`POST /admin/content/pages/{id}` (обновление через POST — соглашение Medusa) · Admin JWT · тело: частичное `{slug?, title?, body?, status?, published_at?, seo?}` → `200 {content_page}`. Правка опубликованной страницы применяется сразу (`updated_at` меняется, `published_at` — нет; предупреждение UI — 7.7). 404 — нет записи; 400 — валидация.
+`POST /admin/content/pages/{id}` (обновление через POST — соглашение Medusa) · Admin JWT · тело: частичное `{slug?, title?, body?, status?, published_at?, seo?}` → `200 {content_page}`. Правка опубликованной страницы применяется сразу (`updated_at` меняется, `published_at` — нет; предупреждение UI — 7.7). 404 — нет записи; 400 — валидация. SEO передается целиком (JSON-колонка заменяется); пустой SEO-объект `{}` очищает его.
 
 ### 69. Страница: публикация/снятие (Admin)
 
@@ -1956,6 +1956,8 @@ curl -X POST "http://localhost:9000/admin/content/pages/<id>/unpublish" -H "Auth
 
 Полный аналог страниц: `GET/POST /admin/content/news`, `GET/POST/DELETE /admin/content/news/{id}`, `POST …/{id}/publish`, `POST …/{id}/unpublish` · Admin JWT · тела `{slug, title, excerpt?, body, cover_file_id?+cover_alt?, category_id?, status?, published_at?, seo?}` (пара обложки file_id+alt обязательна; `category_id` проверяется — несуществующая → 404). Ответы: `{content_news…}`, `{content_news, count, limit, offset}`. Доп. фильтр списка — `category_id`.
 
+**Обновление (контракт Admin UI 7.7)**: опциональные поля допускают `null` — «очистить значение» (`excerpt: null`, `category_id: null`, `cover_file_id: null` + `cover_alt: null`); `undefined` = «не менять». Односторонний null пары file_id+alt → 400.
+
 Назначение категории сериализуется advisory-локом Locking Module против конкурентного удаления категории (TOCTOU «проверка категории пуста ↔ создание новости» закрыт; гонка была воспроизведена живой пробой до фикса — см. [PROGRESS.md](PROGRESS.md), итог 7.5).
 
 ```bash
@@ -1967,7 +1969,7 @@ curl -X POST "http://localhost:9000/admin/content/news" -H "Authorization: Beare
 
 ### 77–79. Категории новостей (Admin)
 
-`GET /admin/content/news-categories` (q, пагинация; ответ `{news_categories, count, limit, offset}`; сортировка `rank ASC, slug ASC`), `POST /admin/content/news-categories` `{slug, title, description?, rank?, is_visible?}` → 201, `GET/POST/DELETE /admin/content/news-categories/{id}` · Admin JWT.
+`GET /admin/content/news-categories` (q, пагинация; ответ `{news_categories, count, limit, offset}`; сортировка `rank ASC, slug ASC`), `POST /admin/content/news-categories` `{slug, title, description?, rank?, is_visible?}` → 201, `GET/POST/DELETE /admin/content/news-categories/{id}` · Admin JWT. Обновление: `description: null` — «очистить» (7.7).
 
 ```bash
 curl -X DELETE "http://localhost:9000/admin/content/news-categories/<id>" -H "Authorization: Bearer $TOKEN"
@@ -1982,6 +1984,8 @@ curl -X DELETE "http://localhost:9000/admin/content/news-categories/<id>" -H "Au
 `GET /admin/content/banners` (q, `placement`, `is_active`, пагинация; **все** баннеры, включая неактивные и вне окна — расписание управляет только публичной выборкой), `POST /admin/content/banners`, `GET/POST/DELETE /admin/content/banners/{id}` · Admin JWT.
 
 Тело создания: `{slug, title?, image_file_id, image_alt, mobile_image_file_id?+mobile_image_alt?, text?, link_url?, link_label?, placement? ("home-top"), sort_order?, starts_at?, ends_at?, is_active?}` — изображение обязательно (существование файла проверяется), окно `starts_at ≤ ends_at` (ISO 8601 UTC, включительно).
+
+**Обновление (контракт Admin UI 7.7)**: опциональные поля (`title`, `text`, `link_url`, `link_label`, `mobile_image_file_id`+`mobile_image_alt`, `starts_at`, `ends_at`) допускают `null` — «очистить значение» (расписание снимается, мобильное изображение убирается); основное изображение `image_file_id` обязательно всегда; `undefined` = «не менять».
 
 ```bash
 curl -X POST "http://localhost:9000/admin/content/banners" -H "Authorization: Bearer $TOKEN" \
@@ -2002,7 +2006,7 @@ curl -X POST "http://localhost:9000/admin/content/banners" -H "Authorization: Be
 
 ### 89–90. Настройки сайта (Admin, singleton)
 
-`GET /admin/content/site-settings` → `{site_settings: row|null}`; `POST /admin/content/site-settings` — только презентационные поля (`logo_file_id`+`logo_alt`, `favicon_file_id`+`favicon_alt`, `contacts`, `hours`, `socials`, `legal`, `seo`) · Admin JWT. Контракт строгий: секреты и неизвестные поля → 400; отображаемое имя магазина — из штатного Store Module, здесь не дублируется. Upssert — тот же механизм singleton, что у главной.
+`GET /admin/content/site-settings` → `{site_settings: row|null}`; `POST /admin/content/site-settings` — только презентационные поля (`logo_file_id`+`logo_alt`, `favicon_file_id`+`favicon_alt`, `contacts`, `hours`, `socials`, `legal`, `seo`) · Admin JWT. Контракт строгий: секреты и неизвестные поля → 400; отображаемое имя магазина — из штатного Store Module, здесь не дублируется. Upsert — тот же механизм singleton, что у главной. Медиа и график принимают `null` — «очистить значение» (контракт Admin UI 7.7; `favicon_alt` хранится и возвращается — дефект 7.5 исправлен 7.7). JSON-поля (`contacts`, `socials`, `legal`, `seo`) заменяются целиком: пустой объект `{}`/`[]` очищает их.
 
 ### 91. Опубликованные страницы (Store)
 

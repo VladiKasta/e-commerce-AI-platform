@@ -1,6 +1,6 @@
 # Rich text: редактор, медиа и безопасный рендер Markdown
 
-Практическое руководство подсистемы rich text Starter Kit (этап 7.6). Один визуальный редактор для Medusa Admin, один формат хранения (Markdown), один санитизирующий конвейер рендера, общие медиа-компоненты и серверная защита штатного Upload API. Используется контентом (этап 7.7), SEO-текстами товаров/категорий/коллекций (этап 8) и витриной (SSR, этапы 9–10).
+Практическое руководство подсистемы rich text Starter Kit (этап 7.6). Один визуальный редактор для Medusa Admin, один формат хранения (Markdown), один санитизирующий конвейер рендера, общие медиа-компоненты и серверная защита штатного Upload API. Используется контентом (этап 7.7 — административные разделы контента, [docs/content-admin.md](content-admin.md)), SEO-текстами товаров/категорий/коллекций (этап 8) и витриной (SSR, этапы 9–10).
 
 Архитектурные рамки — решения №46–№47 в [PROGRESS.md](PROGRESS.md): единая административная панель Medusa Admin, Markdown как единственный формат rich text, медиа через штатный File Module, без изменения ядра Medusa.
 
@@ -95,7 +95,7 @@ Backend (Medusa 2.23)
 
 ## RichTextEditor: контракт
 
-`backend/src/admin/components/rich-text/rich-text-editor.tsx` — переиспользуемый React-компонент для UI Routes/виджетов Medusa Admin (контент 7.7, SEO этапа 8):
+`backend/src/admin/components/rich-text/rich-text-editor.tsx` — переиспользуемый React-компонент для UI Routes/виджетов Medusa Admin (контент 7.7 — страницы, новости и текстовые блоки главной; SEO этапа 8):
 
 ```tsx
 import { RichTextEditor } from "../../components/rich-text/rich-text-editor"
@@ -133,7 +133,7 @@ const editorRef = useRef<RichTextEditorHandle>(null)
 
 ## Медиа-компоненты
 
-`backend/src/admin/components/media/` — переиспользуемые для обложек новостей, баннеров (включая мобильные), hero главной, логотипа, favicon, OG-изображения и будущих SEO-полей:
+`backend/src/admin/components/media/` — переиспользуемые для обложек новостей, баннеров (включая мобильные), hero главной, image-блоков главной, логотипа, favicon, OG-изображения SEO (все перечисленные поля включены в разделы контента 7.7) и будущих SEO-полей товаров/категорий (этап 8):
 
 ```tsx
 import { MediaField } from "../../components/media/media-field"

@@ -153,6 +153,8 @@ export const safeUrlSchema = z
   })
 
 const optionalSafeUrl = safeUrlSchema.optional()
+/** Безопасный URL или явный null («очистить поле» в обновлениях, 7.7). */
+const nullableSafeUrl = safeUrlSchema.nullable().optional()
 
 /**
  * Адреса ссылок/изображений внутри Markdown (inline `[…](url)` и
@@ -280,35 +282,40 @@ export const createBannerSchema = z
     }
   )
 
-/** Обновление баннера (частичное). */
+/**
+ * Обновление баннера (частичное). Опциональные поля допускают null —
+ * «очистить поле» (мобильное изображение, текст, ссылка, расписание);
+ * null ≠ undefined: undefined — «не менять», null — «убрать значение»
+ * (контракт Admin UI 7.7).
+ */
 export const updateBannerSchema = z
   .object({
     slug: slugSchema.optional(),
-    title: singleLineText(FIELD_LIMITS.title).optional(),
+    title: singleLineText(FIELD_LIMITS.title).nullable().optional(),
     image_file_id: z.string().min(1).optional(),
     image_alt: singleLineText(FIELD_LIMITS.label).optional(),
-    mobile_image_file_id: z.string().min(1).optional(),
-    mobile_image_alt: singleLineText(FIELD_LIMITS.label).optional(),
-    text: multiLineText(2000).optional(),
-    link_url: optionalSafeUrl,
-    link_label: singleLineText(FIELD_LIMITS.label).optional(),
+    mobile_image_file_id: z.string().min(1).nullable().optional(),
+    mobile_image_alt: singleLineText(FIELD_LIMITS.label).nullable().optional(),
+    text: multiLineText(2000).nullable().optional(),
+    link_url: nullableSafeUrl,
+    link_label: singleLineText(FIELD_LIMITS.label).nullable().optional(),
     placement: z.enum(BannerPlacements).optional(),
     sort_order: z.number().int().optional(),
-    starts_at: scheduleDateSchema.optional(),
-    ends_at: scheduleDateSchema.optional(),
+    starts_at: scheduleDateSchema.nullable().optional(),
+    ends_at: scheduleDateSchema.nullable().optional(),
     is_active: z.boolean().optional(),
   })
   .strict()
   .refine((data) => !(data.starts_at && data.ends_at && Date.parse(data.starts_at) > Date.parse(data.ends_at)), {
     message: "starts_at позже ends_at — баннер никогда не показался бы",
   })
-  .refine(
-    (data) =>
-      !((data.mobile_image_file_id && !data.mobile_image_alt) || (!data.mobile_image_file_id && data.mobile_image_alt)),
-    {
-      message: "Мобильное изображение баннера: file_id и alt задаются вместе",
-    }
-  )
+  .refine((data) => {
+    const fileId = data.mobile_image_file_id ?? null
+    const alt = data.mobile_image_alt ?? null
+    return (fileId !== null) === (alt !== null)
+  }, {
+    message: "Мобильное изображение баннера: file_id и alt задаются вместе",
+  })
 
 /** Создание новости. */
 export const createContentNewsSchema = z
@@ -329,31 +336,39 @@ export const createContentNewsSchema = z
     message: "Обложка новости: file_id и alt задаются вместе",
   })
 
-/** Обновление новости (частичное). */
+/**
+ * Обновление новости (частичное). Презентационные поля допускают null —
+ * «очистить поле» (обложка, анонс); null ≠ undefined: undefined — «не
+ * менять», null — «убрать значение» (контракт Admin UI 7.7).
+ */
 export const updateContentNewsSchema = z
   .object({
     slug: slugSchema.optional(),
     title: singleLineText(FIELD_LIMITS.title).optional(),
-    excerpt: singleLineText(FIELD_LIMITS.excerpt).optional(),
+    excerpt: singleLineText(FIELD_LIMITS.excerpt).nullable().optional(),
     body: markdownSchema.optional(),
-    cover_file_id: z.string().min(1).optional(),
-    cover_alt: singleLineText(FIELD_LIMITS.label).optional(),
+    cover_file_id: z.string().min(1).nullable().optional(),
+    cover_alt: singleLineText(FIELD_LIMITS.label).nullable().optional(),
     category_id: z.string().min(1).nullable().optional(),
     status: publicationStatusSchema,
     published_at: publishedAtSchema,
     seo: contentSeoSchema,
   })
   .strict()
-  .refine((data) => !((data.cover_file_id && !data.cover_alt) || (!data.cover_file_id && data.cover_alt)), {
+  .refine((data) => {
+    const fileId = data.cover_file_id ?? null
+    const alt = data.cover_alt ?? null
+    return (fileId !== null) === (alt !== null)
+  }, {
     message: "Обложка новости: file_id и alt задаются вместе",
   })
 
-/** Создание/обновление категории новостей. */
+/** Создание/обновление категории новостей. description: null — «очистить» (7.7). */
 export const newsCategorySchema = z
   .object({
     slug: slugSchema.optional(),
     title: singleLineText(FIELD_LIMITS.title).optional(),
-    description: multiLineText(2000).optional(),
+    description: multiLineText(2000).nullable().optional(),
     rank: z.number().int().optional(),
     is_visible: z.boolean().optional(),
   })
@@ -509,23 +524,35 @@ export const siteSeoDefaultsSchema = z
   })
   .optional()
 
-/** Глобальные настройки сайта (singleton). Медиа-поля: файл и alt вместе. */
+/**
+ * Глобальные настройки сайта (singleton; upsert). Медиа-поля и график
+ * допускают null — «очистить поле» (контракт Admin UI 7.7); null ≠
+ * undefined: undefined — «не менять», null — «убрать значение».
+ */
 export const siteSettingsSchema = z
   .object({
-    logo_file_id: z.string().min(1).optional(),
-    logo_alt: singleLineText(FIELD_LIMITS.label).optional(),
-    favicon_file_id: z.string().min(1).optional(),
-    favicon_alt: singleLineText(FIELD_LIMITS.label).optional(),
+    logo_file_id: z.string().min(1).nullable().optional(),
+    logo_alt: singleLineText(FIELD_LIMITS.label).nullable().optional(),
+    favicon_file_id: z.string().min(1).nullable().optional(),
+    favicon_alt: singleLineText(FIELD_LIMITS.label).nullable().optional(),
     contacts: siteContactsSchema,
-    hours: multiLineText(512).optional(),
+    hours: multiLineText(512).nullable().optional(),
     socials: siteSocialsSchema,
     legal: siteLegalSchema,
     seo: siteSeoDefaultsSchema,
   })
   .strict()
-  .refine((data) => !((data.logo_file_id && !data.logo_alt) || (!data.logo_file_id && data.logo_alt)), {
+  .refine((data) => {
+    const fileId = data.logo_file_id ?? null
+    const alt = data.logo_alt ?? null
+    return (fileId !== null) === (alt !== null)
+  }, {
     message: "Логотип: file_id и alt задаются вместе",
   })
-  .refine((data) => !((data.favicon_file_id && !data.favicon_alt) || (!data.favicon_file_id && data.favicon_alt)), {
+  .refine((data) => {
+    const fileId = data.favicon_file_id ?? null
+    const alt = data.favicon_alt ?? null
+    return (fileId !== null) === (alt !== null)
+  }, {
     message: "Favicon: file_id и alt задаются вместе",
   })

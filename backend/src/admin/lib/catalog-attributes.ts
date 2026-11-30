@@ -150,27 +150,15 @@ type RequestOptions = {
   body?: unknown
 }
 
-/** fetch к Admin API с session-аутентификацией; ошибка — Error с message API. */
+// Транспорт выделен в общий lib/admin-fetch.ts (этап 7.7: второй потребитель —
+// контент); переиспользуем его здесь же.
+import { adminFetch as sharedAdminFetch } from "./admin-fetch"
+
 export async function adminFetch<T>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const hasBody = options.body !== undefined
-  const res = await fetch(path, {
-    credentials: "include",
-    method: options.method ?? "GET",
-    headers: hasBody ? { "Content-Type": "application/json" } : undefined,
-    ...(hasBody ? { body: JSON.stringify(options.body) } : {}),
-  })
-
-  if (!res.ok) {
-    const error = (await res.json().catch(() => null)) as {
-      message?: string
-    } | null
-    throw new Error(error?.message ?? `Ошибка запроса (HTTP ${res.status})`)
-  }
-
-  return (await res.json()) as T
+  return sharedAdminFetch<T>(path, options)
 }
 
 // ── Ресурс «характеристики» ───────────────────────────────────────────────

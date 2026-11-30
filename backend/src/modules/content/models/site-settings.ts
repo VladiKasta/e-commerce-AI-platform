@@ -26,6 +26,8 @@ const SiteSettings = model
     logo_file_id: model.text().nullable(),
     logo_alt: model.text().nullable(),
     favicon_file_id: model.text().nullable(),
+    /** Пара к favicon_file_id (как logo_alt к logo_file_id); дефект 7.5 — колонка добавлена 7.7. */
+    favicon_alt: model.text().nullable(),
     contacts: model.json().nullable(),
     hours: model.text().nullable(),
     socials: model.json().nullable(),

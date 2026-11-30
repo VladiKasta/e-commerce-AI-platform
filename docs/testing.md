@@ -41,7 +41,7 @@ Helpers и fixtures централизованно НЕ вынесены: каж
 
 ```text
 storefront/tests/
-├── unit/         (13 файлов) — без Medusa: чистые функции, собственные модули
+├── unit/         (14 файлов) — без Medusa: чистые функции, собственные модули
 │   commerce-client / commerce-error / format-price / product-price — фасад витрины
 │   payment-providers — контракты демо-провайдеров, HMAC-webhook, production-глушилка
 │   search-documents / search-reconcile / search-meilisearch-unavailable — поисковый слой
@@ -49,12 +49,14 @@ storefront/tests/
 │   rich-text-roundtrip — round-trip контракт редактора: диалект, идемпотентность, серверная валидация 7.5 (этап 7.6)
 │   markdown-render — единый безопасный конвейер Markdown → HTML: диалект + XSS fixtures (этап 7.6)
 │   content-module-validation — серверная валидация Medusa Content Module (7.4, усилена 7.5)
-├── integration/  (17 файлов) — живая Medusa: Store/Admin API, Mailpit
+│   content-admin-form — чистые помощники форм Admin UI контента: slug/даты/состояние баннеров/порядок/сериализация (этап 7.7)
+├── integration/  (18 файлов) — живая Medusa: Store/Admin API, Mailpit
     store-api, store-cart-checkout, store-shipping, store-payment-providers,
     store-order-notifications, store-order-tracking, store-auth-customers,
     store-auth-security, store-auth-ratelimit, store-auth-notifications,
     catalog-search, search-reconcile, search-sync-events, admin-attributes,
-    admin-content, store-content, admin-uploads-security
+    admin-content, store-content, admin-uploads-security,
+    admin-content-ui-contract
 ```
 
 | Файл | Тип | Что проверяет | Чей код |
@@ -70,6 +72,7 @@ storefront/tests/
 | unit/content-local-source | unit | Локальный источник контента: валидация, черновики, дубликаты slug, пагинация/сортировки, расписание баннеров, path traversal, некорректные файлы (изолированные fixtures во временных каталогах) | собственный |
 | unit/content-demo | unit | Поставляемый демо-набор контента: read-only проверка записей, черновика, медиа и согласованности с демо-способами backend | собственные данные |
 | unit/content-module-validation | unit | Серверная валидация Content Module (этап 7.4, усилена 7.5): slug/зарезервированные имена, Markdown без HTML и с безопасными ссылками внутри, protocol-relative URL и управляющие символы, расписание баннеров, SEO-контракт (пары ogFileId+alt), блоки главной, навигация, публичные настройки (импорт реального кода модуля из backend) | собственный модуль |
+| unit/content-admin-form | unit | Чистые помощники форм Admin UI контента (этап 7.7): транслитерация slug, вычисляемое состояние баннеров, локальное время ↔ UTC, дерево/порядок навигации, сериализация форм в тела Admin API (null-очистка), SEO-форма (импорт реального кода из backend) | собственный UI-слой |
 | unit/rich-text-roundtrip | unit | Round-trip контракт редактора (этап 7.6): поддерживаемые узлы Tiptap без потерь, идемпотентность повторного открытия, round-trip вывод валидируется серверными схемами 7.5, демо-контент, голые email не превращаются в mailto | собственная конфигурация |
 | unit/markdown-render | unit | Единый безопасный конвейер Markdown → HTML (этап 7.6): рендер диалекта, XSS fixtures (javascript:/data:/vbscript:, entities, protocol-relative, event handlers, script/iframe, inline styles), детерминированность SSR | собственный конвейер |
 | integration/store-api | интегр. | Контракт штатного Store API (products/regions/categories/collections), на который опирается витрина | контракт зависимости |
@@ -89,6 +92,7 @@ storefront/tests/
 | integration/admin-content | интегр. | Admin API Content Module (этап 7.5): жизненный цикл страниц, публикация (`published_at`), правила категорий/навигации, singleton, slug/зарезервированные имена, медиа (несуществующий file_id, повторное использование), серверная валидация вредоносных данных, матрица авторизации (аноним/invalid token/customer JWT → 401; admin JWT/session → 200) | собственный модуль |
 | integration/store-content | интегр. | Store API контента (этап 7.5): только опубликованное, байт-в-байт одинаковый 404 (черновик/снятие/удаление), невозможность обхода фильтров, скрытая рубрика (доступ без раскрытия), расписание баннеров (границы UTC), DTO-проекция (медиа по URL, без `file_id` и служебных полей), publishable key обязателен | собственный модуль |
 | integration/admin-uploads-security | интегр. | Серверная защита Upload API (этап 7.6): валидные JPEG/PNG/WebP (включая сценарий изображений товаров), поддельный MIME/EXE и SVG → 400, лимиты размера/количества, управляющие символы в имени, guard удаления — 409 для используемых контентом (file_id и URL в Markdown), физическое удаление свободного файла, демо-SVG seed остаются доступны | собственные middleware |
+| integration/admin-content-ui-contract | интегр. | Контракт Admin UI контента (этап 7.7): null-очистка полей новости/баннера/настроек (null ≠ undefined, пары file_id+alt вместе), favicon_alt хранится и возвращается (дефект 7.5 исправлен), редакционная дата published_at фиксируется первой публикацией; singleton настроек восстанавливается в afterAll | собственный модуль + UI-контракт |
 
 Аудит 6.5 (все 22 файла): удалять/объединять нечего — каждый файл закрывает отдельную доменную область; дублирования внутренних тестов Medusa нет (штатные маршруты покрыты только как контракты/критические сценарии витрины). Обоснования — в [PROGRESS.md](PROGRESS.md), этап 6.5.
 

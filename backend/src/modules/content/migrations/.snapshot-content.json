@@ -1423,6 +1423,22 @@
           "enumItems": [],
           "mappedType": "text"
         },
+        "favicon_alt": {
+          "name": "favicon_alt",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
         "contacts": {
           "name": "contacts",
           "type": "jsonb",
