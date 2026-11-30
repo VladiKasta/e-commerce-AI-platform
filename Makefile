@@ -15,6 +15,19 @@ SCRIPTS := infrastructure/scripts
 # при MAILPIT_ENABLED=true в корневом .env (profile compose; в production — false).
 MAILPIT := $(shell test "$$(grep -E '^MAILPIT_ENABLED=true' .env 2>/dev/null | head -1)" = "MAILPIT_ENABLED=true" && echo mailpit)
 
+# Этап 7.3: опциональная CMS Strapi 5 CE (profile cms) — сервисы запускаются
+# только при CMS_ENABLED=true в корневом .env. Перечисление strapi в списке
+# сервисов автоматически активирует профиль cms и тянет зависимость cms-init.
+CMS := $(shell test "$$(grep -E '^CMS_ENABLED=true' .env 2>/dev/null | head -1)" = "CMS_ENABLED=true" && echo strapi)
+
+# Флаги --profile для команд up/dev, запускающих ПОЛНЫЙ стек: перечисление
+# опционального сервиса в аргументах up ограничило бы запуск только им и его
+# зависимостями (проверено живьем, этап 7.3 — до этого make up при
+# MAILPIT_ENABLED=true поднимал только mailpit, не поднимая остальной стек).
+MAILPIT_PROFILE := $(shell test "$$(grep -E '^MAILPIT_ENABLED=true' .env 2>/dev/null | head -1)" = "MAILPIT_ENABLED=true" && echo --profile mailpit)
+CMS_PROFILE := $(shell test "$$(grep -E '^CMS_ENABLED=true' .env 2>/dev/null | head -1)" = "CMS_ENABLED=true" && echo --profile cms)
+PROFILES := $(MAILPIT_PROFILE) $(CMS_PROFILE)
+
 .PHONY: help init up down dev build logs status migrate seed lint typecheck test search-init search-reindex search-status search-reconcile search-logs
 
 help: ## Показать список команд
@@ -30,10 +43,14 @@ init: ## Полная инициализация с нуля (проверки, 
 		node $(SCRIPTS)/validate-env.mjs || exit 1; \
 	fi
 	@docker compose up -d postgres redis meilisearch $(MAILPIT) --wait
-	@docker compose build medusa storefront
+	@docker compose build medusa storefront $(CMS)
 	@echo "==> Инициализация базы данных (идемпотентно)"
 	@docker compose run --rm init
 	@docker compose up -d --no-deps --renew-anon-volumes --wait medusa storefront
+ifneq ($(CMS),)
+	@echo "==> Инициализация CMS: изолированная БД Strapi + запуск Strapi (идемпотентно)"
+	@docker compose --profile cms up -d --wait strapi
+endif
 	@bash $(SCRIPTS)/status.sh --wait
 	@echo ""
 	@echo "Готово. Medusa Admin: http://localhost:$$(grep -E '^MEDUSA_PORT=' .env | cut -d= -f2)/app"
@@ -41,21 +58,27 @@ init: ## Полная инициализация с нуля (проверки, 
 ifneq ($(MAILPIT),)
 	@echo "Mailpit (email-тестирование): http://localhost:$$(grep -E '^MAILPIT_UI_PORT=' .env | cut -d= -f2 || echo 8025)"
 endif
+ifneq ($(CMS),)
+	@echo "Strapi Admin (CMS): http://localhost:$$(grep -E '^STRAPI_PORT=' .env | cut -d= -f2 || echo 1337)/admin"
+	@echo "Логин CMS хранится в .env (CMS_ADMIN_EMAIL / CMS_ADMIN_PASSWORD)."
+endif
 
 # ── Управление стеком ────────────────────────────────────────────────────────
 
 up: ## Запустить все сервисы в фоне (после make init)
-	@docker compose up -d --build --renew-anon-volumes $(MAILPIT) --wait
+	@docker compose $(PROFILES) up -d --build --renew-anon-volumes --wait
 	@bash $(SCRIPTS)/status.sh --wait
 
 down: ## Остановить все сервисы (данные и volumes сохраняются)
-	@docker compose down
+	# Флаги профилей обязательны: без них docker compose down не останавливает
+	# сервисы неактивных профилей (mailpit/strapi продолжали бы работать).
+	@docker compose --profile mailpit --profile cms down
 
 dev: ## Запустить все сервисы в foreground с логами (hot reload)
-	@docker compose up --build --renew-anon-volumes $(MAILPIT)
+	@docker compose $(PROFILES) up --build --renew-anon-volumes
 
-build: ## Пересобрать Docker-образы backend и storefront
-	@docker compose build medusa storefront
+build: ## Пересобрать Docker-образы backend, storefront и (при CMS_ENABLED=true) cms
+	@docker compose build medusa storefront $(CMS)
 
 logs: ## Показать логи всех сервисов (Ctrl+C для выхода)
 	@docker compose logs -f --tail=100

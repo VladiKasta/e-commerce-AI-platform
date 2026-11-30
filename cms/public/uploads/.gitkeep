@@ -1,0 +1,3 @@
+# Загруженные медиафайлы Strapi (persistent volume strapi_uploads
+# в docker-compose.yml переживают перезапуски; каталог нужен в git,
+# чтобы volume монтировался поверх корректной структуры).

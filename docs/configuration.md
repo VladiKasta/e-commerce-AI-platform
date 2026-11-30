@@ -112,6 +112,29 @@
 
 Production: доступный покупателю способ — только `pp_cod_cash` (и реальные провайдеры, подключенные разработчиком); `pp_system_default` — служебный (mark-as-paid) и с регионом не связывается.
 
+## CMS Strapi (этап 7.3)
+
+Опциональная CMS информационного контента (решение №45 в [docs/PROGRESS.md](PROGRESS.md)): Strapi 5 Community Edition в Docker Compose profile `cms`. При `CMS_ENABLED=false` (по умолчанию) магазин работает без CMS-сервисов, секреты Strapi не обязательны, контент читается из локальных файлов ([docs/content.md](content.md)). При `CMS_ENABLED=true` переменные ниже обязательны (проверяет `validate-env.mjs`); изолированная БД и отдельный пользователь провижинируются автоматически и идемпотентно (`infrastructure/scripts/cms-init-db.sh`). Архитектура и изоляция PostgreSQL — [ARCHITECTURE.md](ARCHITECTURE.md).
+
+| Переменная | Значение по умолчанию | Обязательна | Заполнение | Доступ | Назначение |
+|---|---|---|---|---|---|
+| `CMS_ENABLED` | `false` | да | вручную | — | `true` — запуск Strapi через compose profile `cms` штатными командами (`make init/up/dev`). Секреты CMS при `false` не обязательны. |
+| `STRAPI_INTERNAL_URL` | `http://strapi:1337` | да (при CMS) | вручную | private | Внутренний Docker-URL Strapi для SSR-запросов витрины (контракт `ContentSource` — этап 7.5). |
+| `STRAPI_PUBLIC_URL` | `http://localhost:1337` | да (при CMS) | вручную | — | Публичный URL Strapi с хоста (админ-панель, REST API, curl). |
+| `STRAPI_PORT` | `1337` | да (при CMS) | вручную | — | Порт Strapi на хосте; в dev привязан к `127.0.0.1` (по образцу Mailpit). |
+| `CMS_DB_NAME` | `strapi` | да (при CMS) | вручную | private | Имя изолированной БД Strapi в существующем PostgreSQL. Идентификатор PostgreSQL (строчные латинские буквы/цифры/`_`). |
+| `CMS_DB_USER` | `strapi` | да (при CMS) | вручную | private | Пользователь БД Strapi: минимальные права, только своя БД; не может подключиться к БД Medusa (и наоборот — привилегии PUBLIC CONNECT отозваны у обеих БД). |
+| `CMS_DB_PASSWORD` | — | да (при CMS) | [auto] | private | Пароль пользователя БД Strapi (hex, 32 символа). |
+| `CMS_ADMIN_EMAIL` | `cms-admin@example.com` | да (при CMS) | вручную | private | Email первого администратора Strapi Admin. Создается идемпотентно при старте (только пока администраторов нет); hardcoded credentials отсутствуют. |
+| `CMS_ADMIN_PASSWORD` | — | да (при CMS) | [auto] | private | Пароль администратора Strapi (hex, 16 символов; минимум 8). |
+| `CMS_ADMIN_LOCALE` | `ru` | нет | вручную | private | Язык интерфейса Strapi Admin для первого администратора (штатная русская локализация админки доступна в 5.63; поле необязательно — язык выбирается в UI). |
+| `STRAPI_APP_KEYS` | — | да (при CMS) | [auto] | private | Ключи приложения Strapi: ровно 4 ключа через запятую (hex, 32 символа каждый). |
+| `STRAPI_API_TOKEN_SALT` | — | да (при CMS) | [auto] | private | Соль API-токенов Strapi (hex, 32 символа; минимум 16). |
+| `STRAPI_ADMIN_JWT_SECRET` | — | да (при CMS) | [auto] | private | Секрет JWT админ-панели Strapi (hex, 32 символа; минимум 16). |
+| `STRAPI_TRANSFER_TOKEN_SALT` | — | да (при CMS) | [auto] | private | Соль transfer-токенов Strapi (`strapi export/import`; hex, 32 символа; минимум 16). |
+
+Правила для секретов Strapi — как для остальных: генерируются `make init` только при пустом значении (повторные запуски не ротируют), хранятся только в корневом `.env` (собственного `.env` в `cms/` нет), передаются только контейнеру strapi и cms-init, в браузер/Nuxt runtimeConfig не попадают. Административная роль кластера PostgreSQL при включении CMS отделяется от сервисных ролей (см. [ARCHITECTURE.md](ARCHITECTURE.md), «Изоляция PostgreSQL»).
+
 ## Nuxt (storefront)
 
 | Переменная | Значение по умолчанию | Обязательна | Заполнение | Доступ | Назначение |

@@ -144,6 +144,98 @@ services:
     networks:
       - ecommerce
 
+  # ── CMS Strapi 5 CE (этап 7.3; решение №45 в docs/PROGRESS.md) ────
+  # Опциональная CMS информационного контента: запускается ТОЛЬКО при
+  # CMS_ENABLED=true (compose profile cms; make init/up/dev). Магазин
+  # (Medusa, storefront, init) НИКАК не зависит от сервисов CMS — недоступность
+  # Strapi не блокирует коммерческий backend. БД Strapi — изолированная база
+  # и отдельный пользователь в существующем PostgreSQL (см. привязку
+  # x-cms-db-env); медиа — persistent volume strapi_uploads. Секреты Strapi
+  # передаются из корневого .env (собственного .env в cms/ нет); при пустых
+  # секретах контейнер Strapi падает с понятной ошибкой — валидация
+  # validate-env.mjs при CMS_ENABLED=true отлавливает это раньше.
+
+  # Идемпотентный one-shot провижининг изолированной БД Strapi в
+  # существующем PostgreSQL: отдельная база и пользователь, понижение
+  # сервисного пользователя Medusa до владельца своей БД (superuser-ом
+  # остается только административная роль postgres), отзыв штатной
+  # привилегии PUBLIC CONNECT у обеих прикладных БД (кросс-доступ закрыт
+  # в обе стороны). Скрипт ничего не удаляет и не перезаписывает:
+  # повторные запуски безопасны (infrastructure/scripts/cms-init-db.sh).
+  cms-init:
+    image: postgres:17.12-alpine
+    profiles: ['cms']
+    restart: 'no'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: ${POSTGRES_HOST:?POSTGRES_HOST не задан в .env}
+      PGPORT: ${POSTGRES_PORT:-5432}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD не задан в .env}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER не задан в .env}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB не задан в .env}
+      CMS_DB_NAME: ${CMS_DB_NAME:-strapi}
+      CMS_DB_USER: ${CMS_DB_USER:-strapi}
+      CMS_DB_PASSWORD: ${CMS_DB_PASSWORD:-}
+    volumes:
+      - ./infrastructure/scripts/cms-init-db.sh:/scripts/cms-init-db.sh:ro
+    entrypoint: ['sh', '/scripts/cms-init-db.sh']
+    networks:
+      - ecommerce
+
+  # Strapi 5 CE: админ-панель + автогенерируемый REST API. Порт на хосте
+  # привязан к 127.0.0.1 (dev, по образцу Mailpit; в production — за reverse
+  # proxy, этап 10). Первый администратор создается идемпотентно при старте
+  # из CMS_ADMIN_EMAIL/CMS_ADMIN_PASSWORD (hardcoded credentials отсутствуют).
+  strapi:
+    build:
+      context: .
+      dockerfile: cms/Dockerfile
+    profiles: ['cms']
+    restart: unless-stopped
+    depends_on:
+      cms-init:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      HOST: 0.0.0.0
+      PORT: ${STRAPI_PORT:-1337}
+      # Секреты Strapi (корневой .env; при CMS_ENABLED=false могут быть пусты —
+      # сервис не запускается, compose-строка не роняет остальные сервисы).
+      APP_KEYS: ${STRAPI_APP_KEYS:-}
+      ADMIN_JWT_SECRET: ${STRAPI_ADMIN_JWT_SECRET:-}
+      API_TOKEN_SALT: ${STRAPI_API_TOKEN_SALT:-}
+      TRANSFER_TOKEN_SALT: ${STRAPI_TRANSFER_TOKEN_SALT:-}
+      # Изолированная БД в существующем PostgreSQL.
+      DATABASE_HOST: ${POSTGRES_HOST:?POSTGRES_HOST не задан в .env}
+      DATABASE_PORT: ${POSTGRES_PORT:-5432}
+      DATABASE_NAME: ${CMS_DB_NAME:-strapi}
+      DATABASE_USERNAME: ${CMS_DB_USER:-strapi}
+      DATABASE_PASSWORD: ${CMS_DB_PASSWORD:-}
+      # Первый администратор (создается только пока администраторов нет).
+      CMS_ADMIN_EMAIL: ${CMS_ADMIN_EMAIL:-}
+      CMS_ADMIN_PASSWORD: ${CMS_ADMIN_PASSWORD:-}
+      CMS_ADMIN_LOCALE: ${CMS_ADMIN_LOCALE:-}
+    ports:
+      # Dev: админка/API доступны только с localhost хоста.
+      - '127.0.0.1:${STRAPI_PORT:-1337}:1337'
+    volumes:
+      - ./cms:/srv/app
+      # Анонимный том прячет node_modules образа при bind-mount исходников.
+      - /srv/app/node_modules
+      # Загруженные медиафайлы переживают перезапуски и down/up.
+      - strapi_uploads:/srv/app/public/uploads
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O - http://127.0.0.1:1337/_health || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
+    command: ['pnpm', 'run', 'develop']
+    networks:
+      - ecommerce
+
   # ── Одноразовая инициализация ─────────────────────────────────────
   # Запускается перед Medusa: валидация окружения, миграции, seed,
   # создание администратора и publishable API key. Полностью идемпотентен.
@@ -262,6 +354,9 @@ volumes:
   postgres_data:
   meili_data:
   mailpit_data:
+  # Этап 7.3: медиатека Strapi (uploads) — постоянное хранилище,
+  # переживает рестарты, down/up и повторную инициализацию.
+  strapi_uploads:
 
 networks:
   ecommerce:

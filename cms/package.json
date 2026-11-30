@@ -1,0 +1,28 @@
+{
+  "name": "@ecommerce-starter/cms",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Strapi 5 CE — опциональная CMS информационного контента (этап 7; решение №45 в docs/PROGRESS.md)",
+  "scripts": {
+    "build": "strapi build",
+    "develop": "strapi develop",
+    "start": "strapi start",
+    "strapi": "strapi",
+    "ts:generate-types": "strapi ts:generate-types"
+  },
+  "dependencies": {
+    "@strapi/strapi": "5.63.0",
+    "@strapi/typescript-utils": "5.63.0",
+    "pg": "8.23.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-router-dom": "6.30.6",
+    "styled-components": "6.7.0"
+  },
+  "engines": {
+    "node": ">=22.0.0 <=26.x.x"
+  },
+  "strapi": {
+    "uuid": "2b1f6d5a-7c3a-4e2b-9f0d-a1b2c3d4e5f6"
+  }
+}

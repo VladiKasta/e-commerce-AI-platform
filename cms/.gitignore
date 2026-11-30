@@ -1,0 +1,20 @@
+# Зависимости приложения (ставятся в Docker-образ, см. cms/Dockerfile).
+node_modules/
+
+# Сгенерированные артефакты Strapi.
+.strapi/
+.strapi-updater.json
+dist/
+build/
+types/generated/
+# strapi develop компилирует TS → JS рядом с исходниками.
+config/*.js
+src/**/*.js
+
+# Секреты хранятся ТОЛЬКО в корневом .env проекта (не в cms/).
+.env
+.env.*
+
+# Логи и кэш.
+*.log
+.cache/

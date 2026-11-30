@@ -299,6 +299,66 @@ if (demoWebhookSecret !== "" && demoWebhookSecret.length < 16) {
   errors.push("PAYMENT_DEMO_WEBHOOK_SECRET должен содержать минимум 16 символов")
 }
 
+// ── CMS Strapi (этап 7.3) ───────────────────────────────────────────
+// CMS полностью опциональна: при CMS_ENABLED=false секреты и настройки
+// Strapi не обязательны (сервисы не запускаются). При CMS_ENABLED=true
+// обязательные настройки и секреты валидируются до старта контейнеров.
+const cmsEnabled = (config.CMS_ENABLED ?? "false").toLowerCase()
+if (!["true", "false"].includes(cmsEnabled)) {
+  errors.push(
+    `CMS_ENABLED должен быть true или false, получено: "${config.CMS_ENABLED}"`
+  )
+}
+
+function requireIdentifier(name, description) {
+  const value = requireValue(name, description)
+  if (value && !/^[a-z_][a-z0-9_]*$/.test(value)) {
+    errors.push(
+      `${name} должен быть идентификатором PostgreSQL (строчные латинские буквы, цифры, _; не может начинаться с цифры), получено: "${value}"`
+    )
+  }
+  return value
+}
+
+if (cmsEnabled === "true") {
+  requireHttpUrl("STRAPI_INTERNAL_URL", "внутренний URL Strapi для SSR витрины")
+  requireHttpUrl("STRAPI_PUBLIC_URL", "публичный URL Strapi (админ-панель)")
+  requirePort("STRAPI_PORT")
+  requireIdentifier("CMS_DB_NAME", "имя БД Strapi")
+  requireIdentifier("CMS_DB_USER", "пользователь БД Strapi")
+  const cmsDbPassword = requireValue("CMS_DB_PASSWORD", "пароль БД Strapi")
+  if (cmsDbPassword && cmsDbPassword.length < 8) {
+    errors.push("CMS_DB_PASSWORD должен содержать минимум 8 символов")
+  }
+  const cmsAdminEmail = requireValue("CMS_ADMIN_EMAIL", "email администратора Strapi")
+  if (cmsAdminEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cmsAdminEmail)) {
+    errors.push(`CMS_ADMIN_EMAIL должен быть корректным email, получено: "${cmsAdminEmail}"`)
+  }
+  const cmsAdminPassword = requireValue("CMS_ADMIN_PASSWORD", "пароль администратора Strapi")
+  if (cmsAdminPassword && cmsAdminPassword.length < 8) {
+    errors.push("CMS_ADMIN_PASSWORD должен содержать минимум 8 символов")
+  }
+  const appKeys = requireValue("STRAPI_APP_KEYS", "APP_KEYS Strapi (4 ключа через запятую)")
+  if (appKeys) {
+    const keys = appKeys.split(",").map((k) => k.trim()).filter((k) => k !== "")
+    if (keys.length !== 4) {
+      errors.push(`STRAPI_APP_KEYS должен содержать ровно 4 ключа через запятую, получено: ${keys.length}`)
+    } else if (keys.some((k) => k.length < 8)) {
+      errors.push("Каждый ключ STRAPI_APP_KEYS должен содержать минимум 8 символов")
+    }
+  }
+  for (const [name, description] of [
+    ["STRAPI_API_TOKEN_SALT", "соль API-токенов Strapi"],
+    ["STRAPI_ADMIN_JWT_SECRET", "секрет JWT админ-панели Strapi"],
+    ["STRAPI_TRANSFER_TOKEN_SALT", "соль transfer-токенов Strapi"],
+  ]) {
+    const value = requireValue(name, description)
+    if (value && value.length < 16) {
+      errors.push(`${name} должен содержать минимум 16 символов`)
+    }
+  }
+}
+
 if (publishableKey === "") {
   warnings.push(
     "MEDUSA_PUBLISHABLE_KEY пуст — он будет создан seed-скриптом при инициализации"

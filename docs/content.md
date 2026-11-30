@@ -250,7 +250,7 @@ await content.getHomeContent()                     // HomeContent | null
 
 ## Дальнейшее подключение Strapi
 
-- **7.3** — Strapi 5 CE в Docker Compose profile `cms` (по образцу Mailpit), изолированная БД в существующем PostgreSQL, секреты в корневом `.env`, health check.
-- **7.4** — контент-модель (content types `page`, `article`, `news-category`, `banner`, single type `home`; SEO-компонент, выровненный с `ContentSeo`; Draft & Publish; Media Library; публичный доступ read-only только на опубликованное).
+- **7.3 ✅ (30.11.2026)** — Strapi 5.63.0 CE подключена опционально через Docker Compose **profile `cms`** (`CMS_ENABLED`, по умолчанию `false` — магазин и витрина работают без CMS): сервис `strapi` (Node 24, порт 1337, health check `/_health`, persistent volume медиа `strapi_uploads`), идемпотентный провижининг изолированной БД и отдельного пользователя в существующем PostgreSQL (one-shot `cms-init`), секреты Strapi в корневом `.env` ([docs/configuration.md](configuration.md)), идемпотентное создание первого администратора (`CMS_ADMIN_EMAIL`/`CMS_ADMIN_PASSWORD`), изоляция БД в обе стороны, русский интерфейс админки. Включение/отключение — [docs/installation.md](installation.md), раздел 5; архитектура — [ARCHITECTURE.md](ARCHITECTURE.md).
+- **7.4** — контент-модель (content types `page`, `article`, `news-category`, `banner`, single type `home`; SEO-компонент, выровненный с `ContentSeo`; Draft & Publish; Media Library; Public role — только find/findOne на опубликованное).
 - **7.5** — общий контракт `ContentSource`, Strapi-адаптер + локальный адаптер поверх этого источника, нормализация ошибок `ContentError`, TTL-кеш и деградация, единый конвейер рендера с санитизацией; эквивалентность DTO обоих источников.
 - Коммерческие данные (товары, цены, остатки, заказы) в CMS не создаются и не синхронизируются — принцип решения №45.
