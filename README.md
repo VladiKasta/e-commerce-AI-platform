@@ -120,6 +120,7 @@ make search-reconcile # сверка индекса с PostgreSQL, точечн�
 - [API-справочник](docs/api.md) · [OpenAPI (поиск и характеристики)](docs/openapi.yaml)
 - [Поиск (Meilisearch)](docs/search.md)
 - [Кастомизация: механизмы расширения Medusa 2.23](docs/customization.md)
+- [Импорт/экспорт каталога: аудит Medusa 2.23 и архитектура](docs/catalog-import-export.md)
 - [Каталог событий](docs/events.md)
 - [Обновление и сопровождение](docs/upgrading.md)
 - [Email-уведомления](docs/notifications.md)
