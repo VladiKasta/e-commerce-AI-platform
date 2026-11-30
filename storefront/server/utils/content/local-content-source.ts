@@ -1,6 +1,5 @@
 /**
- * Локальный источник информационного контента (этап 7.2) — единственный
- * источник контента V1 (решение №46 в docs/PROGRESS.md отменило внешнюю CMS).
+ * Локальный источник информационного контента (этап 7.2; контракт ContentSource — 7.8).
  *
  * Читает Markdown (frontmatter) и JSON из каталога контента витрины
  * (по умолчанию `storefront/content/`), валидирует каждую запись и публикует
@@ -8,12 +7,11 @@
  * «всегда доступен»; некорректный файл — диагностика в лог и пропуск,
  * не падение витрины (решения №45/№46 в docs/PROGRESS.md).
  *
- * Методы сознательно совпадают с проектом серверного контракта витрины
- * (getPage/listPages/getNewsArticle/listNews/getBanners/getHomeContent;
- * фиксация контракта — пересматриваемый подэтап этапа 7, решение №46);
- * `listNewsCategories` — дополнение для рубрикатора витрины. Кеширование
- * и деградация — там же; здесь каждый вызов перечитывает файлы
- * (режим разработки, KISS).
+ * Реализует единый контракт `ContentSource` (content-source.ts): методы,
+ * DTO и семантика null/списков/ошибок совпадают с MedusaContentSource
+ * (7.8, Store API `/store/content/*`). Кеширования нет: каждый вызов
+ * перечитывает файлы (режим разработки, KISS); кеш публичных DTO —
+ * на стороне Medusa (штатный Cache Module, инвалидация событиями content.*).
  *
  * Server-only: модуль использует node:fs и не должен импортироваться клиентом.
  * Composable `useContent()` поверх контракта — этап 9.
@@ -25,20 +23,23 @@ import type { Dirent } from "node:fs"
 import type {
   Banner,
   ContentPage,
-  HomeContent,
   NewsArticle,
   NewsCategory,
   PaginatedContent,
 } from "#shared/types/content"
 import { parseMarkdown } from "./frontmatter"
+import type { ContentSource } from "./content-source"
 import {
   ContentFileError,
+  isValidSlug,
   normalizeListParams,
   validateBanner,
   validateHomeContent,
+  validateNavigation,
   validateNewsArticle,
   validateNewsCategory,
   validatePage,
+  validateSiteSettings,
   type ContentRecord,
 } from "./validate"
 
@@ -47,6 +48,8 @@ const PAGES_DIR = "pages"
 const NEWS_DIR = "news"
 const NEWS_CATEGORIES_DIR = "news-categories"
 const BANNERS_DIR = "banners"
+const NAVIGATION_DIR = "navigation"
+const SITE_SETTINGS_FILE = "site-settings.json"
 const HOME_FILE = "home.json"
 
 export interface LocalContentSourceOptions {
@@ -58,33 +61,12 @@ export interface LocalContentSourceOptions {
   logger?: { warn(message: string): void }
 }
 
-export interface ContentListParams {
-  limit?: number
-  offset?: number
-}
-
-export interface NewsListParams extends ContentListParams {
-  /** Slug категории (фильтр); некорректный slug → пустой результат. */
-  category?: string
-}
-
-export interface BannerListParams {
-  /** Слот показа; некорректный slug → пустой результат. */
-  placement?: string
-}
-
-export interface LocalContentSource {
-  /** Страница по slug; `null` — нет страницы, черновик или некорректный slug. */
-  getPage(slug: string): Promise<ContentPage | null>
-  listPages(params?: ContentListParams): Promise<PaginatedContent<ContentPage>>
-  /** Новость по slug; `null` — нет новости, черновик или некорректный slug. */
-  getNewsArticle(slug: string): Promise<NewsArticle | null>
-  listNews(params?: NewsListParams): Promise<PaginatedContent<NewsArticle>>
-  listNewsCategories(): Promise<NewsCategory[]>
-  /** Активные по расписанию баннеры (черновики исключены), отсортированные по слоту. */
-  getBanners(params?: BannerListParams): Promise<Banner[]>
-  /** Контент главной; `null` — файла нет или он некорректен. */
-  getHomeContent(): Promise<HomeContent | null>
+/**
+ * Локальный источник: реализация единого контракта ContentSource поверх
+ * файлов репозитория витрины (этап 7.8; методы и семантика — content-source.ts).
+ */
+export interface LocalContentSource extends ContentSource {
+  readonly kind: "local"
 }
 
 export function createLocalContentSource(options: LocalContentSourceOptions = {}): LocalContentSource {
@@ -214,8 +196,9 @@ export function createLocalContentSource(options: LocalContentSourceOptions = {}
   }
 
   return {
+    kind: "local",
     async getPage(slug) {
-      if (!isValidPublicSlug(slug)) return null
+      if (!isValidSlug(slug)) return null
       const pages = await loadPages()
       return pages.find((page) => page.slug === slug) ?? null
     },
@@ -229,14 +212,14 @@ export function createLocalContentSource(options: LocalContentSourceOptions = {}
       const filtered =
         category === undefined
           ? articles
-          : isValidPublicSlug(category)
+          : isValidSlug(category)
             ? articles.filter((article) => article.category?.slug === category)
             : []
       return paginate(filtered, filtered.length, limit, offset)
     },
 
     async getNewsArticle(slug) {
-      if (!isValidPublicSlug(slug)) return null
+      if (!isValidSlug(slug)) return null
       const articles = await loadNews()
       return articles.find((article) => article.slug === slug) ?? null
     },
@@ -259,7 +242,7 @@ export function createLocalContentSource(options: LocalContentSourceOptions = {}
         .filter((banner) => isWithinSchedule(banner, at))
         .sort(compareBanners)
       if (placement === undefined) return banners
-      return isValidPublicSlug(placement) ? banners.filter((banner) => banner.placement === placement) : []
+      return isValidSlug(placement) ? banners.filter((banner) => banner.placement === placement) : []
     },
 
     async getHomeContent() {
@@ -279,10 +262,42 @@ export function createLocalContentSource(options: LocalContentSourceOptions = {}
         return null
       }
     },
-  }
-}
 
-/** Проверка slug API-вызова: защищает от path traversal и мусорных значений. */
-function isValidPublicSlug(slug: string): boolean {
-  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) && slug.length <= 128
+    async getNavigation(location) {
+      const relPath = `${NAVIGATION_DIR}/${location}.json`
+      let raw: string
+      try {
+        raw = await readFile(join(contentDir, relPath), "utf8")
+      } catch (error) {
+        // Отсутствие файла меню — легальное состояние «меню не настроено».
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
+        report(relPath, error)
+        return null
+      }
+      try {
+        return validateNavigation(JSON.parse(raw), relPath, location)
+      } catch (error) {
+        report(relPath, error)
+        return null
+      }
+    },
+
+    async getSiteSettings() {
+      let raw: string
+      try {
+        raw = await readFile(join(contentDir, SITE_SETTINGS_FILE), "utf8")
+      } catch (error) {
+        // Отсутствие файла настроек — легальное состояние «не настроены».
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
+        report(SITE_SETTINGS_FILE, error)
+        return null
+      }
+      try {
+        return validateSiteSettings(JSON.parse(raw), SITE_SETTINGS_FILE)
+      } catch (error) {
+        report(SITE_SETTINGS_FILE, error)
+        return null
+      }
+    },
+  }
 }

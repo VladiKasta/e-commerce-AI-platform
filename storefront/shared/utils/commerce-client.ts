@@ -1,7 +1,8 @@
-import Medusa from "@medusajs/js-sdk"
 import type { FetchArgs } from "@medusajs/js-sdk"
 import type { HttpTypes } from "@medusajs/types"
-import { CommerceError, toCommerceError } from "../utils/commerce-error"
+import { CommerceError } from "../utils/commerce-error"
+import { createMedusaTransport, splitTransportOptions } from "../utils/medusa-transport"
+import type { MedusaTransport } from "../utils/medusa-transport"
 import type {
   CommerceCategoryListParams,
   CommerceCategoryParams,
@@ -13,19 +14,16 @@ import type {
   CommerceProductParams,
   CommerceRegionListParams,
   CommerceRegionParams,
-  CommerceRequestOptions,
 } from "../types/commerce"
 
 /**
  * Фабрика типизированного Commerce Client.
  *
- * Транспорт — официальный Medusa JS SDK (`@medusajs/js-sdk`): он добавляет
- * publishable API key ко всем запросам, сериализует query-параметры и
- * бросает `FetchError` с HTTP-статусом. Фасад добавляет то, чего нет в SDK:
+ * Транспорт — официальный Medusa JS SDK (`@medusajs/js-sdk`) через общий
+ * `createMedusaTransport` (времена/ошибки/отмена — единая инфраструктура
+ * с MedusaContentSource, этап 7.8). Фасад добавляет то, чего нет в SDK:
  *
  * - единообразная нормализация ошибок (`CommerceError`);
- * - настраиваемый таймаут каждого запроса (реальный AbortSignal.timeout);
- * - поддержка отмены запроса (AbortSignal вызывающего кода);
  * - автоматический запрос рассчитанных цен при передаче регионального контекста.
  *
  * Клиент не содержит пользовательского состояния и безопасен
@@ -34,8 +32,6 @@ import type {
 
 /** Поля, которые Medusa требует для рассчитанной цены варианта в контексте региона. */
 const CALCULATED_PRICE_FIELDS = "+*variants.calculated_price"
-
-const DEFAULT_TIMEOUT_MS = 15_000
 
 /** Query с контекстом ценообразования (region_id / country_code / cart_id). */
 type PricingQuery = {
@@ -63,75 +59,30 @@ function withPriceFields<T extends PricingQuery & { fields?: string }>(query: T)
   }
 }
 
-/** Отделяет транспортные опции от query-параметров. */
-function splitOptions<T extends CommerceRequestOptions>(
-  params: T
-): {
-  init: Pick<FetchArgs, "signal"> & { headers?: Record<string, string> }
-  timeoutMs: number | undefined
-  query: Omit<T, keyof CommerceRequestOptions>
-} {
-  const { signal, timeoutMs, headers, ...query } = params
-  return {
-    init: { signal, headers },
-    timeoutMs,
-    query: query as Omit<T, keyof CommerceRequestOptions>,
-  }
-}
-
 /** Создает Commerce Client поверх Medusa JS SDK. */
 export function createCommerceClient(options: CommerceClientOptions): CommerceClient {
-  const sdk = new Medusa({
-    baseUrl: options.baseUrl,
-    publishableKey: options.publishableKey,
-    globalHeaders: options.defaultHeaders,
-    debug: options.debug ?? false,
-  })
+  const transport: MedusaTransport = createMedusaTransport(options)
 
-  const defaultTimeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-
-  /**
-   * Выполняет запрос через SDK с таймаутом, отменой и нормализацией ошибок.
-   * Ошибки сети/таймаута/HTTP всегда превращаются в `CommerceError`.
-   */
-  async function request<T>(
+  /** Выполняет GET-запрос через общий транспорт (нормализация ошибок — внутри). */
+  function request<T>(
     path: string,
     init: Pick<FetchArgs, "signal" | "query"> & {
       headers?: Record<string, string>
     },
     timeoutMs?: number
   ): Promise<T> {
-    const signals: AbortSignal[] = []
-    if (init.signal) {
-      signals.push(init.signal)
-    }
-
-    const effectiveTimeout = timeoutMs ?? defaultTimeoutMs
-    if (effectiveTimeout > 0) {
-      signals.push(AbortSignal.timeout(effectiveTimeout))
-    }
-
-    const signal =
-      signals.length === 0
-        ? undefined
-        : signals.length === 1
-          ? signals[0]
-          : AbortSignal.any(signals)
-
-    try {
-      return await sdk.client.fetch<T>(
-        path,
-        signal ? { ...init, signal } : { ...init }
-      )
-    } catch (error) {
-      throw toCommerceError(error)
-    }
+    return transport.get<T>(path, {
+      query: init.query,
+      signal: init.signal ?? undefined,
+      headers: init.headers,
+      timeoutMs,
+    })
   }
 
   return {
     products: {
       list: (params: CommerceProductListParams = {}) => {
-        const { init, timeoutMs, query } = splitOptions(params)
+        const { init, timeoutMs, query } = splitTransportOptions(params)
         return request<HttpTypes.StoreProductListResponse>(
           "/store/products",
           { ...init, query: withPriceFields(query) },
@@ -140,7 +91,7 @@ export function createCommerceClient(options: CommerceClientOptions): CommerceCl
       },
 
       getById: (id: string, params: CommerceProductParams = {}) => {
-        const { init, timeoutMs, query } = splitOptions(params)
+        const { init, timeoutMs, query } = splitTransportOptions(params)
         return request<HttpTypes.StoreProductResponse>(
           `/store/products/${encodeURIComponent(id)}`,
           { ...init, query: withPriceFields(query) },
@@ -152,7 +103,7 @@ export function createCommerceClient(options: CommerceClientOptions): CommerceCl
         handle: string,
         params: CommerceProductParams = {}
       ) => {
-        const { init, timeoutMs, query } = splitOptions(params)
+        const { init, timeoutMs, query } = splitTransportOptions(params)
         const response = await request<HttpTypes.StoreProductListResponse>(
           "/store/products",
           // Штатный механизм Medusa: фильтр handle в списке товаров.
@@ -165,7 +116,7 @@ export function createCommerceClient(options: CommerceClientOptions): CommerceCl
 
     categories: {
       list: (params: CommerceCategoryListParams = {}) => {
-        const { init, timeoutMs, query } = splitOptions(params)
+        const { init, timeoutMs, query } = splitTransportOptions(params)
         return request<HttpTypes.StoreProductCategoryListResponse>(
           "/store/product-categories",
           { ...init, query },
@@ -174,7 +125,7 @@ export function createCommerceClient(options: CommerceClientOptions): CommerceCl
       },
 
       getById: async (id: string, params: CommerceCategoryParams = {}) => {
-        const { init, timeoutMs, query } = splitOptions(params)
+        const { init, timeoutMs, query } = splitTransportOptions(params)
         const response = await request<HttpTypes.StoreProductCategoryResponse>(
           `/store/product-categories/${encodeURIComponent(id)}`,
           { ...init, query },
@@ -195,7 +146,7 @@ export function createCommerceClient(options: CommerceClientOptions): CommerceCl
         handle: string,
         params: CommerceCategoryParams = {}
       ) => {
-        const { init, timeoutMs, query } = splitOptions(params)
+        const { init, timeoutMs, query } = splitTransportOptions(params)
         const response =
           await request<HttpTypes.StoreProductCategoryListResponse>(
             "/store/product-categories",
@@ -209,7 +160,7 @@ export function createCommerceClient(options: CommerceClientOptions): CommerceCl
 
     collections: {
       list: (params: CommerceCollectionListParams = {}) => {
-        const { init, timeoutMs, query } = splitOptions(params)
+        const { init, timeoutMs, query } = splitTransportOptions(params)
         return request<HttpTypes.StoreCollectionListResponse>(
           "/store/collections",
           { ...init, query },
@@ -218,7 +169,7 @@ export function createCommerceClient(options: CommerceClientOptions): CommerceCl
       },
 
       getById: (id: string, params: CommerceCollectionParams = {}) => {
-        const { init, timeoutMs, query } = splitOptions(params)
+        const { init, timeoutMs, query } = splitTransportOptions(params)
         return request<HttpTypes.StoreCollectionResponse>(
           `/store/collections/${encodeURIComponent(id)}`,
           { ...init, query },
@@ -229,7 +180,7 @@ export function createCommerceClient(options: CommerceClientOptions): CommerceCl
 
     regions: {
       list: (params: CommerceRegionListParams = {}) => {
-        const { init, timeoutMs, query } = splitOptions(params)
+        const { init, timeoutMs, query } = splitTransportOptions(params)
         return request<HttpTypes.StoreRegionListResponse>(
           "/store/regions",
           { ...init, query },
@@ -238,7 +189,7 @@ export function createCommerceClient(options: CommerceClientOptions): CommerceCl
       },
 
       getById: (id: string, params: CommerceRegionParams = {}) => {
-        const { init, timeoutMs, query } = splitOptions(params)
+        const { init, timeoutMs, query } = splitTransportOptions(params)
         return request<HttpTypes.StoreRegionResponse>(
           `/store/regions/${encodeURIComponent(id)}`,
           { ...init, query },

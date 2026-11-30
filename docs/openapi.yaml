@@ -1616,11 +1616,11 @@ paths:
       tags: [Store Content Banners]
       operationId: storeListBanners
       summary: Активные баннеры слота
-      description: 'placement обязателен. Серверный фильтр: is_active ∧ starts_at ≤ now ≤ ends_at (границы включительны, UTC; null — не ограничено). Баннер с недоступным изображением пропускается. Сортировка sortOrder ASC, slug ASC.'
+      description: 'placement — из закрытого набора слотов; без параметра — активные баннеры всех слотов (контракт ContentSource 7.8). Серверный фильтр: is_active ∧ starts_at ≤ now ≤ ends_at (границы включительны, UTC; null — не ограничено). Баннер с недоступным изображением пропускается. Сортировка sortOrder ASC, slug ASC. Ответ кешируется (Cache Module; TTL ограничен ближайшей границей расписания; инвалидация — события content.banner.*; 7.8).'
       security: []
       parameters:
         - $ref: '#/components/parameters/PublishableKey'
-        - { name: placement, in: query, required: true, schema: { type: string, enum: [home-top] } }
+        - { name: placement, in: query, required: false, schema: { type: string, enum: [home-top] } }
       responses:
         '200':
           description: Список DTO Banner

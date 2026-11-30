@@ -20,6 +20,9 @@ export default defineNuxtConfig({
     // Приватная часть — доступна только на сервере (Nitro).
     // Docker: NUXT_MEDUSA_URL=http://medusa:9000 (внутренний адрес Docker-сети).
     medusaUrl: "http://localhost:9000",
+    // Источник информационного контента (этап 7.8): local | medusa.
+    // Docker: NUXT_CONTENT_SOURCE ← CONTENT_SOURCE из корневого .env.
+    contentSource: "local",
     public: {
       // Публичная часть — доступна и на сервере, и в браузере.
       // Адрес Medusa для клиентских запросов (публичен по определению).

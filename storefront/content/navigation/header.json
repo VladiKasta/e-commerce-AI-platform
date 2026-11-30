@@ -1,0 +1,31 @@
+{
+  "location": "header",
+  "items": [
+    {
+      "label": "Каталог",
+      "url": "/catalog"
+    },
+    {
+      "label": "Доставка и оплата",
+      "url": "/delivery",
+      "children": [
+        {
+          "label": "Доставка",
+          "url": "/delivery"
+        },
+        {
+          "label": "Оплата",
+          "url": "/payment"
+        }
+      ]
+    },
+    {
+      "label": "Новости",
+      "url": "/news"
+    },
+    {
+      "label": "Контакты",
+      "url": "/contacts"
+    }
+  ]
+}

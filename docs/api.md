@@ -2061,7 +2061,7 @@ curl "http://localhost:9000/store/content/news/chernaya-pyatnitsa-v-demo-store" 
 
 ### 95. Рубрикатор новостей (Store)
 
-`GET /store/content/news-categories` · publishable key → `200` массив DTO `NewsCategory` `[{slug, title}]` — **только видимые**, сортировка `rank ASC, slug ASC`. DTO не содержит `id`/`is_visible`/`rank`.
+`GET /store/content/news-categories` · publishable key → `200` массив DTO `NewsCategory` `[{slug, title}]` — **только видимые**, сортировка `rank ASC, slug ASC`. DTO не содержит `id`/`is_visible`/`rank`. Ответ кешируется (Cache Module, инвалидация — `content.news-category.*`; 7.8).
 
 ```bash
 curl "http://localhost:9000/store/content/news-categories" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
@@ -2070,13 +2070,15 @@ curl "http://localhost:9000/store/content/news-categories" -H "x-publishable-api
 
 ### 96. Баннеры слота (Store)
 
-`GET /store/content/banners?placement=home-top` · publishable key · `placement` **обязателен** (закрытый набор слотов; пропуск → 400). Серверный фильтр: `is_active=true` ∧ `starts_at ≤ now` (null — не ограничено) ∧ `now ≤ ends_at` (null — не ограничено) — **границы включительны, UTC** (семантика 7.3–7.4; Scheduled Job не нужен — фильтр точен на каждом запросе). Ответ — массив DTO `Banner`; сортировка `sortOrder ASC, slug ASC`. Баннер с удаленным файлом изображения не показывается.
+`GET /store/content/banners?placement=home-top` · publishable key · `placement` — из закрытого набора слотов витрины; **без параметра — активные баннеры всех слотов** (аддитивное расширение 7.8: контракт ContentSource допускает запрос без слота, как локальный источник 7.2); значение вне набора → 400. Серверный фильтр: `is_active=true` ∧ `starts_at ≤ now` (null — не ограничено) ∧ `now ≤ ends_at` (null — не ограничено) — **границы включительны, UTC** (семантика 7.3–7.4; Scheduled Job не нужен — фильтр точен на каждом запросе). Ответ — массив DTO `Banner`; сортировка `sortOrder ASC, slug ASC`. Баннер с удаленным файлом изображения не показывается.
 
-Проверено живыми пробами: будущий баннер скрыт; действующий виден; истекший скрыт; отключенный скрыт; без расписания виден; баннер, начинающийся «сейчас» (граница), виден.
+**Кеш (7.8):** ответ кешируется в штатном Cache Module; TTL записи — `min(CONTENT_CACHE_TTL_SECONDS, время до ближайшей границы расписания любого баннера слота, включая будущие)` — появление/исчезновение баннера по расписанию происходит без события изменения модели, запись кеша истекает ровно к границе. Изменения баннеров инвалидируются подписчиком `content-events` по событиям `content.banner.*`. При недоступности Cache Module маршрут отвечает без кеша (fail-open).
+
+Проверено живыми пробами: будущий баннер скрыт; действующий виден; истекший скрыт; отключенный скрыт; без расписания виден; баннер, начинающийся «сейчас» (граница), виден; появление/исчезновение по расписанию — точно в границу (интеграционный тест 7.8, окно 3 с/9 с).
 
 ### 97. Навигация меню (Store)
 
-`GET /store/content/navigation/{location}` · publishable key · `location` ∈ `header|footer` (иначе 400) → DTO `SiteNavigation` `{location, items: [{label, url, children?}]}` — только видимые пункты, вложенность ≤ 1, сортировка `(sort_order, id)`; без `id`/`parent_id`/`sort_order`/`is_visible`.
+`GET /store/content/navigation/{location}` · publishable key · `location` ∈ `header|footer` (иначе 400) → DTO `SiteNavigation` `{location, items: [{label, url, children?}]}` — только видимые пункты, вложенность ≤ 1, сортировка `(sort_order, id)`; без `id`/`parent_id`/`sort_order`/`is_visible`. Ответ кешируется по location (Cache Module, инвалидация — `content.navigation-item.*`; 7.8).
 
 ```bash
 curl "http://localhost:9000/store/content/navigation/header" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
@@ -2085,7 +2087,7 @@ curl "http://localhost:9000/store/content/navigation/header" -H "x-publishable-a
 
 ### 98. Главная и настройки сайта (Store)
 
-`GET /store/content/home` → DTO `HomeContent` (hero с изображением по URL, блоки text/image/link; 404, если никогда не сохранялась). `GET /store/content/site-settings` → DTO `SiteSettings` (logo/favicon `{url, alt}`, contacts, hours, socials, legal, seo; 404, если не заданы). Оба — publishable key; адаптер 7.8 трактует 404 как `null` (семантика отсутствия файлов локального источника).
+`GET /store/content/home` → DTO `HomeContent` (hero с изображением по URL, блоки text/image/link; 404, если никогда не сохранялась). `GET /store/content/site-settings` → DTO `SiteSettings` (logo/favicon `{url, alt}`, contacts, hours, socials, legal, seo; 404, если не заданы). Оба — publishable key; адаптер 7.8 трактует 404 как `null` (семантика отсутствия файлов локального источника). Оба singleton-ответа кешируются (Cache Module, инвалидация — `content.content-home.*`/`content.site-settings.*`; 7.8); 404 «не настроено» не кешируется.
 
 ```bash
 curl "http://localhost:9000/store/content/home" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"

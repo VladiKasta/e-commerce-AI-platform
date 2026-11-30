@@ -113,14 +113,57 @@ describe("демонстрационные баннеры и контент гл
     ])
   })
 
-  it("контент главной: hero с медиа и два текстовых блока", async () => {
+  it("контент главной: hero с медиа, два текстовых блока и блок-ссылка", async () => {
     const home = await content.getHomeContent()
     expect(home).not.toBeNull()
     expect(home?.hero?.title).toBe("Demo Store")
     expect(home?.hero?.ctaUrl).toBe("/catalog")
     assertMediaExists(home?.hero?.image, "home.json")
-    expect(home?.blocks).toHaveLength(2)
-    expect(home?.blocks.every((block) => block.type === "text")).toBe(true)
+    expect(home?.blocks).toHaveLength(3)
+    expect(home?.blocks.filter((block) => block.type === "text")).toHaveLength(2)
+    const linkBlock = home?.blocks.find((block) => block.type === "link")
+    expect(linkBlock).toEqual({
+      type: "link",
+      label: "Новости магазина",
+      url: "/news",
+      note: "Акции, обновления и события",
+    })
+  })
+
+  it("демонстрационные меню навигации (паритет с seed Content Module)", async () => {
+    const header = await content.getNavigation("header")
+    expect(header).not.toBeNull()
+    expect(header?.location).toBe("header")
+    expect(header?.items.map((item) => item.label)).toEqual(["Каталог", "Доставка и оплата", "Новости", "Контакты"])
+    const delivery = header?.items.find((item) => item.label === "Доставка и оплата")
+    expect(delivery?.children?.map((child) => child.label)).toEqual(["Доставка", "Оплата"])
+
+    const footer = await content.getNavigation("footer")
+    expect(header, "файл navigation/header.json").not.toBeNull()
+    expect(footer?.location).toBe("footer")
+    expect(footer?.items[0]?.label).toBe("Информация")
+    expect(footer?.items[0]?.children?.map((child) => child.label)).toEqual([
+      "О компании",
+      "Политика конфиденциальности",
+    ])
+  })
+
+  it("демонстрационные настройки сайта: презентационные поля и глобальные SEO-шаблоны", async () => {
+    const settings = await content.getSiteSettings()
+    expect(settings).not.toBeNull()
+    assertMediaExists(settings?.logo, "site-settings.json")
+    expect(settings?.contacts?.email).toBe("info@example.com")
+    expect(settings?.hours).toContain("10:00")
+    expect(settings?.socials).toEqual([{ platform: "telegram", url: "https://t.me/example" }])
+    expect(settings?.seo?.metaTitleTemplate).toBe("%s — Demo Store")
+    expect(JSON.stringify(settings).toLowerCase()).not.toContain("secret")
+  })
+
+  it("баннеры содержат подписи кнопок (аддитивные поля 7.8)", async () => {
+    const fixedNow = createLocalContentSource({ contentDir, now: () => new Date("2026-11-25T12:00:00Z") })
+    const banners = await fixedNow.getBanners({ placement: "home-top" })
+    expect(banners.find((b) => b.slug === "black-friday")?.linkLabel).toBe("Смотреть акцию")
+    expect(banners.find((b) => b.slug === "express-delivery")?.linkLabel).toBe("Условия доставки")
   })
 
   it("все локальные медиа контента физически поставляются", async () => {

@@ -25,9 +25,6 @@ const baseUrl =
 
 const adminEmail = process.env.ADMIN_EMAIL
 const adminPassword = process.env.ADMIN_PASSWORD
-const publishableKey =
-  process.env.NUXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY ??
-  process.env.MEDUSA_PUBLISHABLE_KEY
 
 const run = `spec77-${Date.now()}`
 

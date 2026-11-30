@@ -330,9 +330,14 @@ describe("Store API контента: расписание баннеров (UTC
     expected.push(`${run}boundary`)
   })
 
-  it("placement обязателен → 400 без него", async () => {
-    const res = await storeFetch("/store/content/banners")
-    expect(res.status).toBe(400)
+  it("placement опционален; неизвестный слот → 400 (закрытый набор)", async () => {
+    // Этап 7.8: без placement — активные баннеры всех слотов (контракт
+    // ContentSource, семантика локального источника 7.2); значение вне
+    // закрытого набора по-прежнему 400.
+    const all = await storeFetch("/store/content/banners")
+    expect(all.status).toBe(200)
+    const invalid = await storeFetch("/store/content/banners?placement=sidebar")
+    expect(invalid.status).toBe(400)
   })
 
   it("видимы только активные баннеры в окне показа (будущий/истекший/отключенный скрыты)", async () => {

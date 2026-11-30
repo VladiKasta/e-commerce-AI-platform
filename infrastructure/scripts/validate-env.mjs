@@ -282,6 +282,31 @@ if (seedDemoData && !["true", "false"].includes(seedDemoData)) {
   errors.push(`SEED_DEMO_DATA должен быть true или false, получено: "${seedDemoData}"`)
 }
 
+// ── Контент (этап 7.8) ─────────────────────────────────────────────────
+// Источник информационного контента витрины и TTL кеша публичных DTO.
+const contentSource = (config.CONTENT_SOURCE ?? "local").trim().toLowerCase()
+if (contentSource === "") {
+  warnings.push("CONTENT_SOURCE пуст — используется источник local (по умолчанию)")
+} else if (!["local", "medusa"].includes(contentSource)) {
+  errors.push(
+    `CONTENT_SOURCE должен быть "local" или "medusa", получено: "${config.CONTENT_SOURCE}"`
+  )
+}
+if (contentSource === "medusa" && publishableKey === "") {
+  errors.push(
+    "CONTENT_SOURCE=medusa требует publishable API key (MEDUSA_PUBLISHABLE_KEY пуст — выполните make init/seed или используйте CONTENT_SOURCE=local)"
+  )
+}
+const contentCacheTtl = config.CONTENT_CACHE_TTL_SECONDS?.trim() ?? "60"
+if (contentCacheTtl !== "") {
+  const ttl = Number.parseInt(contentCacheTtl, 10)
+  if (Number.isNaN(ttl) || ttl < 0 || ttl > 86400) {
+    errors.push(
+      `CONTENT_CACHE_TTL_SECONDS должен быть целым числом секунд 0–86400, получено: "${config.CONTENT_CACHE_TTL_SECONDS}"`
+    )
+  }
+}
+
 // ── Платежи (этап 6.2) ────────────────────────────────────────────────
 // Демо-провайдер фиктивной онлайн-оплаты регистрируется только вне
 // production (решение №41): там ему нужен секрет HMAC webhook-а.

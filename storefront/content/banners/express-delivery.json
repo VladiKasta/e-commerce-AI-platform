@@ -8,6 +8,7 @@
     "height": 300
   },
   "linkUrl": "/delivery",
+  "linkLabel": "Условия доставки",
   "placement": "home-top",
   "sortOrder": 2
 }

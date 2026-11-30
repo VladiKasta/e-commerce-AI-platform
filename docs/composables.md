@@ -6,7 +6,7 @@
 - серверные секреты не используются; браузеру доступны только `runtimeConfig.public` и publishable API key;
 - composables не зависят от UI-библиотек.
 
-> **Контракты composables этапа 9** (`useAuth`, `useCustomer`, `useOrders`, `useOrderTracking`, `useCart`, `useCheckout`, `usePayment`, `useShipping`) зафиксированы приемками этапов 5.4 и 6.6 — см. раздел [«Контракты composables этапа 9»](#контракты-composables-этапа-9-зафиксированы) ниже; детальные контракты — [docs/auth.md](auth.md), раздел «Контракты composables этапа 9», и [docs/shipping.md](shipping.md), раздел «Требования к будущим composables этапа 9». Реализация — этап 9 (не раньше); на этапах 4–8 composables корзины/checkout/платежей/доставки/заказов не реализуются (Backend First, Frontend Last).
+> **Контракты composables этапа 9** (`useAuth`, `useCustomer`, `useOrders`, `useOrderTracking`, `useCart`, `useCheckout`, `usePayment`, `useShipping`) зафиксированы приемками этапов 5.4 и 6.6 — см. раздел [«Контракты composables этапа 9»](#контракты-composables-этапа-9-зафиксированы) ниже; детальные контракты — [docs/auth.md](auth.md), раздел «Контракты composables этапа 9», и [docs/shipping.md](shipping.md), раздел «Требования к будущим composables этапа 9». **Контракты контент-composables** (`useContent`, `useNews`, `useBanners`, `useHomeContent`, `useNavigation`, `useSiteSettings`, `useSeoContent`) зафиксированы этапом 7.8 — см. раздел [«Контракты контент-composables этапа 9 (зафиксированы этапом 7.8)»](#контракты-контент-composables-этапа-9-зафиксированы-этапом-78) ниже. Реализация — этап 9 (не раньше); на этапах 4–8 composables корзины/checkout/платежей/доставки/заказов/контента не реализуются (Backend First, Frontend Last).
 
 ---
 
@@ -36,6 +36,52 @@
 | **`useOrderTracking()`** | `tracking(orderId)` | `{order_id, fulfillments[]}` (status, даты, items[], labels[]) | право доступа — то же, что `useOrders().get` (JWT владельца или серверный `x-cart-id` гостя); статус показывает поле `status` маршрута (витрина не вычисляет его сама); `tracking_url` кликабельна только при не-`null`; внутренние данные отгрузок маршрутом не возвращаются; контракт — [docs/shipping.md](shipping.md) |
 
 Детали по каждому (реализуемые API-маршруты, тела, обработка ошибок) — [docs/auth.md](auth.md) и [docs/shipping.md](shipping.md); последовательность checkout — [docs/checkout.md](checkout.md).
+
+## Контракты контент-composables этапа 9 (зафиксированы этапом 7.8)
+
+Зафиксированы приемкой 7.8. Поверхность — тонкая: ВСЕ данные идут через серверный контракт `ContentSource` (`getContentSource()`; источники — `CONTENT_SOURCE=local|medusa`, [docs/content.md](content.md)); composables не знают, откуда пришел контент, и не реализуют собственных HTTP-запросов. Реализация — этап 9; сейчас это **требования к будущему коду, не существующий API**.
+
+### Общие требования (все контент-composables)
+
+- **Транспорт**: server-only `getContentSource()` (Nitro; приватный `runtimeConfig.contentSource`); SSR-выборка через `useAsyncData` — данные попадают в payload, после hydration повторных запросов нет; запросов из браузера к Store API контента нет (адрес Medusa внутренний, publishable key не расходуется на клиентский контент).
+- **Состояния**: `data` (DTO | null), `pending`, `error` (сериализуемый снимок `ContentSourceError`: `kind` + безопасное сообщение); «пусто» — самостоятельное состояние (`data === null` или `items.length === 0`), не ошибка.
+- **404-семантика**: `null` от источника = материала нет — страница отвечает 404 (createError), не является ошибкой источника.
+- **503-семантика**: `ContentSourceError` `unavailable`/`timeout` → обязательный контент (страница, новость, главная) — `createError({ statusCode: 503, statusMessage: "content_unavailable" })`; необязательные блоки (баннеры, меню, настройки) — контролируемая деградация (блок скрыт, страница работает), ни в каком состоянии демонстрационный контент не подставляется.
+- **Кеш**: composables кеша не добавляют — единственный уровень (Cache Module Medusa, TTL/инвалидация — [docs/content.md](content.md)); ключи `useAsyncData` включают slug/параметры.
+
+| Composable | Назначение | Методы (вход → выход) | Ключевые контракты |
+|---|---|---|---|
+| **`useContent()`** | Информационные страницы | `getPage(slug)` → `{ page: ContentPage \| null, pending, error }`; `listPages({ limit?, offset? })` → `PaginatedContent<ContentPage>` | null → 404 маршрута; `body` рендерится ТОЛЬКО конвейером `renderMarkdown` (несанифицированный HTML в `v-html` не передается); SEO-поля (`seo.metaTitle/metaDescription/h1/ogImage/canonicalUrl/robots*`) — в `useSeoContent`; будущий `template` страницы — этап 7.9 (аддитивное поле DTO, витрина выбирает компонент по зарегистрированному идентификатору) |
+| **`useNews()`** | Новости и рубрикатор | `getArticle(slug)` → `NewsArticle \| null`; `list({ limit?, offset?, category? })` → `PaginatedContent<NewsArticle>`; `categories()` → `NewsCategory[]` | null → 404; анонс при отсутствии `excerpt` — из `body` (клиентская обрезка до рендера); фильтр по slug скрытой рубрики легален (новости возвращаются, рубрика не раскрывается — семантика источника) |
+| **`useBanners()`** | Баннеры слота | `list({ placement })` → `Banner[]` | необязательный блок: ошибки источника → деградация (пустой список), не 503; расписание/активность уже отфильтрованы источником; мобильное изображение — по media-query витрины |
+| **`useHomeContent()`** | Контент главной | `get()` → `HomeContent \| null` | null → витрина показывает дефолтную главную без контентных блоков (не 404); блоки закрытого набора text/image/link рендерятся явно по `type` |
+| **`useNavigation()`** | Меню шапки/подвала | `get(location: "header" \| "footer")` → `SiteNavigation \| null` | необязательный блок: null/ошибка → меню не выводится, страница работает; `children` — один уровень |
+| **`useSiteSettings()`** | Глобальные настройки | `get()` → `SiteSettings \| null` | необязательный блок; отображаемое имя магазина — из `useStore()` (Store Module), не из настроек контента; `seo.metaTitleTemplate`/`metaDescription`/`ogImage` — наследуемые глобальные SEO-шаблоны |
+| **`useSeoContent()`** | SEO-метаданные любой контентной страницы | `compose({ title?, seo?, global? })` → готовые мета (`useHead`): metaTitle (шаблон `%s` из настроек), metaDescription, h1, canonicalUrl, robots, OG-image | приоритет: индивидуальные `seo` записи → глобальные шаблоны настроек сайта; h1 отсутствует → название материала; контент коммерческих сущностей (этап 8, `metadata.seo`) — тем же composable по тому же формату |
+
+### Пример использования (этап 9–10)
+
+```vue
+<script setup lang="ts">
+// страница /pages/[slug].vue (универсальный маршрут — этап 10)
+const { getPage } = useContent()
+const { data: page, pending, error } = await getPage(route.params.slug)
+
+if (error.value?.kind === "unavailable" || error.value?.kind === "timeout") {
+  throw createError({ statusCode: 503, statusMessage: "content_unavailable" })
+}
+if (page.value === null) {
+  throw createError({ statusCode: 404, statusMessage: "Страница не найдена" })
+}
+const { compose } = useSeoContent()
+compose({ title: page.value.title, seo: page.value.seo })
+</script>
+
+<template>
+  <!-- body рендерится только безопасным конвейером (marked + sanitize-html) -->
+  <div v-html="renderedBody" />
+</template>
+```
 
 ---
 

@@ -34,10 +34,14 @@ export const StoreListContentNewsParams = z
 
 export type StoreListContentNewsParamsType = z.infer<typeof StoreListContentNewsParams>
 
-/** GET /store/content/banners — placement обязателен (набор слотов закрыт). */
+/**
+ * GET /store/content/banners — placement из закрытого набора слотов;
+ * без параметра — активные баннеры всех слотов (контракт ContentSource 7.8,
+ * семантика локального источника 7.2).
+ */
 export const StoreListBannersParams = z
   .object({
-    placement: z.enum(BannerPlacements),
+    placement: z.enum(BannerPlacements).optional(),
   })
   .strict()
 

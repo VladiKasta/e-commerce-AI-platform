@@ -41,22 +41,28 @@ Helpers и fixtures централизованно НЕ вынесены: каж
 
 ```text
 storefront/tests/
-├── unit/         (14 файлов) — без Medusa: чистые функции, собственные модули
+├── unit/  (19 файлов) — без Medusa: чистые функции, собственные модули
 │   commerce-client / commerce-error / format-price / product-price — фасад витрины
 │   payment-providers — контракты демо-провайдеров, HMAC-webhook, production-глушилка
 │   search-documents / search-reconcile / search-meilisearch-unavailable — поисковый слой
-│   content-local-source / content-demo — локальный источник контента и демо-набор (этап 7.2)
+│   content-local-source / content-demo — локальный источник контента и демо-набор (этап 7.2, расширен 7.8)
+│   content-local-extensions — навигация/настройки/поля баннеров/блоки главной локального источника (7.8)
+│   content-source-resolve — выбор источника CONTENT_SOURCE, контракт фабрики (7.8)
+│   content-medusa-source — контракт MedusaContentSource на заглушке транспорта (7.8)
+│   content-store-cache — обертка кеша Store API контента, fail-open, TTL расписания (7.8)
 │   rich-text-roundtrip — round-trip контракт редактора: диалект, идемпотентность, серверная валидация 7.5 (этап 7.6)
 │   markdown-render — единый безопасный конвейер Markdown → HTML: диалект + XSS fixtures (этап 7.6)
 │   content-module-validation — серверная валидация Medusa Content Module (7.4, усилена 7.5)
 │   content-admin-form — чистые помощники форм Admin UI контента: slug/даты/состояние баннеров/порядок/сериализация (этап 7.7)
-├── integration/  (18 файлов) — живая Medusa: Store/Admin API, Mailpit
+├── integration/  (20 файлов) — живая Medusa: Store/Admin API, Mailpit
     store-api, store-cart-checkout, store-shipping, store-payment-providers,
     store-order-notifications, store-order-tracking, store-auth-customers,
     store-auth-security, store-auth-ratelimit, store-auth-notifications,
     catalog-search, search-reconcile, search-sync-events, admin-attributes,
     admin-content, store-content, admin-uploads-security,
-    admin-content-ui-contract
+    admin-content-ui-contract,
+    content-medusa-adapter — приемочный сценарий этапа 7.8 через MedusaContentSource на живой Medusa,
+    store-content-cache — кеш/инвалидация/расписание баннеров Store API контента (7.8)
 ```
 
 | Файл | Тип | Что проверяет | Чей код |
@@ -73,6 +79,10 @@ storefront/tests/
 | unit/content-demo | unit | Поставляемый демо-набор контента: read-only проверка записей, черновика, медиа и согласованности с демо-способами backend | собственные данные |
 | unit/content-module-validation | unit | Серверная валидация Content Module (этап 7.4, усилена 7.5): slug/зарезервированные имена, Markdown без HTML и с безопасными ссылками внутри, protocol-relative URL и управляющие символы, расписание баннеров, SEO-контракт (пары ogFileId+alt), блоки главной, навигация, публичные настройки (импорт реального кода модуля из backend) | собственный модуль |
 | unit/content-admin-form | unit | Чистые помощники форм Admin UI контента (этап 7.7): транслитерация slug, вычисляемое состояние баннеров, локальное время ↔ UTC, дерево/порядок навигации, сериализация форм в тела Admin API (null-очистка), SEO-форма (импорт реального кода из backend) | собственный UI-слой |
+| unit/content-local-extensions | unit | Расширения локального источника (7.8): меню навигации (location, один уровень, безопасные URL, отсутствие файла → null), настройки сайта (презентационные поля, секреты отвергаются), мобильные изображения/текст/подпись баннеров, блоки главной image/link (изолированные fixtures) | собственный источник |
+| unit/content-source-resolve | unit | Выбор источника `CONTENT_SOURCE` (7.8): local/medusa, регистронезависимость, понятная ошибка конфигурации, требование publishable key, методная поверхность контракта | собственная фабрика |
+| unit/content-medusa-source | unit | Контракт MedusaContentSource (7.8) на заглушке транспорта: DTO-отображение, 404 → null, сеть/таймаут/400/некорректное тело → типизированные ошибки, предвалидация slug, нормализация пагинации/фильтров | собственный адаптер |
+| unit/content-store-cache | unit | Обертка кеша Store API контента (7.8, импорт реального кода backend): попадание/промах/запись конверта, fail-open при отказе Cache Module, TTL границ расписания баннеров, карта инвалидации | собственный кеш-слой |
 | unit/rich-text-roundtrip | unit | Round-trip контракт редактора (этап 7.6): поддерживаемые узлы Tiptap без потерь, идемпотентность повторного открытия, round-trip вывод валидируется серверными схемами 7.5, демо-контент, голые email не превращаются в mailto | собственная конфигурация |
 | unit/markdown-render | unit | Единый безопасный конвейер Markdown → HTML (этап 7.6): рендер диалекта, XSS fixtures (javascript:/data:/vbscript:, entities, protocol-relative, event handlers, script/iframe, inline styles), детерминированность SSR | собственный конвейер |
 | integration/store-api | интегр. | Контракт штатного Store API (products/regions/categories/collections), на который опирается витрина | контракт зависимости |
@@ -93,6 +103,8 @@ storefront/tests/
 | integration/store-content | интегр. | Store API контента (этап 7.5): только опубликованное, байт-в-байт одинаковый 404 (черновик/снятие/удаление), невозможность обхода фильтров, скрытая рубрика (доступ без раскрытия), расписание баннеров (границы UTC), DTO-проекция (медиа по URL, без `file_id` и служебных полей), publishable key обязателен | собственный модуль |
 | integration/admin-uploads-security | интегр. | Серверная защита Upload API (этап 7.6): валидные JPEG/PNG/WebP (включая сценарий изображений товаров), поддельный MIME/EXE и SVG → 400, лимиты размера/количества, управляющие символы в имени, guard удаления — 409 для используемых контентом (file_id и URL в Markdown), физическое удаление свободного файла, демо-SVG seed остаются доступны | собственные middleware |
 | integration/admin-content-ui-contract | интегр. | Контракт Admin UI контента (этап 7.7): null-очистка полей новости/баннера/настроек (null ≠ undefined, пары file_id+alt вместе), favicon_alt хранится и возвращается (дефект 7.5 исправлен), редакционная дата published_at фиксируется первой публикацией; singleton настроек восстанавливается в afterAll | собственный модуль + UI-контракт |
+| integration/content-medusa-adapter | интегр. | Приемочный сценарий этапа 7 через MedusaContentSource на живой Medusa (7.8): черновик → null, публикация → DTO, безопасный Markdown-рендер, правка отражается, снятие/удаление без устаревшего ответа, пагинация, фильтр рубрики, баннеры (mobile/linkLabel), меню/настройки/главная; баннеры — полингом (кеш + инвалидация) | собственный адаптер |
+| integration/store-content-cache | интегр. | Кеш публичного контента Store API (7.8): событийная инвалидация навигации (создание/удаление пункта) и настроек (правка/восстановление), расписание баннеров через кеш (появление/исчезновение точно по границе без события модели), мгновенная публикация/снятие страницы (маршруты по slug не кешируются) | собственный кеш-слой |
 
 Аудит 6.5 (все 22 файла): удалять/объединять нечего — каждый файл закрывает отдельную доменную область; дублирования внутренних тестов Medusa нет (штатные маршруты покрыты только как контракты/критические сценарии витрины). Обоснования — в [PROGRESS.md](PROGRESS.md), этап 6.5.
 
@@ -225,7 +237,7 @@ afterAll(async () => {
 Ключевые приемы:
 
 - **Гостевой доступ к заказу**: заголовок `x-cart-id` (proof модели 5.2.1); Store API заказа без proof — 404.
-- **Полинг асинхронных операций** (webhook delay, письма): helper `waitForStatus`/`waitForLetters` с ограниченным числом попыток и явным таймаутом теста (`it(..., 60_000)`).
+- **Полинг асинхронных операций** (webhook delay, письма, инвалидация кеша контента по событиям `content.*`): helper `waitForStatus`/`waitForLetters` с ограниченным числом попыток и явным таймаутом теста (`it(..., 60_000)`) — события доставляются асинхронно (Event Bus Redis), мгновенная инвалидация не проверяется и не обещается.
 - **Уникальные данные прогона** — см. [Fixtures](#fixtures-и-очистка-данных).
 - **Тайминги**: `webhook_delay` демо-провайдера — 1 с; после webhook-а ждите статус полингом, не фиксированной паузой.
 

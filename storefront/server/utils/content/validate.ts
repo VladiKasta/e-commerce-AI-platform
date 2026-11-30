@@ -19,8 +19,10 @@ import type {
   ContentSeo,
   HomeContent,
   HomeHero,
+  NavItem,
   NewsArticle,
   NewsCategory,
+  SiteSettings,
 } from "#shared/types/content"
 
 /** Ошибка одного файла контента: загрузчик пропускает файл с диагностикой. */
@@ -294,7 +296,10 @@ const BANNER_KEYS = [
   "slug",
   "title",
   "image",
+  "mobileImage",
+  "text",
   "linkUrl",
+  "linkLabel",
   "placement",
   "sortOrder",
   "draft",
@@ -318,8 +323,14 @@ export function validateBanner(data: unknown, relPath: string): ContentRecord<Ba
   }
   const title = optionalString(record, "title", relPath)
   if (title !== undefined) banner.title = title
+  const mobileImage = optionalMedia(record, "mobileImage", relPath)
+  if (mobileImage !== undefined) banner.mobileImage = mobileImage
+  const text = optionalString(record, "text", relPath)
+  if (text !== undefined) banner.text = text
   const linkUrl = optionalUrl(record, "linkUrl", relPath)
   if (linkUrl !== undefined) banner.linkUrl = linkUrl
+  const linkLabel = optionalString(record, "linkLabel", relPath)
+  if (linkLabel !== undefined) banner.linkLabel = linkLabel
   const sortOrder = record.sortOrder
   if (sortOrder !== undefined) {
     if (typeof sortOrder !== "number" || !Number.isInteger(sortOrder)) {
@@ -370,17 +381,186 @@ export function validateHomeContent(data: unknown, relPath: string): HomeContent
   const blocks: HomeContent["blocks"] = rawBlocks.map((block, index) => {
     const where = `${relPath}.blocks[${index}]`
     const blockRecord = asRecord(block, where)
-    assertAllowedKeys(blockRecord, ["type", "heading", "text"], where)
-    if (blockRecord.type !== "text") {
-      throw new ContentFileError(`${where}: "type" должен быть "text" (другие блоки не поддерживаются)`)
+    if (blockRecord.type === "text") {
+      assertAllowedKeys(blockRecord, ["type", "heading", "text"], where)
+      const heading = optionalString(blockRecord, "heading", where)
+      const text = requiredString(blockRecord, "text", where)
+      return { type: "text", ...(heading !== undefined ? { heading } : {}), text }
     }
-    const heading = optionalString(blockRecord, "heading", where)
-    const text = requiredString(blockRecord, "text", where)
-    return { type: "text", ...(heading !== undefined ? { heading } : {}), text }
+    if (blockRecord.type === "image") {
+      // Изображение-блок без доступного файла не показывается — но файл
+      // обязан существовать и быть корректным медиа (единый DTO с Medusa).
+      assertAllowedKeys(blockRecord, ["type", "image", "url", "caption"], where)
+      const imageBlock: Extract<HomeContent["blocks"][number], { type: "image" }> = {
+        type: "image",
+        image: parseMedia(blockRecord.image, `${where}.image`),
+      }
+      const url = optionalUrl(blockRecord, "url", where)
+      if (url !== undefined) imageBlock.url = url
+      const caption = optionalString(blockRecord, "caption", where)
+      if (caption !== undefined) imageBlock.caption = caption
+      return imageBlock
+    }
+    if (blockRecord.type === "link") {
+      assertAllowedKeys(blockRecord, ["type", "label", "url", "note"], where)
+      const linkBlock: Extract<HomeContent["blocks"][number], { type: "link" }> = {
+        type: "link",
+        label: requiredString(blockRecord, "label", where),
+        url: optionalUrl(blockRecord, "url", where) ?? "",
+      }
+      if (linkBlock.url === "") {
+        throw new ContentFileError(`${where}: поле "url" обязательно и должно быть http(s)-URL или путем от корня сайта`)
+      }
+      const note = optionalString(blockRecord, "note", where)
+      if (note !== undefined) linkBlock.note = note
+      return linkBlock
+    }
+    throw new ContentFileError(`${where}: "type" должен быть "text", "image" или "link"`)
   })
   const home: HomeContent = { blocks }
   if ("hero" in record) home.hero = parseHero(record.hero, relPath)
   return home
+}
+
+// ── Навигация (этап 7.8; DTO SiteNavigation, один уровень вложенности) ─────
+
+const NAV_ITEM_KEYS = ["label", "url", "children"] as const
+
+function parseNavItem(value: unknown, where: string, depth: number): NavItem {
+  const record = asRecord(value, where)
+  assertAllowedKeys(record, NAV_ITEM_KEYS, where)
+  const item: NavItem = {
+    label: requiredString(record, "label", where),
+    url: optionalUrl(record, "url", where) ?? "",
+  }
+  if (item.url === "") {
+    throw new ContentFileError(`${where}: поле "url" обязательно и должно быть http(s)-URL или путем от корня сайта`)
+  }
+  if ("children" in record) {
+    if (!Array.isArray(record.children)) {
+      throw new ContentFileError(`${where}: поле "children" должно быть массивом`)
+    }
+    if (depth >= 1) {
+      throw new ContentFileError(`${where}: подпункты допустимы только у пунктов верхнего уровня (один уровень вложенности)`)
+    }
+    item.children = record.children.map((child, index) =>
+      parseNavItem(child, `${where}.children[${index}]`, depth + 1)
+    )
+  }
+  return item
+}
+
+export const NAVIGATION_LOCATIONS = ["header", "footer"] as const
+
+/**
+ * Меню навигации: `navigation/header.json` / `navigation/footer.json`.
+ * Формат — `{ location, items }` (DTO SiteNavigation); `location` обязан
+ * совпадать с каталогом, в котором лежит файл.
+ */
+export function validateNavigation(
+  data: unknown,
+  relPath: string,
+  location: (typeof NAVIGATION_LOCATIONS)[number]
+): { location: (typeof NAVIGATION_LOCATIONS)[number]; items: NavItem[] } {
+  const record = asRecord(data, relPath)
+  assertAllowedKeys(record, ["location", "items"], relPath)
+  if (record.location !== location) {
+    throw new ContentFileError(`${relPath}: location "${String(record.location)}" не совпадает с расположением файла (ожидается "${location}")`)
+  }
+  if (!("items" in record)) {
+    throw new ContentFileError(`${relPath}: обязательное поле "items" отсутствует (можно пустым массивом)`)
+  }
+  if (!Array.isArray(record.items)) {
+    throw new ContentFileError(`${relPath}: поле "items" должно быть массивом`)
+  }
+  return {
+    location,
+    items: record.items.map((item, index) => parseNavItem(item, `${relPath}.items[${index}]`, 0)),
+  }
+}
+
+// ── Настройки сайта (этап 7.8; DTO SiteSettings — только презентационные поля) ──
+
+const SITE_SETTINGS_KEYS = ["logo", "favicon", "contacts", "hours", "socials", "legal", "seo"] as const
+
+/**
+ * Глобальные настройки сайта: `site-settings.json`. Секреты исключены схемой
+ * (как и в серверной схеме Content Module 7.5): только презентационные поля.
+ */
+export function validateSiteSettings(data: unknown, relPath: string): SiteSettings {
+  const record = asRecord(data, relPath)
+  assertAllowedKeys(record, SITE_SETTINGS_KEYS, relPath)
+  const settings: SiteSettings = {}
+
+  const logo = optionalMedia(record, "logo", relPath)
+  if (logo !== undefined) settings.logo = logo
+  const favicon = optionalMedia(record, "favicon", relPath)
+  if (favicon !== undefined) settings.favicon = favicon
+
+  if ("contacts" in record) {
+    const contactsRecord = asRecord(record.contacts, `${relPath}.contacts`)
+    assertAllowedKeys(contactsRecord, ["phone", "email", "address"], `${relPath}.contacts`)
+    const contacts: SiteSettings["contacts"] = {}
+    const phone = optionalString(contactsRecord, "phone", `${relPath}.contacts`)
+    if (phone !== undefined) contacts.phone = phone
+    const email = optionalString(contactsRecord, "email", `${relPath}.contacts`)
+    if (email !== undefined) contacts.email = email
+    const address = optionalString(contactsRecord, "address", `${relPath}.contacts`)
+    if (address !== undefined) contacts.address = address
+    settings.contacts = contacts
+  }
+
+  const hours = optionalString(record, "hours", relPath)
+  if (hours !== undefined) settings.hours = hours
+
+  if ("socials" in record) {
+    if (!Array.isArray(record.socials)) {
+      throw new ContentFileError(`${relPath}: поле "socials" должно быть массивом`)
+    }
+    settings.socials = record.socials.map((social, index) => {
+      const where = `${relPath}.socials[${index}]`
+      const socialRecord = asRecord(social, where)
+      assertAllowedKeys(socialRecord, ["platform", "url"], where)
+      const url = optionalUrl(socialRecord, "url", where) ?? ""
+      if (url === "") {
+        throw new ContentFileError(`${where}: поле "url" обязательно и должно быть http(s)-URL или путем от корня сайта`)
+      }
+      return {
+        platform: requiredString(socialRecord, "platform", where),
+        url,
+      }
+    })
+  }
+
+  if ("legal" in record) {
+    const legalRecord = asRecord(record.legal, `${relPath}.legal`)
+    assertAllowedKeys(legalRecord, ["legalName", "legalAddress", "inn", "note"], `${relPath}.legal`)
+    const legal: NonNullable<SiteSettings["legal"]> = {}
+    const legalName = optionalString(legalRecord, "legalName", `${relPath}.legal`)
+    if (legalName !== undefined) legal.legalName = legalName
+    const legalAddress = optionalString(legalRecord, "legalAddress", `${relPath}.legal`)
+    if (legalAddress !== undefined) legal.legalAddress = legalAddress
+    const inn = optionalString(legalRecord, "inn", `${relPath}.legal`)
+    if (inn !== undefined) legal.inn = inn
+    const note = optionalString(legalRecord, "note", `${relPath}.legal`)
+    if (note !== undefined) legal.note = note
+    settings.legal = legal
+  }
+
+  if ("seo" in record) {
+    const seoRecord = asRecord(record.seo, `${relPath}.seo`)
+    assertAllowedKeys(seoRecord, ["metaTitleTemplate", "metaDescription", "ogImage"], `${relPath}.seo`)
+    const seo: NonNullable<SiteSettings["seo"]> = {}
+    const metaTitleTemplate = optionalString(seoRecord, "metaTitleTemplate", `${relPath}.seo`)
+    if (metaTitleTemplate !== undefined) seo.metaTitleTemplate = metaTitleTemplate
+    const metaDescription = optionalString(seoRecord, "metaDescription", `${relPath}.seo`)
+    if (metaDescription !== undefined) seo.metaDescription = metaDescription
+    const ogImage = optionalMedia(seoRecord, "ogImage", `${relPath}.seo`)
+    if (ogImage !== undefined) seo.ogImage = ogImage
+    settings.seo = seo
+  }
+
+  return settings
 }
 
 // ── Параметры list-методов ───────────────────────────────────────────────────

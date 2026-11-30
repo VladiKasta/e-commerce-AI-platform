@@ -1,0 +1,30 @@
+{
+  "logo": {
+    "url": "/content/hero-main.svg",
+    "alt": "Логотип Demo Store",
+    "width": 1200,
+    "height": 400
+  },
+  "contacts": {
+    "phone": "+7 (000) 000-00-00",
+    "email": "info@example.com",
+    "address": "г. Москва, ул. Примерная, 1"
+  },
+  "hours": "Ежедневно с 10:00 до 20:00",
+  "socials": [
+    {
+      "platform": "telegram",
+      "url": "https://t.me/example"
+    }
+  ],
+  "legal": {
+    "legalName": "ООО «Ромашка» (демо)",
+    "legalAddress": "г. Москва, ул. Примерная, 1 (демонстрационный адрес)",
+    "inn": "0000000000 (демо)",
+    "note": "Демонстрационные реквизиты Starter Kit — замените данными вашего магазина."
+  },
+  "seo": {
+    "metaTitleTemplate": "%s — Demo Store",
+    "metaDescription": "Демонстрационный интернет-магазин на eCommerce Starter Kit."
+  }
+}

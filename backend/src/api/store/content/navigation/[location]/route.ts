@@ -1,6 +1,7 @@
 import type { MedusaResponse, MedusaStoreRequest } from "@medusajs/framework/http"
 import { MedusaError } from "@medusajs/framework/utils"
 import { NavigationLocations } from "../../../../../modules/content"
+import { cachedResponse, contentCacheKeys, contentCacheTtlSeconds } from "../../cache"
 import {
   projectNavigationTree,
   resolveContentService,
@@ -14,6 +15,11 @@ import type { StoreSiteNavigation } from "../../../../../types/content-api"
  * (sort_order, id). Ответ — DTO SiteNavigation контракта витрины:
  * { location, items: [{ label, url, children? }] } — без id, parent_id
  * и служебных полей. Неизвестное расположение — 400 (набор закрыт).
+ *
+ * Кеш (7.8): меню читается на каждом рендере витрины (шапка/подвал);
+ * инвалидация — подписчик content-events по событиям
+ * content.navigation-item.* (оба ключа: payload события не содержит
+ * расположение пункта). Пустое меню кешируется как легальное состояние.
  */
 export async function GET(
   req: MedusaStoreRequest,
@@ -28,12 +34,19 @@ export async function GET(
   }
 
   const service = resolveContentService(req.scope)
-  const tree = (await service.listNavigation(location, {
-    visibleOnly: true,
-  })) as Array<Record<string, unknown>>
+  const navigation = await cachedResponse(
+    req.scope,
+    contentCacheKeys.navigation(location),
+    contentCacheTtlSeconds(),
+    async () => ({
+      location: location as StoreSiteNavigation["location"],
+      items: projectNavigationTree(
+        (await service.listNavigation(location, {
+          visibleOnly: true,
+        })) as Array<Record<string, unknown>>
+      ),
+    })
+  )
 
-  res.json({
-    location: location as StoreSiteNavigation["location"],
-    items: projectNavigationTree(tree),
-  })
+  res.json(navigation)
 }

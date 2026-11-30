@@ -77,6 +77,15 @@
 | `UPLOAD_MAX_FILE_SIZE_MB` | `10` | нет | private | Максимальный размер одного загружаемого файла (МБ). |
 | `UPLOAD_MAX_FILES_PER_REQUEST` | `10` | нет | private | Максимальное количество файлов в одном запросе загрузки. |
 
+## Контент (этап 7.8)
+
+Источник информационного контента витрины и TTL кеша публичных DTO Store API. Архитектура двух равноправных источников (решение №47), единый контракт `ContentSource`, кеш и инвалидация — [docs/content.md](content.md); переменные передаются: `CONTENT_SOURCE` → compose `NUXT_CONTENT_SOURCE` → приватный `runtimeConfig.contentSource` Nuxt (server-only), `CONTENT_CACHE_TTL_SECONDS` — backend-контейнерам.
+
+| Переменная | Значение по умолчанию | Обязательна | Доступ | Назначение |
+|---|---|---|---|---|
+| `CONTENT_SOURCE` | `local` | нет | private | Источник контента: `local` — Markdown/JSON в `storefront/content/` (7.2; работает без Medusa, демо-контент «из коробки»); `medusa` — Store API Content Module (7.4–7.8; рекомендуется готовому магазину). Недопустимое значение останавливает инициализацию понятной ошибкой; `medusa` требует непустой `MEDUSA_PUBLISHABLE_KEY`. Автоматического fallback medusa→local при сбоях нет. |
+| `CONTENT_CACHE_TTL_SECONDS` | `60` | нет | private | TTL кеша публичных DTO Store API контента (штатный Cache Module Medusa: навигация, настройки, главная, рубрикатор, баннеры; инвалидация — события `content.*`). `0` — кеш выключен. У баннеров TTL дополнительно ограничен временем до ближайшей границы расписания. |
+
 ### Штатные настройки JWT и сессий (аудит 5.2.2, изменения не требуются)
 
 - **JWT**: срок действия 24 ч (штатный `jwtExpiresIn` Medusa; настраивается в `medusa-config.ts` → `projectConfig.http.jwtExpiresIn`). Обновление — штатный `POST /auth/token/refresh`. JWT stateless: выход из сессии его не отзывает.

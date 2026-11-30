@@ -67,6 +67,10 @@ x-medusa-env: &medusa-env
   # максимальный размер файла (МБ) и количество файлов в одном запросе.
   UPLOAD_MAX_FILE_SIZE_MB: ${UPLOAD_MAX_FILE_SIZE_MB:-10}
   UPLOAD_MAX_FILES_PER_REQUEST: ${UPLOAD_MAX_FILES_PER_REQUEST:-10}
+  # Этап 7.8: TTL кеша публичных DTO Store API контента (Cache Module,
+  # секунды). 0 — кеш выключен. Инвалидация — события content.*
+  # (подписчик content-events); TTL ограничивает окно устаревания.
+  CONTENT_CACHE_TTL_SECONDS: ${CONTENT_CACHE_TTL_SECONDS:-60}
 
 services:
   # ── Инфраструктура ────────────────────────────────────────────────
@@ -225,6 +229,10 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: ${NODE_ENV:-development}
+      # Источник информационного контента (этап 7.8): local | medusa.
+      # local — Markdown/JSON в storefront/content (работает без Medusa);
+      # medusa — Store API Content Module (рекомендуется готовому магазину).
+      NUXT_CONTENT_SOURCE: ${CONTENT_SOURCE:-local}
       # Внутренний адрес Medusa — только для серверной стороны (SSR).
       NUXT_MEDUSA_URL: ${MEDUSA_INTERNAL_URL:?MEDUSA_INTERNAL_URL не задан в .env}
       # Публичный адрес Medusa — для запросов из браузера (Commerce Client).

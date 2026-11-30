@@ -1,0 +1,23 @@
+{
+  "location": "footer",
+  "items": [
+    {
+      "label": "Информация",
+      "url": "/about",
+      "children": [
+        {
+          "label": "О компании",
+          "url": "/about"
+        },
+        {
+          "label": "Политика конфиденциальности",
+          "url": "/privacy"
+        }
+      ]
+    },
+    {
+      "label": "Каталог",
+      "url": "/catalog"
+    }
+  ]
+}
