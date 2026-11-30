@@ -15,14 +15,6 @@ storefront/.data
 **/dist
 **/build
 
-# CMS Strapi: генерируемые dev-артефакты (в образ попадает только исходный каркас)
-cms/.strapi
-cms/.strapi-updater.json
-cms/types
-cms/database
-cms/config/*.js
-cms/src/**/*.js
-
 # VCS and docs not needed in image context
 .git
 .gitignore

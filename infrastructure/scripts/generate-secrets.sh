@@ -66,20 +66,4 @@ ensure_secret ADMIN_PASSWORD 8
 ensure_secret MEILISEARCH_MASTER_KEY 16
 ensure_secret PAYMENT_DEMO_WEBHOOK_SECRET 32
 
-# ── CMS Strapi (этап 7.3) ────────────────────────────────────────────
-# Секреты генерируются даже при отключенной CMS (заполняются единожды,
-# повторные запуски не ротируют); обязательность проверяет validate-env.mjs
-# только при CMS_ENABLED=true. APP_KEYS — ровно 4 ключа через запятую.
-ensure_secret CMS_DB_PASSWORD 16
-ensure_secret CMS_ADMIN_PASSWORD 8
-ensure_secret STRAPI_API_TOKEN_SALT 16
-ensure_secret STRAPI_ADMIN_JWT_SECRET 16
-ensure_secret STRAPI_TRANSFER_TOKEN_SALT 16
-if [ -z "$(env_value STRAPI_APP_KEYS)" ]; then
-  set_env_value STRAPI_APP_KEYS "$(gen_hex 16),$(gen_hex 16),$(gen_hex 16),$(gen_hex 16)"
-  echo "• Сгенерирован STRAPI_APP_KEYS"
-else
-  echo "• STRAPI_APP_KEYS уже задан — не трогаю"
-fi
-
 echo "Секреты готовы."

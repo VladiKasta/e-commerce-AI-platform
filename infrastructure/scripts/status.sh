@@ -30,7 +30,6 @@ set +a
 MEDUSA_PORT="${MEDUSA_PORT:-9000}"
 NUXT_PORT="${NUXT_PORT:-3000}"
 MAILPIT_UI_PORT="${MAILPIT_UI_PORT:-8025}"
-STRAPI_PORT="${STRAPI_PORT:-1337}"
 ENV_FILE=".env"
 TIMEOUT="${STATUS_TIMEOUT:-180}"
 
@@ -67,17 +66,6 @@ mailpit_enabled() {
   grep -qE '^MAILPIT_ENABLED=true' "${ENV_FILE}" 2>/dev/null
 }
 
-# Этап 7.3: Strapi проверяется только при включенной CMS (CMS_ENABLED=true)
-# и запущенном контейнере — иначе сервис не развернут и это не ошибка.
-# Штатный health endpoint Strapi 5 — GET /_health (204).
-check_strapi() {
-  curl -fsS "http://localhost:${STRAPI_PORT:-1337}/_health" >/dev/null 2>&1
-}
-
-cms_enabled() {
-  grep -qE '^CMS_ENABLED=true' "${ENV_FILE}" 2>/dev/null
-}
-
 run_checks() {
   local all_ok=true
 
@@ -88,9 +76,6 @@ run_checks() {
   if check_storefront; then results+=("storefront:OK"); else results+=("storefront:FAIL"); all_ok=false; fi
   if mailpit_enabled && docker compose ps --status running 2>/dev/null | grep -q mailpit; then
     if check_mailpit; then results+=("mailpit:OK"); else results+=("mailpit:FAIL"); all_ok=false; fi
-  fi
-  if cms_enabled && docker compose ps --status running 2>/dev/null | grep -q strapi; then
-    if check_strapi; then results+=("strapi:OK"); else results+=("strapi:FAIL"); all_ok=false; fi
   fi
 
   $all_ok
@@ -143,10 +128,6 @@ if [ "$ok_count" -eq "${#results[@]}" ]; then
   echo "  • Medusa API:            http://localhost:${MEDUSA_PORT}"
   echo "  • Medusa Admin:          http://localhost:${MEDUSA_PORT}/app"
   echo "  • Логин администратора:  ADMIN_EMAIL / ADMIN_PASSWORD из .env"
-  if cms_enabled; then
-    echo "  • Strapi Admin (CMS):    http://localhost:${STRAPI_PORT}/admin"
-    echo "  • Логин CMS:            CMS_ADMIN_EMAIL / CMS_ADMIN_PASSWORD из .env"
-  fi
   exit 0
 else
   echo
