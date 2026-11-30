@@ -6,7 +6,7 @@
 - серверные секреты не используются; браузеру доступны только `runtimeConfig.public` и publishable API key;
 - composables не зависят от UI-библиотек.
 
-> **Контракты composables этапа 9** (`useAuth`, `useCustomer`, `useOrders`, `useOrderTracking`, `useCart`, `useCheckout`, `usePayment`, `useShipping`) зафиксированы приемками этапов 5.4 и 6.6 — см. раздел [«Контракты composables этапа 9»](#контракты-composables-этапа-9-зафиксированы) ниже; детальные контракты — [docs/auth.md](auth.md), раздел «Контракты composables этапа 9», и [docs/shipping.md](shipping.md), раздел «Требования к будущим composables этапа 9». **Контракты контент-composables** (`useContent`, `useNews`, `useBanners`, `useHomeContent`, `useNavigation`, `useSiteSettings`, `useSeoContent`) зафиксированы этапом 7.8 — см. раздел [«Контракты контент-composables этапа 9 (зафиксированы этапом 7.8)»](#контракты-контент-composables-этапа-9-зафиксированы-этапом-78) ниже. Реализация — этап 9 (не раньше); на этапах 4–8 composables корзины/checkout/платежей/доставки/заказов/контента не реализуются (Backend First, Frontend Last).
+> **Контракты composables этапа 9** (`useAuth`, `useCustomer`, `useOrders`, `useOrderTracking`, `useCart`, `useCheckout`, `usePayment`, `useShipping`) зафиксированы приемками этапов 5.4 и 6.6 — см. раздел [«Контракты composables этапа 9»](#контракты-composables-этапа-9-зафиксированы) ниже; детальные контракты — [docs/auth.md](auth.md), раздел «Контракты composables этапа 9», и [docs/shipping.md](shipping.md), раздел «Требования к будущим composables этапа 9». **Контракты контент-composables** (`useContent`, `useNews`, `useBanners`, `useHomeContent`, `useNavigation`, `useSiteSettings`, `useSeoContent`) зафиксированы этапом 7.8 — см. раздел [«Контракты контент-composables этапа 9 (зафиксированы этапом 7.8)»](#контракты-контент-composables-этапа-9-зафиксированы-этапом-78) ниже. **Коммерческие SEO-composables** (`useStoreSeo` + расширение `useSeoContent`) зафиксированы этапом 8.4 — см. раздел [«Контракты коммерческих SEO-composables (зафиксированы этапом 8.4)»](#контракты-коммерческих-seo-composables-зафиксированы-этапом-84). Реализация — этап 9 (не раньше); на этапах 4–8 composables корзины/checkout/платежей/доставки/заказов/контента не реализуются (Backend First, Frontend Last).
 
 ---
 
@@ -83,6 +83,92 @@ compose({ title: page.value.title, seo: page.value.seo })
   <!-- body рендерится только безопасным конвейером (marked + sanitize-html) -->
   <div v-html="renderedBody" />
 </template>
+```
+
+## Контракты коммерческих SEO-composables (зафиксированы этапом 8.4)
+
+Зафиксированы приемкой 8.4 поверх маршрутов 100–102 ([docs/api.md](api.md), раздел «Публичный SEO API»). Витрина реализует их на этапе 9; сейчас это **требования к будущему коду, не существующий API**. Разработчик витрины не разбирает `metadata.seo` вручную и не запрашивает сырой metadata через штатные `fields` — только эти контракты.
+
+### useStoreSeo()
+
+**Назначение**: типизированная загрузка индивидуального SEO товара/категории/коллекции через allowlist-маршруты 8.4. Один composable на все три сущности — DTO идентичен (`CommerceSeo`, `storefront/shared/types/content.ts`), отдельные `useProductSeo`/`useCategorySeo`/`useCollectionSeo` не создаются (условие ROADMAP 8.4: отдельные composables — только если типизация DTO различается).
+
+**Входные параметры**:
+
+```ts
+useStoreSeo().get(params: {
+  entity: "product" | "category" | "collection"
+  handle: string
+}): Promise<{
+  seo: CommerceSeo | null   // null = индивидуального SEO нет (200 от маршрута)
+  notFound: boolean          // true = 404 маршрута (сущность недоступна/не существует)
+  error: CommerceErrorData | null
+}>
+```
+
+Источник данных — маршруты по `entity`: `product` → `GET /store/products/:handle/seo`, `category` → `GET /store/product-categories/:handle/seo`, `collection` → `GET /store/collections/:handle/seo` (тонкий вызов через Commerce Client/серверный Nitro по образцу контент-адаптера 7.8; publishable key добавляется транспортом).
+
+**Возвращаемые типы и состояния**:
+
+| Состояние | Признак | Реакция вызывающей страницы |
+|---|---|---|
+| есть SEO | `seo !== null` | поля используются в `compose` |
+| нет SEO | `seo === null && !notFound` | не ошибка: `compose` строит мета из fallback-полей сущности |
+| нет сущности | `notFound === true` | страница отвечает 404 (сущность недоступна по штатным правилам — маршрут 404 байт-в-байт как штатный Store API) |
+| сбой запроса | `error !== null` | SEO-блок необязателен: контролируемая деградация (страница работает на fallback-полях; логировать), 503 не поднимается |
+
+404 маршрута не означает «нет данных сущности» для страницы, которая уже загрузила сущность штатным Store API (маловероятная гонка публикации/снятия) — обрабатывается как `seo: null`, не как страница-404, если сама сущность доступна.
+
+**SSR**: выборка через `useAsyncData` (ключ включает `entity`+`handle`), ответ попадает в payload, после hydration повторного запроса нет. Кеша сверх `useAsyncData` нет (этап 8.4: измерения необходимости не дали). **Обновление через Admin Widget отражается при следующем заходе/ SSR-рендере без переиндексации** — маршруты читают сущность, а не поисковый индекс.
+
+**Поля `CommerceSeo`** (все опциональные; `ogFileId` наружу не отдается — только резолвнутый `ogImage: {url, alt}`): `metaTitle`, `metaDescription`, `h1`, `canonicalUrl` (проходит серверный allowlist URL), `robotsIndex`, `robotsFollow` (строгие boolean: **явный `false` ≠ отсутствие** — отсутствие означает «наследовать глобальное правило», логический OR для fallback запрещен), `seoText` (Markdown — рендер ТОЛЬКО конвейером `renderMarkdown`/sanitize-html 7.6, непроверенный HTML в `v-html` не передается), `seoTextPosition` (`"before" | "after"`, сервер материализует: отсутствие означает `after`).
+
+### useSeoContent(): расширение на коммерческие сущности
+
+`compose()` 7.8 расширяется входом коммерческой страницы (аддитивно, тот же формат контракта):
+
+```ts
+const { compose } = useSeoContent()
+compose({
+  title: product.title,                    // источник fallback: штатные поля сущности
+  description: product.description,       // у коллекции поля нет → undefined
+  seo: storeSeo.seo,                       // CommerceSeo | null из useStoreSeo()
+  ogImageFallbacks: [product.thumbnail, product.images?.[0]?.url], // товар; категория/коллекция — []
+  path: `/product/${product.handle}`,      // путь витрины для self-canonical
+})
+```
+
+Fallback-цепочка (порядок 8.1, [docs/seo.md](seo.md) §9): индивидуальное `seo.*` → штатные поля сущности (`title`/`name`, `description`, `thumbnail`/`images` для товара) → глобальные шаблоны `useSiteSettings().seo` (`metaTitleTemplate` с `%s`, `metaDescription`, `ogImage`). metaTitle = `seo.metaTitle ?? title`; h1 = `seo.h1 ?? title`; metaDescription = `seo.metaDescription ?? description ?? siteSettings.seo.metaDescription`; OG-изображение = `seo.ogImage ?? первый доступный ogImageFallbacks ?? siteSettings.seo.ogImage`. **Boolean-поля robots fallback-ом не «лечатся»**: `robotsIndex: false` остается `false`; отсутствие → глобальное правило сайта (политика этапа 10).
+
+**Граница ответственности backend/Nuxt SSR (зафиксирована 8.4)**: backend хранит и отдает данные, canonical из `Host`/`X-Forwarded-Host` не строится и не доверяется; **canonical URL формирует Nuxt SSR** из известного пути витрины: `seo.canonicalUrl` как есть (абсолютный http(s) или путь от корня), иначе self-canonical по `path` + публичному `NUXT_PUBLIC_SITE_URL`; query parameters, фильтры листингов и пагинация canonical-ом не каноникализируются (политика листингов — этап 10); `robotsIndex: false` → `noindex` в мету, на доступность маршрута не влияет. **Положение SEO-текста**: `seoTextPosition` (`before`/`after`, отсутствие = `after`) — рендеренный конвейером 7.6 блок размещается до/после основного содержимого сущности; сам блок — представление этапа 10.
+
+**Обработка Markdown**: `seoText` хранится и передается как Markdown; единственный рендер-конвейер — `renderMarkdown` (marked + sanitize-html, 7.6), второй рендерер не создается; legacy-мусор сервер уже вырезает из выдачи (allowlist 8.4).
+
+### Пример (этап 9–10)
+
+```vue
+<script setup lang="ts">
+// страница /product/[handle].vue (этап 9–10)
+const commerce = useCommerce()
+const { data: productResponse } = await useAsyncData(
+  `product-${route.params.handle}`,
+  () => commerce.products.getByHandle(route.params.handle as string),
+)
+const product = productResponse.value?.products?.[0]
+if (!product) throw createError({ statusCode: 404 })
+
+const storeSeo = useStoreSeo()
+const { seo } = await storeSeo.get({ entity: "product", handle: route.params.handle as string })
+
+const { compose } = useSeoContent()
+compose({
+  title: product.title,
+  description: product.description,
+  seo,
+  ogImageFallbacks: [product.thumbnail, product.images?.[0]?.url],
+  path: `/product/${product.handle}`,
+})
+</script>
 ```
 
 ---

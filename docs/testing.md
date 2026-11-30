@@ -41,7 +41,7 @@ Helpers и fixtures централизованно НЕ вынесены: каж
 
 ```text
 storefront/tests/
-├── unit/  (20 файлов) — без Medusa: чистые функции, собственные модули
+├── unit/  (22 файла) — без Medusa: чистые функции, собственные модули
 │   commerce-client / commerce-error / format-price / product-price — фасад витрины
 │   payment-providers — контракты демо-провайдеров, HMAC-webhook, production-глушилка
 │   search-documents / search-reconcile / search-meilisearch-unavailable — поисковый слой
@@ -56,8 +56,9 @@ storefront/tests/
 │   content-page-templates — реестр шаблонов страниц: инварианты конфигурации, валидация template при записи, проекция Store API (7.9)
 │   commerce-seo — серверный SEO-контракт metadata.seo: commerceSeoSchema + чистые функции middleware (8.2; реконструкция metadata категорий — 8.3); интеграционный файл расширен тестом реконструкции (чужие ключи, seo:"" и null на маршруте категорий)
 │   commerce-seo-form — чистые преобразования SEO-виджетов Admin UI (8.3): разбор metadata.seo в форму (включая legacy: строка вместо объекта, неизвестные поля, неверные типы, битые OG-ссылки), payload сохранения и очистки, три состояния robots, seoTextPosition, канонические снимки конфликтов, dirty-определение
+│   store-commerce-seo-projection — публичная allowlist-проекция metadata.seo маршрутов 8.4: состав полей, вырезание опасных legacy-URL, robots три состояния, seoTextPosition after по умолчанию, деградация OG при удаленном файле (фейк File Module), отсутствие утечки чужих ключей
 │   content-admin-form — чистые помощники форм Admin UI контента: slug/даты/состояние баннеров/порядок/сериализация (этап 7.7, template — 7.9)
-├── integration/  (21 файл) — живая Medusa: Store/Admin API, Mailpit
+├── integration/  (22 файла) — живая Medusa: Store/Admin API, Mailpit
     store-api, store-cart-checkout, store-shipping, store-payment-providers,
     store-order-notifications, store-order-tracking, store-auth-customers,
     store-auth-security, store-auth-ratelimit, store-auth-notifications,
@@ -65,7 +66,8 @@ storefront/tests/
     admin-content, store-content, admin-uploads-security,
     admin-content-ui-contract, admin-commerce-seo,
     content-medusa-adapter — приемочный сценарий этапа 7.8 через MedusaContentSource на живой Medusa,
-    store-content-cache — кеш/инвалидация/расписание баннеров Store API контента (7.8)
+    store-content-cache — кеш/инвалидация/расписание баннеров Store API контента (7.8),
+    store-commerce-seo — публичный SEO API 8.4 (маршруты 100–102): allowlist-проекция, видимость publication/sales channel/категорий, идентичный 404, publishable key, отражение Admin-обновлений, очистка seo:"" без потери чужих ключей, guard OG-файлов, сверка поиска после очистки
 ```
 
 | Файл | Тип | Что проверяет | Чей код |
@@ -91,6 +93,7 @@ storefront/tests/
 | unit/markdown-render | unit | Единый безопасный конвейер Markdown → HTML (этап 7.6): рендер диалекта, XSS fixtures (javascript:/data:/vbscript:, entities, protocol-relative, event handlers, script/iframe, inline styles), детерминированность SSR | собственный конвейер |
 | unit/commerce-seo | unit | Серверный SEO-контракт `metadata.seo` (этап 8.2, импорт реального кода backend): `commerceSeoSchema` (общие поля contentSeoSchema + seoText ≤20 000/seoTextPosition; strict, типы, URL, Markdown, парность ogFileId+ogFileAlt, false ≠ отсутствие), совместимость контентной схемы (коммерческие поля не приняты), чистые функции middleware (семантика undefined/""/null/объект/чужой тип, сбор metadata из batch-форм) | собственный контракт |
 | unit/commerce-seo-form | unit | Чистые преобразования SEO-виджетов Admin UI (этап 8.3, импорт реального кода backend): `metadata.seo` → форма (валидная, отсутствующая, null, legacy-строка, неизвестные поля, неверные типы, неполные/битые OG-пары), форма → объект seo и патч `{metadata:{seo:…\|""}}` (очищенные поля исключаются, `metadata: null`/`{}` не порождаются), три состояния robots (undefined не пишется, true/false пишутся явно), seoTextPosition (after не пишется), канонические снимки для конкурентной проверки, dirty-детекция (наследование ↔ явные значения различаются), неизменность контентной сериализации seoFromForm | собственный UI-слой |
+| unit/store-commerce-seo-projection | unit | Публичная allowlist-проекция `metadata.seo` маршрутов 8.4 (импорт реального кода backend, фейк File Module): полный SEO-блок и частичный, `seo: null` (отсутствие/null/не-объектные legacy-формы), пустые значения, robots три состояния (явный false сохраняется, строковое legacy вырезается), seoTextPosition материализуется (отсутствие/мусор → after), canonicalUrl по серверному allowlist (опасные legacy вырезаются), OG-пары (без пары вырезается, удаленный файл — деградация), неизвестные поля не выдаются, metadata целиком не возвращается | собственная проекция |
 | integration/store-api | интегр. | Контракт штатного Store API (products/regions/categories/collections), на который опирается витрина | контракт зависимости |
 | integration/store-cart-checkout | интегр. | Критический сценарий покупки: корзина→заказ, серверные цены/остатки, промокоды, защита от подмены, guards | сценарий + guards |
 | integration/store-shipping | интегр. | Способы доставки (seed-конфигурация, порог бесплатной), полный COD checkout с отгрузкой | сценарий + seed |
@@ -111,6 +114,7 @@ storefront/tests/
 | integration/admin-commerce-seo | интегр. | Серверный SEO-контракт `metadata.seo` на штатных Admin-маршрутах (этап 8.2; реконструкция категорий — 8.3): merge-семантика (seo целиком, чужие ключи сохраняются), `""`/null, batch-обновление, отрицательная матрица (строка/unknown/типы/javascript:/HTML/лимит/пары/несуществующий ogFileId → 400), категории и коллекции; **реконструкция на маршруте категорий** (SEO-запись сохраняет чужие ключи, `seo: ""` удаляет ключ, null сохраняется, payload-ы без seo не затрагиваются); guard удаления файлов — 409 для `ogFileId`/URL в seoText товара/категории/коллекции и 200 после очистки; изолированные сущности прогона удаляются набором | собственные middleware + контракт |
 | integration/admin-content-ui-contract | интегр. | Контракт Admin UI контента (этап 7.7): null-очистка полей новости/баннера/настроек (null ≠ undefined, пары file_id+alt вместе), favicon_alt хранится и возвращается (дефект 7.5 исправлен), редакционная дата published_at фиксируется первой публикацией; singleton настроек восстанавливается в afterAll | собственный модуль + UI-контракт |
 | integration/content-medusa-adapter | интегр. | Приемочный сценарий этапа 7 через MedusaContentSource на живой Medusa (7.8; template — 7.9): черновик → null, публикация → DTO, безопасный Markdown-рендер, правка отражается, снятие/удаление без устаревшего ответа, пагинация, фильтр рубрики, баннеры (mobile/linkLabel), меню/настройки/главная; баннеры — полингом (кеш + инвалидация); `template` через адаптер (default после создания, смена — мгновенно, паритет контракта) | собственный адаптер |
+| integration/store-commerce-seo | интегр. | Публичный SEO API (этап 8.4, маршруты 100–102): allowlist-проекция (только ключ seo, без ogFileId/чужих ключей metadata), `seo: null` без индивидуального SEO, seoTextPosition after, robots true/false/отсутствие; видимость — draft → публикация → soft-deleted (одинаковый 404 байт-в-байт на одном handle), другой sales channel (невидим → привязка к каналу ключа открывает), неактивная/внутренняя категория, коллекция без скопинга; publishable key (без/невалидный → 400 not_allowed); отражение штатных Admin-обновлений без переиндексации, очистка `seo: ""` с сохранением чужих ключей; guard OG-файла (409/200/недопустимая повторная ссылка); изолированные сущности удаляются с контролем статусов, сверка поиска после очистки — 0 расхождений | собственные маршруты |
 | integration/store-content-cache | интегр. | Кеш публичного контента Store API (7.8): событийная инвалидация навигации (создание/удаление пункта) и настроек (правка/восстановление), расписание баннеров через кеш (появление/исчезновение точно по границе без события модели), мгновенная публикация/снятие страницы (маршруты по slug не кешируются) | собственный кеш-слой |
 
 Аудит 6.5 (все 22 файла): удалять/объединять нечего — каждый файл закрывает отдельную доменную область; дублирования внутренних тестов Medusa нет (штатные маршруты покрыты только как контракты/критические сценарии витрины). Обоснования — в [PROGRESS.md](PROGRESS.md), этап 6.5.

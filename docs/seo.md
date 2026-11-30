@@ -219,6 +219,12 @@ metadata.seo = {
 
 ### 5.2. Витринный DTO (публичная проекция, 8.4)
 
+> **Реализовано в 8.4**: маршруты §8 возвращают `{ seo: CommerceSeo | null }`
+> этого контракта (`StoreCommerceSeo` в `backend/src/types/content-api.ts`,
+> зеркало `CommerceSeo` в `storefront/shared/types/content.ts` — аддитивное
+> расширение `ContentSeo`); `seoTextPosition` материализуется серверно
+> (отсутствие = `after`).
+
 ```ts
 // storefront/shared/types — расширение существующего ContentSeo (аддитивно)
 interface ContentSeo {
@@ -275,22 +281,23 @@ interface ContentSeo {
 
 ## 8. Публичная выдача SEO
 
-**Вывод аудита (§1.2, §2 №5): штатных Store API недостаточно для безопасного типизированного SEO** — `fields=+metadata` раскрывает все ключи metadata, а серверной проекции «только seo» штатные fields не дают. Решение (8.4) — минимальный read-only маршрут с allowlist (по образцу 6.4.1 `GET /store/orders/:id/tracking`):
+**Вывод аудита (§1.2, §2 №5): штатных Store API недостаточно для безопасного типизированного SEO** — `fields=+metadata` раскрывает все ключи metadata, а серверной проекции «только seo» штатные fields не дают. **Реализовано в 8.4** — read-only allowlist-маршруты (по образцу 6.4.1 `GET /store/orders/:id/tracking`; реальные JSON-ответы, curl, ошибки — [docs/api.md](api.md) №№ 100–102 + OpenAPI):
 
 ```
-GET /store/products/:handle/seo       (или единый /store/seo/:entity/:handle)
+GET /store/products/:handle/seo
 GET /store/product-categories/:handle/seo
 GET /store/collections/:handle/seo
 ```
 
-- Возвращает **только** поля DTO §5.2 (`seo`-ключ после строгой серверной проверки; при отсутствии/невалидности seo — `{}` или `seo: null`, не ошибка).
-- **Не обходит штатные правила доступности**:.Visibility-фильтры воспроизводятся серверно (для товара — `status=published` + принадлежность к sales channel ключа; для категории — `is_active`; коллекция — без скопинга, как в штатном Store API). Товар вне канала ключа/черновик → 404, байт-в-байт как штатный маршрут.
+- Возвращает `{ seo: CommerceSeo | null }` — **только** поля DTO §5.2 (`metadata.seo` после allowlist-проекции; при отсутствии/невалидности seo — `seo: null`, не ошибка). `seoTextPosition` материализуется серверно (отсутствие = `after`); `ogImage` резолвится из `ogFileId`+`ogFileAlt` штатным File Module (переиспользован `resolveMedia` 7.5), `file_id` наружу не отдается; legacy-значения (§2 №14–15, до 8.2) вырезаются из выдачи (небезопасный `canonicalUrl`, строковые robots, битые медиа-пары) — API не падает, БД не меняется.
+- **Не обходит штатные правила доступности** (реплицированы серверно Query API, байт-в-байт как штатные маршруты): товар — `status=published` + принадлежность к sales channel-ам publishable key; категория — `is_active=true`, `is_internal=false`; коллекция — без скопинга, как в штатном Store API. Товар вне канала ключа/черновик/soft-deleted, неактивная/внутренняя категория → 404, неотличимый от несуществующей сущности. Publishable key — глобальный middleware фреймворка на всем `/store/*`.
 - Не параллельный каталог: маршрут отдает только SEO-поля, товар/категория/коллекция для витрины читаются штатными Store API как раньше.
 - SSR: тонкий серверный вызов (внутренний `NUXT_MEDUSA_URL`) внутри composables (9); для списков/листингов отдельного SEO-маршрута нет — мета листингов строится из штатных полей (title/description) по правилам §9.
 - robotsIndex=false — директива для поисковых систем, а не запрет доступа: маршрут возвращает поля как есть (никакого отдельного сокрытия SEO у «скрытых» сущностей, кроме штатной недоступности самой сущности).
-- Маршруты документируются в [docs/api.md](api.md) + OpenAPI на 8.4 (нумерация маршрутов продолжится со 100-го; AGENTS.md п. 6).
+- Производительность: 1 запрос Query API (поля `id`, `metadata`) + ≤1 вызов File Module (только при наличии OG-пары); каталог не загружается; собственного SEO-кеша нет (§11); обновление через Admin Widget видно сразу (маршрут читает сущность, а не индекс — проверено интеграционным тестом).
+- **Граница canonical (8.4)**: backend не строит canonical из `Host`/`X-Forwarded-Host`; Nuxt SSR формирует его из известного пути витрины (`seo.canonicalUrl` как есть, иначе self-canonical; query-параметры/пагинация — политика этапа 10).
 
-Точная форма (один маршрут на сущность vs единый) — решается на 8.2/8.4 по стоимости поддержки; выше — базовый вариант.
+Контракты composables 9 (`useStoreSeo` + расширение `useSeoContent`) зафиксированы — [docs/composables.md](composables.md).
 
 ---
 
@@ -379,14 +386,14 @@ Guard `DELETE /admin/uploads/:id` (`backend/src/api/middlewares/upload-delete-gu
 | Р4 | CSV import/export каталога не переносит metadata (upstream TODO) | ограничение ядра 2.23; 8.7 выбирает механизм (batch/расширение шаблона) отдельно |
 | Р5 | У коллекций нет side-зон виджетов и штатного поля description | ограничение ядра; виджет в `product_collection.details.after`, fallback описания — глобальный шаблон (§9) |
 | Р6 | JSONB-метаданные не типизируются на уровне БД (constraint по структуре seo нет) | принимается: контроль на gateway-уровне (8.2), БД хранит совместимое историческое значение без ломки |
-| Р7 | Store `fields=+metadata` раскрывает все ключи — пока маршрут §8 не реализован, любой клиент Store API может запросить metadata сущностей (у категорий metadata и так в дефолтном ответе) | закрывается в 8.4 (allowlist-выдача для витрины); полностью закрыть чтение сырого metadata для сторонних API-клиентов нельзя (штатный Store API), фиксируется как свойство платформы; новые внутренние ключи в metadata писать не поощряется (документация) |
+| Р7 | Store `fields=+metadata` раскрывает все ключи — любой клиент Store API может запросить metadata сущностей (у категорий metadata и так в дефолтном ответе) | ✅ **закрыто в 8.4 для витрины** (allowlist-маршруты §8 — SEO выдается только через них; контракт composables 9 запрещает витрине запрашивать сырой metadata); полностью закрыть чтение сырого metadata для сторонних API-клиентов нельзя (штатный Store API — свойство платформы, задокументировано в api.md/§10.1); новые внутренние ключи в metadata не пишутся (документация) |
 | Р8 | Методика живых проб: контроль HTTP-статусов обязателен (инцидент §2 с «проглоченным» 4xx) | процессный урок зафиксирован для 8.2+ тестов |
 
 ---
 
 ## 15. Открытые вопросы
 
-1. **Форма SEO-маршрута** (один маршрут на сущность vs единый `/store/seo/:entity/:handle`) — решение в 8.2/8.4 (влияет только на количество файлов, не на контракт).
+1. ~~**Форма SEO-маршрута** (один маршрут на сущность vs единый `/store/seo/:entity/:handle`)~~ — **решено в 8.4**: три маршрута на сущность (§8; файлы в деревьях `store/products|product-categories|collections`, как `orders/[id]/tracking` 6.4.1 — единый вариант не дал бы выигрыша при общей проекции).
 2. **`subtitle` товара в fallback title** — решение витрины (9–10): использовать `title`+`subtitle` или только `title`. Не блокирует 8.2.
 3. **GIN-индекс по `metadata` для guard/массовых запросов** — нужен ли на целевых объемах 8.7 (100k), решение по результатам нагрузочной проверки 8.7.
 4. **301-редиректы**: подтверждение этапности (предложено — 8.7) и источник карты (автосбор через события vs ручной ввод) — на согласование с владельцем до 8.7.
@@ -403,7 +410,7 @@ Guard `DELETE /admin/uploads/:id` (`backend/src/api/middlewares/upload-delete-gu
 |---|---|---|
 | **8.2 ✅** (30.11.2026) | Хранение и серверная валидация | **Реализовано (решение №49)**: `commerceSeoSchema` (общие поля `contentSeoSchema` 7.5 + `seoText` ≤20 000 Markdown 7.6 + `seoTextPosition`) в `backend/src/modules/content/utils/validation.ts`; middleware `backend/src/api/middlewares/seo-metadata.ts` на 7 штатных маршрутах записи (create/update/batch товара, create/update категории и коллекции); существование `ogFileId` (`assertFilesExist` 7.5); расширение `upload-delete-guard.ts` на SEO-ссылки трех сущностей (jsonb-запросы через PG_CONNECTION). Тесты: +46 (17 unit `commerce-seo.spec.ts` + 29 интеграционных `admin-commerce-seo.spec.ts`), `make test` **585/585, 41 файл** |
 | **8.3 ✅** (30.11.2026) | Admin Widgets | Реализовано: три виджета в подтвержденных зонах §6 (товар `product.details.side.before`, категория `product_category.details.side.before`, коллекция `product_collection.details.after`) — компактная сводка + кнопка редактирования → штатный Drawer Medusa UI с полной формой; SeoForm 7.7 расширен коммерческим режимом (три состояния robots Select-ом, секция SEO-текста RichTextEditor 7.6 + положение before/after, `lib/commerce-seo.ts` — чистые преобразования); сохранение — только `metadata.seo` через штатные update-маршруты; конфликт-защита сравнением канонических снимков seo; full-clear через `{seo: ""}` с подтверждением; наследование robots (отсутствие ≠ false); legacy-данные не ломают форму (предупреждения, исправление при сохранении). **Найдено и закрыто приемкой**: (а) Drawer.Body не скроллится без `overflow-y-auto` (длинная форма переполняла диалог); (б) дефект 7.6 — правка в режиме Markdown-исходника терялась при возврате в визуальный режим (уставший editor-content); (в) **штатный маршрут обновления категорий заменяет metadata целиком** (шаг ядра `updateProductCategoriesStep` не мержит — товары/коллекции мержат): для SEO-записей middleware 8.2 реконструирует полный metadata из текущего состояния категории (чужие ключи сохраняются, `seo: ""` удаляет ключ) — единая семантика трех сущностей. Тесты: +26 (24 unit `commerce-seo-form.spec.ts` + 1 unit реконструкция + 1 интеграционный), `make test` **611/611, 42 файла**; живая браузерная приемка 21 сценарий §16 — скриншоты [docs/screenshots/commerce-seo/](screenshots/commerce-seo/) |
-| **8.4** | Публичные API и контракты | read-only allowlist-маршрут(ы) §8 с серверной проверкой доступности (publish/SK), документация api.md+OpenAPI, контракты composables 9 (`useSeoContent`/`useProductSeo`/`useCategorySeo`/`useCollectionSeo`/`useStoreSeo` — в [docs/composables.md](composables.md)) |
+| **8.4 ✅** (30.11.2026) | Публичные API и контракты | **Реализовано**: три read-only allowlist-маршрута §8 (`GET /store/{products|product-categories|collections}/:handle/seo` — файлы маршрутов в соответствующих деревьях ядра; проекция `projectCommerceSeo` в `backend/src/api/store/content/utils.ts` поверх `resolveMedia` 7.5 и `isSafeUrl` 7.5; видимость — Query API с фильтрами штатных middleware ядра); документация api.md (№№ 100–102, реальные JSON) + OpenAPI (тег `Store Commerce SEO`, схема `CommerceSeo`); контракты composables 9 зафиксированы ([docs/composables.md](composables.md): единый `useStoreSeo` — DTO всех трех сущностей идентичен, отдельные обертки не создаются; `useSeoContent` расширен входом коммерческой страницы; граница canonical — Nuxt SSR). Тесты: +33 (12 unit `store-commerce-seo-projection.spec.ts` + 21 интеграционных `store-commerce-seo.spec.ts`) |
 | **8.6** | Документация по кастомизации | `docs/customization.md` (эталонные образцы №№39–43 + middleware 8.2), `docs/events.md` (сквозное требование V1), актуализация seo.md/README |
 | **8.7** | Массовый импорт/экспорт и масштабирование | аудит CSV/batch (§13), механизм переноса metadata, стабильные id/handle, диагностика, Meilisearch-согласованность, нагрузочные проверки 1k/10k/100k; **включая решение по 301-редиректам (§12)** |
 | **8.5** | Финальная приемка backend | **после 8.2/8.3/8.4/8.6/8.7**: изолированная тестовая БД, регрессия маршрутов этапов 1–8, реестр техдолга 4–6 + пополнения этапа 8, нагрузка/конкурентность |

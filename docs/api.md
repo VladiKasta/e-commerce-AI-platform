@@ -119,6 +119,10 @@
   - [98. Главная и настройки сайта (Store)](#98-главная-и-настройки-сайта-store)
   - [99. Реестр шаблонов страниц (Admin, read-only; этап 7.9)](#99-реестр-шаблонов-страниц-admin-read-only-этап-79)
 - [SEO-контракт metadata.seo (штатные Admin-маршруты; этап 8.2)](#seo-контракт-metadataseo-штатные-admin-маршруты-этап-82-решение-49)
+- [Публичный SEO API (Store; этап 8.4)](#публичный-seo-api-store-этап-84)
+  - [100. SEO товара (Store)](#100-seo-товара-store)
+  - [101. SEO категории (Store)](#101-seo-категории-store)
+  - [102. SEO коллекции (Store)](#102-seo-коллекции-store)
 - [Nuxt Server API](#nuxt-server-api)
   - [Health check витрины](#10-health-check-витрины)
 - [Справочно: аутентификация администратора](#11-аутентификация-администратора-справочно)
@@ -1813,7 +1817,7 @@ curl -X POST 'http://localhost:9000/auth/user/emailpass' \
 
 - Этап 5 — завершен ✅ (5.1–5.4, включая 5.3.1 — серверную защиту платежных коллекций и сессий).
 - Этап 6: **6.1 — аудит Payment Module ✅** (28.11.2026; контракт `AbstractPaymentProvider`, жизненный цикл/статусы, Admin API и webhook — маршруты 54–59; решение №41 в [PROGRESS.md](PROGRESS.md) зафиксировано до реализации). **6.2 — демонстрационные провайдеры ✅** (28.11.2026: `pp_cod_cash` — оплата при получении; `pp_demo_online` — тестовая онлайн-оплата с исходами success/decline/pending и подписанным webhook-ом; production-защита — условная регистрация + `validateOptions` + guard `payment-access.ts`; seed синхронизирует способы региона; [docs/payments.md](payments.md) создан). **6.3 — базовые способы доставки ✅** (29.11.2026: три демо-способа — самовывоз 0 ₽ (pickup fulfillment set, зона «Москва»), курьерская 500 ₽ (зона «Россия») и бесплатная при `item_total ≥ 5000 ₽` через штатные условные цены; fulfillment Admin API — маршруты 60–63; аудит и решение №42 в [PROGRESS.md](PROGRESS.md), руководство — [docs/shipping.md](shipping.md)). **6.4 — транзакционные уведомления ✅** (29.11.2026: шесть писем покупателю на штатных событиях ядра в контуре Notification Module 5.2.3 — подписчики, шаблоны, идемпотентность по бизнес-операции, раздельные окна retry; живая эмиссия всех событий проверена, включая no-op capture и мертвый встроенный подписчик ядра; решение №43 и таблица проверок — [PROGRESS.md](PROGRESS.md), каталог — [docs/notifications.md](notifications.md)). **6.4.1 — отслеживание отгрузок покупателем ✅** (29.11.2026: read-only маршрут 64 `GET /store/orders/:id/tracking` — трек-номера/ссылки/товары конкретных отгрузок под guard-ом заказов 5.2.1; повторный аудит Store API и решение №44 — [PROGRESS.md](PROGRESS.md)). **6.5 — стабилизация тестов ✅** (29.11.2026: исправлена потеря уведомлений о частичных capture/refund — уведомление на каждую операцию; санитизация relation `fulfillments` Store API; конкурентные/повторные webhook, перезапуск backend, воспроизводимость остатков, запрет `make test` при `NODE_ENV=production`; итог — [PROGRESS.md](PROGRESS.md)). **6.6 — финальная приемка ✅** (29.11.2026: сверка реализации и документации, контракты composables этапа 9, реестр техдолга 8.5/10 — [PROGRESS.md](PROGRESS.md)). Реальные платежные интеграции и внешние службы доставки исключены из V1.
-- Этап 8: **8.1 — аудит SEO-возможностей и архитектура ✅** (30.11.2026; [docs/seo.md](seo.md), итог аудита и решение №49 в [PROGRESS.md](PROGRESS.md)). **8.2 — серверный контракт `metadata.seo` ✅** (30.11.2026: `commerceSeoSchema` + middleware на 7 штатных маршрутах записи товара/категории/коллекции + расширение guard удаления файлов на SEO-ссылки — раздел «[SEO-контракт metadata.seo](#seo-контракт-metadataseo-штатные-admin-маршруты-этап-82-решение-49)»; тесты 585/585). Далее: 8.3 — Admin-виджеты «SEO и контент», 8.4 — публичный allowlist-маршрут SEO и контракты composables, 8.6 — документация (`docs/customization.md`, `docs/events.md`), 8.7 — массовый импорт/экспорт, 8.5 — финальная приемка backend.
+- Этап 8: **8.1 — аудит SEO-возможностей и архитектура ✅** (30.11.2026; [docs/seo.md](seo.md), итог аудита и решение №49 в [PROGRESS.md](PROGRESS.md)). **8.2 — серверный контракт `metadata.seo` ✅** (30.11.2026: `commerceSeoSchema` + middleware на 7 штатных маршрутах записи товара/категории/коллекции + расширение guard удаления файлов на SEO-ссылки — раздел «[SEO-контракт metadata.seo](#seo-контракт-metadataseo-штатные-admin-маршруты-этап-82-решение-49)»; тесты 585/585). **8.3 — Admin-виджеты SEO ✅** (30.11.2026: карточки-сводки + Drawer в штатных зонах 2.23, коммерческий режим SeoForm, реконструкция metadata категорий; итог — [PROGRESS.md](PROGRESS.md)). **8.4 — публичный SEO API ✅** (30.11.2026: allowlist-маршруты 100–102 «[Публичный SEO API](#публичный-seo-api-store-этап-84)» + контракты composables — [docs/composables.md](composables.md)). Далее: 8.6 — документация (`docs/customization.md`, `docs/events.md`), 8.7 — массовый импорт/экспорт, 8.5 — финальная приемка backend.
 - Этапы 9–10: группы Commerce Client/composables и страницы витрины (каталог, корзина, checkout, авторизация, личный кабинет; страницы писем — `/reset-password`, `/account/order-transfer` — контракт ссылок в [docs/notifications.md](notifications.md)).
 
 Каждый новый модуль обязан сопровождаться разделом в этом файле.
@@ -2155,7 +2159,91 @@ curl -X POST "http://localhost:9000/admin/products/prod_01M8..." \
 # {"type":"invalid_data","message":"metadata.seo: Unrecognized key: \"keywords\""}
 ```
 
-Metadata **вариантов** товара (`POST /admin/products/{id}/variants…`) SEO-контрактом не покрывается (вариантных SEO-полей этап 8 не предусматривает); CSV-импорт каталога (`POST /admin/products/import`) metadata не переносит (ядро 2.23, аудит 8.1). Административные виджеты SEO реализованы (8.3) — изменение SEO через штатные маршруты выше, собственных маршрутов у виджетов нет; публичная allowlist-выдача SEO витрине — этап 8.4.
+Metadata **вариантов** товара (`POST /admin/products/{id}/variants…`) SEO-контрактом не покрывается (вариантных SEO-полей этап 8 не предусматривает); CSV-импорт каталога (`POST /admin/products/import`) metadata не переносит (ядро 2.23, аудит 8.1). Административные виджеты SEO реализованы (8.3) — изменение SEO через штатные маршруты выше, собственных маршрутов у виджетов нет.
+
+## Публичный SEO API (Store; этап 8.4)
+
+Read-only allowlist-маршруты выдачи `metadata.seo` витрине — закрывают главный вектор раскрытия (аудит 8.1 §1.2: штатный `fields=+metadata` Store API возвращает **весь** metadata со всеми ключами — служебные/сторонние значения видны по одному query-параметру). Витрина SEO-данных не запрашивает сырой metadata; сущность (товар/категория/коллекция) для отображения читается штатными Store API как раньше — маршруты ниже отдают только SEO-поля и параллельного каталога не создают (источник — `metadata.seo`, новых таблиц/модулей нет).
+
+Общие свойства всех трех маршрутов:
+
+- **Метод/URL**: `GET /store/products/{handle}/seo` · `GET /store/product-categories/{handle}/seo` · `GET /store/collections/{handle}/seo` (маршруты №№ 100–102 ниже).
+- **Заголовок**: `x-publishable-api-key` — обязателен, как на всем `/store/*` (глобальный middleware фреймворка; отсутствие/невалидный → **400** `not_allowed`).
+- **Параметры**: только путь `{handle}`; query-параметры фильтром не являются и на выборку не влияют.
+- **Авторизация покупателя**: не требуется и не влияет (customer JWT не дает ничего лишнего — SEO публичных сущностей одинаков для всех).
+- **Ответ 200**: `{ "seo": CommerceSeo | null }` — `null` означает «индивидуального SEO нет» (fallback-цепочка — на витрине, см. ниже); отсутствие/невалидность SEO **не ошибка**.
+- **Ошибки**: 404 `not_found` — сущность не существует ИЛИ недоступна по штатным правилам видимости (см. таблицу ниже; ответы байт-в-байт одинаковые — существование скрытых сущностей не раскрывается); 400 `not_allowed` — publishable key; 400 `invalid_data` — publishable key без sales channel-ов (тот же ответ, что у штатного `/store/products`).
+- **Данные**: 1 запрос Query API к сущности (поля `id`, `metadata`) + ≤1 вызов File Module (резолв `ogImage` при наличии пары `ogFileId`+`ogFileAlt`); каталог не загружается, кеша нет (см. [docs/seo.md](seo.md) §11).
+
+Проекция (allowlist) — только поля контракта: `metaTitle`, `metaDescription`, `h1`, `canonicalUrl`, `robotsIndex`, `robotsFollow`, `ogImage` (`{url, alt}` — URL резолвится из `ogFileId` штатным File Module; `file_id` наружу не отдается), `seoText` (Markdown — рендер ТОЛЬКО конвейером `renderMarkdown`/sanitize-html 7.6, непроверенный HTML в `v-html` не передается), `seoTextPosition` (материализуется серверно: `before`|`after`, отсутствие значения означает `after`). Правила проекции: пустые значения опускаются; `robotsIndex`/`robotsFollow` передаются только настоящими boolean (явный `false` ≠ отсутствие — витрина различает «запретить» и «наследовать глобальное правило»); `canonicalUrl` проходит серверный allowlist URL (http(s)/путь от корня; legacy-значения до 8.2 с опасными схемами вырезаются из выдачи); `ogImage` при удаленном из File Module файле опускается (ответ не ломается); неизвестные поля и не-объектные формы `seo` (legacy до 8.2) игнорируются без ошибки и без изменения БД. **Весь остальной metadata (служебные и сторонние ключи) не раскрывается** — ограничение платформы: полный metadata остается доступен через штатные Store API (`fields=+metadata`), новые внутренние ключи в metadata писать не поощряется ([docs/seo.md](seo.md) §10.1, риск Р7).
+
+Видимость серверно воспроизводит правила **штатного** Store API Medusa 2.23 (никаких собственных правил не изобретается; изоляция каналов не обходится):
+
+| Сущность | Фильтр маршрута (эквивалент штатного) | Недоступно (одинаковый 404) |
+|---|---|---|
+| Товар | `status: published` + принадлежность к sales channel-ам publishable key (applyDefaultFilters + filterByValidSalesChannels + cross-module filter ядра) | draft/иные статусы, товар вне каналов ключа, soft-deleted, несуществующий |
+| Категория | `is_active: true`, `is_internal: false` (applyCategoryFilters ядра) | неактивная, внутренняя, soft-deleted, несуществующая |
+| Коллекция | без скопинга (штатное поведение: у коллекций нет ни статусной модели, ни привязки к каналу) | soft-deleted, несуществующая |
+
+Fallback-цепочка финальных мета-тегов (индивидуальное SEO → штатные поля сущности → глобальные настройки `SiteSettings.seo`) и канонические URL реализуются **витриной** (комposables этапа 9 — [docs/composables.md](composables.md)): backend отдает только данные; canonical не строится из непроверенных `Host`/`X-Forwarded-Host` (маршруты их не читают). `robotsIndex: false` — директива для поисковых систем, а не запрет доступа: маршрут отдает SEO «скрытых» robots-ом сущностей как есть (недоступными по штатным правилам сущностями Store API и так не отвечает).
+
+### 100. SEO товара (Store)
+
+`GET /store/products/{handle}/seo` · publishable key · путь `{handle}` (уникальный handle товара).
+
+```bash
+curl "http://localhost:9000/store/products/hudi-polyarnoe/seo" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
+# HTTP 200 {"seo":null}   ← индивидуального SEO нет — витрина строит мета из title/description/thumbnail
+
+# Товар с заполненным блоком metadata.seo (виджеты 8.3 / Admin API 8.2):
+curl "http://localhost:9000/store/products/seo84doc-…-product/seo" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
+```
+
+```json
+HTTP 200
+{ "seo": {
+    "metaTitle": "Худи «Полярное» — купить в Demo Store",
+    "metaDescription": "Утепленное худи для холодного сезона. Высокий ворот, плотный трикотаж, размеры S–XL, доставка по России.",
+    "h1": "Худи «Полярное»",
+    "canonicalUrl": "/product/hudi-polyarnoe",
+    "robotsIndex": true,
+    "robotsFollow": true,
+    "ogImage": { "url": "http://localhost:9000/static/…-seo84og.png", "alt": "Худи «Полярное» — фронтальная проекция" },
+    "seoText": "## О модели\n\nПлотное худи с начесом — для холодного сезона. [Таблица размеров](/pages/razmery).",
+    "seoTextPosition": "after" } }
+```
+
+```json
+HTTP 404
+{ "type": "not_found", "message": "Product with handle: absent-handle was not found" }
+```
+
+### 101. SEO категории (Store)
+
+`GET /store/product-categories/{handle}/seo` · publishable key · путь `{handle}`. Правила видимости — `is_active`/`is_internal` (таблица выше); частично заполненный SEO-блок отдается как есть:
+
+```bash
+curl "http://localhost:9000/store/product-categories/hoodies/seo" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
+# HTTP 200 {"seo":null}
+
+curl "http://localhost:9000/store/product-categories/seo84doc-…-category/seo" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
+```
+
+```json
+HTTP 200
+{ "seo": { "metaTitle": "Худи — категория Demo Store" } }
+```
+
+### 102. SEO коллекции (Store)
+
+`GET /store/collections/{handle}/seo` · publishable key · путь `{handle}`. Коллекции видимы без скопинга (штатное поведение 2.23); штатного поля description у коллекций нет — fallback описания на витрине из глобального шаблона.
+
+```bash
+curl "http://localhost:9000/store/collections/medusy/seo" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
+# HTTP 200 {"seo":null}
+```
+
+**Composables этапа 9**: `useStoreSeo()` поверх маршрутов 100–102 (fetch SEO по `entity`+`handle`), `useSeoContent()` — единая сборка мета-тегов с fallback-цепочкой; контракты — [docs/composables.md](composables.md). Официальные справочники: [Store API Medusa](https://docs.medusajs.com/api/store) (видимость товаров/категорий/коллекций), [Sales Channels](https://docs.medusajs.com/resources/commerce-modules/sales-channel), [Publishable API keys](https://docs.medusajs.com/resources/storefront-development/publishable-api-keys), [File Module](https://docs.medusajs.com/resources/commerce-modules/file).
 
 ## Admin API: уведомления (штатный, этапы 5.2.3 и 6.4)
 

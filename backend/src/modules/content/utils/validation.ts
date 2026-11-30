@@ -125,8 +125,12 @@ export const slugSchema = z
     message: "slug зарезервирован за системным маршрутом витрины",
   })
 
-/** Безопасный URL (http(s) или путь от корня); общий предикат для полей и Markdown-ссылок. */
-function isSafeUrl(value: string): boolean {
+/**
+ * Безопасный URL (http(s) или путь от корня); общий предикат для полей и
+ * Markdown-ссылок. Переиспользуется публичной проекцией `metadata.seo`
+ * (этап 8.4): legacy-значения, не прошедшие проверку, из выдачи вырезаются.
+ */
+export function isSafeUrl(value: string): boolean {
   return (
     SAFE_URL_PATTERN.test(value) &&
     !value.startsWith("//") &&

@@ -122,6 +122,24 @@ export type StoreContentSeo = {
   ogImage?: StoreContentMedia
 }
 
+/**
+ * Коммерческий SEO (этап 8.4): StoreContentSeo + SEO-текст. Публичная
+ * проекция `metadata.seo` товаров/категорий/коллекций через allowlist-маршруты
+ * GET /store/{products|product-categories|collections}/:handle/seo.
+ * `seoText` — Markdown (рендер — единственный конвейер 7.6 на витрине);
+ * `seoTextPosition` материализуется серверно: отсутствие значения в
+ * хранилище означает "after".
+ */
+export type StoreCommerceSeo = StoreContentSeo & {
+  seoText?: string
+  seoTextPosition?: "before" | "after"
+}
+
+/** Ответ allowlist-маршрутов SEO: сущность доступна, индивидуального SEO нет — `seo: null` (fallback — витрина). */
+export type StoreCommerceSeoResponse = {
+  seo: StoreCommerceSeo | null
+}
+
 export type StoreContentPage = {
   slug: string
   title: string

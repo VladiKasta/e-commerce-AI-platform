@@ -1,7 +1,9 @@
 import { Modules } from "@medusajs/framework/utils"
 import { CONTENT_MODULE, type ContentModuleService } from "../../../modules/content"
+import { isSafeUrl } from "../../../modules/content/utils/validation"
 import type {
   StoreBanner,
+  StoreCommerceSeo,
   StoreContentMedia,
   StoreContentPage,
   StoreContentSeo,
@@ -106,6 +108,69 @@ export async function projectSeo(
     result.ogImage = ogImage
   }
   return Object.keys(result).length > 0 ? result : undefined
+}
+
+/**
+ * Публичная проекция `metadata.seo` коммерческой сущности — этап 8.4.
+ *
+ * Allowlist: наружу проходят только перечисленные поля контракта
+ * StoreCommerceSeo; весь остальной metadata (служебные/сторонние ключи)
+ * не раскрывается. Legacy-данные (произвольные формы `seo`, записанные до
+ * серверной валидации 8.2) обрабатываются безопасно: некорректные значения
+ * полей вырезаются (robotsIndex строкой, небезопасный canonicalUrl, битые
+ * медиа-пары), неизвестные поля игнорируются, `seo` не-объект (строка/
+ * массив/null) трактуется как отсутствие SEO — публичный API не падает и
+ * базу не меняет.
+ *
+ * `seoTextPosition` материализуется при наличии seoText: "before" | "after"
+ * (отсутствие значения означает "after"). Явный `robotsIndex/robotsFollow:
+ * false` передается как есть (false ≠ отсутствие — наследование глобального
+ * правила решает витрина по strict-типизации DTO).
+ */
+export async function projectCommerceSeo(
+  fileModule: FileModuleLike,
+  metadata: unknown
+): Promise<StoreCommerceSeo | null> {
+  const seo = commerceSeoRecord(metadata)
+  if (seo === null) {
+    return null
+  }
+  const result: StoreCommerceSeo = {}
+  assign(result, "metaTitle", text(seo.metaTitle))
+  assign(result, "metaDescription", text(seo.metaDescription))
+  assign(result, "h1", text(seo.h1))
+  const canonicalUrl = text(seo.canonicalUrl)
+  // Защита в глубину: canonicalUrl, не прошедший серверный allowlist URL
+  // (legacy до 8.2), из выдачи вырезается — как в конвейере 7.5/7.6.
+  assign(result, "canonicalUrl", canonicalUrl !== undefined && isSafeUrl(canonicalUrl) ? canonicalUrl : undefined)
+  if (typeof seo.robotsIndex === "boolean") {
+    result.robotsIndex = seo.robotsIndex
+  }
+  if (typeof seo.robotsFollow === "boolean") {
+    result.robotsFollow = seo.robotsFollow
+  }
+  const ogImage = await resolveMedia(fileModule, seo.ogFileId, seo.ogFileAlt)
+  if (ogImage !== null) {
+    result.ogImage = ogImage
+  }
+  const seoText = text(seo.seoText)
+  if (seoText !== undefined) {
+    result.seoText = seoText
+    result.seoTextPosition = seo.seoTextPosition === "before" ? "before" : "after"
+  }
+  return Object.keys(result).length > 0 ? result : null
+}
+
+/** Ключ seo внутри metadata: только JSON-объект; прочие формы — отсутствие SEO. */
+function commerceSeoRecord(metadata: unknown): Row | null {
+  if (metadata == null || typeof metadata !== "object" || Array.isArray(metadata)) {
+    return null
+  }
+  const seo = (metadata as Row).seo
+  if (seo == null || typeof seo !== "object" || Array.isArray(seo)) {
+    return null
+  }
+  return seo as Row
 }
 
 export async function projectPage(

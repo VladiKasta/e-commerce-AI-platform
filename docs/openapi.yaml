@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
   title: eCommerce Starter Kit — Search, Catalog Attributes & Content API
-  version: 1.1.0
+  version: 1.2.0
   description: |
-    Собственные маршруты eCommerce Starter Kit (этапы 3, 6.4.1 и 7.5),
+    Собственные маршруты eCommerce Starter Kit (этапы 3, 6.4.1, 7.5 и 8.4),
     поверх Medusa v2.23.0.
 
     Спецификация покрывает ТОЛЬКО собственные маршруты проекта:
@@ -15,7 +15,10 @@ info:
     - Admin API сверки поискового индекса (`/admin/search/reconcile`);
     - Admin API и Store API контента (модуль `content`, этап 7.5):
       страницы, новости, рубрики, баннеры, главная, навигация, настройки
-      сайта — `/admin/content/*` и `/store/content/*`.
+      сайта — `/admin/content/*` и `/store/content/*`;
+    - Store API публичного SEO (`/store/products|product-categories|
+      collections/{handle}/seo`, этап 8.4) — read-only allowlist-проекция
+      `metadata.seo` с серверным воспроизведением штатных правил видимости.
 
     Штатные маршруты Medusa (`/store/products`, `/store/product-categories`,
     `/store/regions`, `/auth/*`, `/admin/uploads` и т.д.) документированы
@@ -66,6 +69,8 @@ tags:
     description: 'Дерево меню header/footer (publishable API key)'
   - name: Store Content Site Settings
     description: Публичные настройки сайта (publishable API key)
+  - name: Store Commerce SEO
+    description: 'Публичный SEO товаров, категорий и коллекций — allowlist-проекция metadata.seo (publishable API key; видимость по штатным правилам Store API; этап 8.4)'
 
 paths:
   /store/catalog:
@@ -1707,6 +1712,79 @@ paths:
               schema: { $ref: '#/components/schemas/StoreSiteSettings' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /store/products/{handle}/seo:
+    get:
+      tags: [Store Commerce SEO]
+      operationId: storeGetProductSeo
+      summary: 'SEO товара по handle (allowlist metadata.seo; этап 8.4)'
+      description: 'Read-only проекция metadata.seo: только поля контракта CommerceSeo (весь metadata не раскрывается). Видимость — штатные правила Store API: status published + sales channel-ам publishable key; draft, вне каналов ключа, soft-deleted и несуществующий — одинаковый 404. seo:null — индивидуального SEO нет (не ошибка).'
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PublishableKey'
+        - { name: handle, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 'SEO-проекция товара'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  seo:
+                    oneOf:
+                      - $ref: '#/components/schemas/CommerceSeo'
+                      - type: 'null'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/product-categories/{handle}/seo:
+    get:
+      tags: [Store Commerce SEO]
+      operationId: storeGetProductCategorySeo
+      summary: 'SEO категории по handle (allowlist metadata.seo; этап 8.4)'
+      description: 'Видимость — штатные правила Store API категорий (is_active=true, is_internal=false); неактивная, внутренняя, soft-deleted и несуществующая — одинаковый 404.'
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PublishableKey'
+        - { name: handle, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 'SEO-проекция категории'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  seo:
+                    oneOf:
+                      - $ref: '#/components/schemas/CommerceSeo'
+                      - type: 'null'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/collections/{handle}/seo:
+    get:
+      tags: [Store Commerce SEO]
+      operationId: storeGetCollectionSeo
+      summary: 'SEO коллекции по handle (allowlist metadata.seo; этап 8.4)'
+      description: 'Коллекции видимы без скопинга каналом (штатное поведение Store API 2.23); soft-deleted и несуществующая — одинаковый 404.'
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PublishableKey'
+        - { name: handle, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 'SEO-проекция коллекции'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  seo:
+                    oneOf:
+                      - $ref: '#/components/schemas/CommerceSeo'
+                      - type: 'null'
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2554,6 +2632,20 @@ components:
       properties:
         url: { type: string }
         alt: { type: string }
+
+    CommerceSeo:
+      type: object
+      description: 'Публичная allowlist-проекция metadata.seo коммерческих сущностей (этап 8.4). Пустые значения опускаются; robotsIndex/robotsFollow — только настоящие boolean (явный false ≠ отсутствие); canonicalUrl проходит серверный allowlist URL; ogImage опускается при удаленном файле; seoText — Markdown (рендер только конвейером 7.6); seoTextPosition материализуется серверно (отсутствие = after).'
+      properties:
+        metaTitle: { type: string }
+        metaDescription: { type: string }
+        h1: { type: string }
+        canonicalUrl: { type: string }
+        robotsIndex: { type: boolean }
+        robotsFollow: { type: boolean }
+        ogImage: { $ref: '#/components/schemas/StoreContentMedia' }
+        seoText: { type: string, description: 'Markdown (санитизированный рендер — 7.6; сырой HTML в v-html не передается)' }
+        seoTextPosition: { type: string, enum: [before, after] }
 
     StoreContentPage:
       type: object

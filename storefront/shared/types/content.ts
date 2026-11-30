@@ -43,6 +43,22 @@ export interface ContentSeo {
   robotsFollow?: boolean
 }
 
+/**
+ * Коммерческий SEO (этап 8.4): ContentSeo + SEO-текст товаров/категорий/
+ * коллекций. Источник — `metadata.seo` Medusa, публичная выдача — через
+ * allowlist-маршруты GET /store/{products|product-categories|collections}/
+ * :handle/seo (документация — docs/api.md, этапы 8.4/9).
+ *
+ * `seoText` — Markdown (диалект 7.6; рендер — ТОЛЬКО конвейер
+ * renderMarkdown/sanitize-html, сырой HTML в v-html не передается);
+ * `seoTextPosition` сервер материализует: отсутствие значения означает
+ * "after" (после основного содержимого).
+ */
+export interface CommerceSeo extends ContentSeo {
+  seoText?: string
+  seoTextPosition?: "before" | "after"
+}
+
 /** Информационная страница (например, «О компании», «Доставка»). */
 export interface ContentPage {
   /** Уникальный slug kebab-case; адрес страницы витрины строится из него (этапы 9–10). */
