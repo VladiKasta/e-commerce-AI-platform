@@ -163,20 +163,35 @@ module.exports = defineConfig({
         },
       },
     },
-    // Штатный Notification Module Medusa (этап 5.2.3) с SMTP-провайдером:
-    // в Medusa 2.23 нет встроенного SMTP-провайдера (только local/sendgrid),
-    // поэтому провайдер реализует штатный контракт AbstractNotificationProvider
-    // Service. Доставка одноразовых токенов (сброс пароля, перенос заказа) —
-    // подписчики на события ядра + createNotifications; собственный сервис
-    // рассылок не создается. NOTIFICATION_ENABLED=false выключает подписчиков
-    // и job повторной доставки; SMTP-конфигурация — корневой .env (см.
-    // docs/notifications.md и docs/configuration.md).
-    ...(process.env.SMTP_HOST
-      ? [
+    // Штатный Notification Module Medusa (этап 5.2.3; расширение 8.7.2 —
+    // решение №53 в docs/PROGRESS.md). Провайдеры по каналам:
+    // - notification-local (штатный, в поставке @medusajs/medusa) для
+    //   канала "feed" — уведомления «колокольчика» Medusa Admin о ходе
+    //   штатного импорта/экспорта товаров (sendNotificationsStep/
+    //   notifyOnFailureStep ядра жестко требуют провайдера этого канала).
+    //   Провайдер логирует отправку; само уведомление модуль персистит в
+    //   таблицу notification ДО вызова провайдера — Admin UI читает его
+    //   через GET /admin/notifications?channel=feed. Модуль регистрируется
+    //   ВСЕГДА: feed не зависит от доступности/настроенности SMTP;
+    //   модуль включался только при SMTP_HOST, из-за чего штатный экспорт
+    //   откатывался компенсацией, а импорт завершался failed (аудит 8.7.1).
+    // - notification-smtp (собственный, этап 5.2.3) для канала "email" —
+    //   только при SMTP_HOST: транзакционные письма и одноразовые токены
+    //   (подписчики + job повторной доставки, NOTIFICATION_ENABLED).
+    //   Сбой/отсутствие SMTP не влияет на канал feed и на импорт/экспорт.
+    {
+      resolve: "@medusajs/medusa/notification",
+      options: {
+        providers: [
           {
-            resolve: "@medusajs/medusa/notification",
+            resolve: "@medusajs/medusa/notification-local",
+            id: "notification-local",
             options: {
-              providers: [
+              channels: ["feed"],
+            },
+          },
+          ...(process.env.SMTP_HOST
+            ? [
                 {
                   resolve: "./src/modules/notification-smtp/providers/smtp",
                   id: "smtp",
@@ -195,10 +210,10 @@ module.exports = defineConfig({
                     site_url: process.env.NUXT_PUBLIC_SITE_URL,
                   },
                 },
-              ],
-            },
-          },
-        ]
-      : []),
+              ]
+            : []),
+        ],
+      },
+    },
   ],
 })

@@ -1,6 +1,6 @@
 # Email-уведомления (Notification Module)
 
-Доставка писем покупателям **штатным Notification Module Medusa** (`@medusajs/medusa/notification`): одноразовые токены (сброс пароля, перенос заказа — этап 5.2.3) и **транзакционные уведомления заказа** (заказ оформлен, оплата получена, заказ отменен, возврат средств, заказ отправлен, заказ доставлен — этап 6.4). Собственный сервис рассылок, очередь и Event Bus не создаются — решения №39 и №43 в [PROGRESS.md](PROGRESS.md).
+Доставка писем покупателям **штатным Notification Module Medusa** (`@medusajs/medusa/notification`): одноразовые токены (сброс пароля, перенос заказа — этап 5.2.3) и **транзакционные уведомления заказа** (заказ оформлен, оплата получена, заказ отменен, возврат средств, заказ отправлен, заказ доставлен — этап 6.4). Собственный сервис рассылок, очередь и Event Bus не создаются — решения №39 и №43 в [PROGRESS.md](PROGRESS.md). С этапа 8.7.2 модуль обслуживает и **канал `feed`** — уведомления «колокольчика» Medusa Admin о штатном импорте/экспорте товаров (штатный провайдер `notification-local`); см. раздел «[Канал feed (8.7.2)](#канал-feed-872)».
 
 ## Архитектура
 
@@ -25,14 +25,22 @@ requestOrderTransferWorkflow ─► order.transfer_requested ──────�
 
 | Компонент | Расположение | Назначение |
 |---|---|---|
-| Notification Module (штатный) | `medusa-config.ts` | Таблица `notification`, идемпотентность `idempotency_key`, вызов провайдера канала `email`, статус `success`/`failure`. |
-| SMTP-провайдер `notification-smtp` | `backend/src/modules/notification-smtp/providers/smtp/` | Единственный нештатный элемент контура: в Medusa 2.23 нет SMTP-провайдера (встроены только `notification-local` и `notification-sendgrid`). Реализует штатный контракт `AbstractNotificationProviderService` (nodemailer). |
+| Notification Module (штатный) | `medusa-config.ts` | Таблица `notification`, идемпотентность `idempotency_key`, вызов провайдера канала (`email` и/или `feed`), статус `success`/`failure`. С 8.7.2 модуль регистрируется **всегда** (раньше — только при `SMTP_HOST`). |
+| Feed-провайдер `notification-local` (штатный, 8.7.2) | `@medusajs/medusa/notification-local` (`medusa-config.ts`, `channels: ["feed"]`) | Уведомления «колокольчика» Medusa Admin о штатном импорте/экспорте товаров (`sendNotificationsStep`/`notifyOnFailureStep` ядра жестко требуют провайдера этого канала). `send` логирует; уведомление модуль персистит в БД **до** вызова провайдера — Admin UI читает `GET /admin/notifications?channel=feed`. Не зависит от SMTP. |
+| SMTP-провайдер `notification-smtp` | `backend/src/modules/notification-smtp/providers/smtp/` | Единственный нештатный элемент контура: в Medusa 2.23 нет SMTP-провайдера (встроены только `notification-local` и `notification-sendgrid`). Реализует штатный контракт `AbstractNotificationProviderService` (nodemailer). Регистрируется при заданном `SMTP_HOST`. |
 | Подписчики токенов | `backend/src/subscribers/customer-password-reset.ts`, `order-transfer-requested.ts` | Доставка одноразовых токенов (5.2.3). Ошибок не бросают. |
 | Подписчики транзакционные | `backend/src/subscribers/order-placed.ts`, `order-canceled.ts`, `payment-captured.ts`, `payment-refunded.ts`, `order-shipped.ts`, `order-delivered.ts` | Шесть писем о заказе (6.4). Резолвят данные заказа/платежа/отгрузки через Query API, получатель — email заказа. Ошибок не бросают. |
 | Общий слой | `backend/src/utils/notifications.ts` | `createNotification` (не бросает, уважает `NOTIFICATION_ENABLED`), `idempotencyKey`, резолверы контекста письма (заказ, платеж+заказ, отгрузка+заказ). |
 | Шаблоны | `backend/src/modules/notification-smtp/providers/smtp/templates.ts` | Реестр: тема/HTML/plain text. Русский язык, экранирование данных, суммы через `Intl.NumberFormat`. |
 | Job повторной доставки | `backend/src/jobs/notification-retry.ts` | Повторяет `failure`-уведомления через ту же `createNotifications` с тем же `idempotency_key`; раздельные окна для писем с токенами и транзакционных. |
 | Mailpit | `docker-compose.yml` (profile `mailpit`) | Локальный SMTP-ящик: Web UI на `127.0.0.1:8025`. |
+
+## Канал feed (8.7.2)
+
+- **Что это**: уведомления Medusa Admin (шаблон ядра `admin-ui`) о завершении/провале штатного CSV-импорта и экспорта товаров: «Product import of file X completed successfully!», «Failed to import products from file X», «Product export completed successfully!» + ссылка на CSV-файл экспорта. Канал обязателен для штатного UX: без провайдера экспорт откатывался компенсацией, а импорт завершался failed при созданных данных (аудит 8.7.1, находки №1–2).
+- **Провайдер**: штатный `notification-local` (`send` логирует отправку). Уведомление персистится модулем в таблицу `notification` **до** вызова провайдера, поэтому отображение в UI не зависит от результата `send`. Адресация `to: <actor_id>` — уведомления о своих операциях видит запустивший их администратор.
+- **Независимость от SMTP** (проверено live, 8.7.2): при `SMTP_HOST` не задан модуль регистрируется только с feed-провайдером (`notification-local|{feed}` enabled, `smtp` отключен штатным sync-загрузчиком; ошибок старта нет), полный цикл импорта работает и доставляет feed-уведомление; email-канал деградирует предсказуемо — `reset-password` без провайдера email возвращает 201 (операция успешна, письмо не отправлено, приложение не падает). При заданном, но недоступном SMTP письма получают `failure` и retry, feed не затрагивается. Существующие сценарии писем (заказы, оплата, доставка, токены) не изменились.
+- **Ограничения**: уведомления не удаляются штатным API (накапливаются в `notification`); payloads — строки о файлах, без ПД; файл экспорта по ссылке из уведомления доступен без авторизации (локальный провайдер — [catalog-import-export.md](catalog-import-export.md) §10, блокер).
 
 ## Каталог уведомлений
 

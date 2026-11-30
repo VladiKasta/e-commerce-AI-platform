@@ -127,8 +127,10 @@ export function seoValidationErrorMessage(metadata: unknown): string | null {
 
 /**
  * Валидный ogFileId из seo-объекта (после прохождения схемы).
+ * Экспортировано для переиспользования workflow-hook-ом 8.7.2
+ * (проверка на всех путях записи — не только HTTP).
  */
-function seoOgFileId(metadata: unknown): string | undefined {
+export function seoOgFileId(metadata: unknown): string | undefined {
   if (metadata == null || typeof metadata !== "object" || Array.isArray(metadata)) {
     return undefined
   }

@@ -103,6 +103,7 @@
   - [Жизненный цикл fulfillment и статусы (проверено)](#жизненный-цикл-fulfillment-и-статусы-проверено)
 - [Контент: Admin и Store API (модуль content, этап 7.5)](#контент-admin-и-store-api-модуль-content-этап-75)
   - [Защита Upload API (7.6)](#защита-upload-api-76)
+  - [Штатный импорт/экспорт каталога CSV (маршруты Medusa; этап 8.7.2)](#штатный-импортэкспорт-каталога-csv-маршруты-medusa-этап-872)
   - [65. Страницы: список (Admin)](#65-страницы-список-admin)
   - [66. Страницы: создание (Admin)](#66-страницы-создание-admin)
   - [69. Страница: публикация/снятие (Admin)](#69-страница-публикацияснятие-admin)
@@ -1845,15 +1846,15 @@ curl -X POST 'http://localhost:9000/auth/user/emailpass' \
 - **Store API** требует заголовок `x-publishable-api-key` (глобальный middleware Medusa на всем `/store/*`; без ключа или с неверным — **400**, не 401 — проверено). Ответы — DTO витрины ([storefront/shared/types/content.ts](../storefront/shared/types/content.ts), camelCase): медиа разрешаются в публичный URL, внутренних `file_id` и служебных полей (`id`, `status`, `created_at`, …) в ответах нет.
 - **Публикация**: Store API возвращает только `status="published"` — фильтр зашит в запрос сервера и не параметризуется (`?status=draft` → **400**, strict-схемы). Черновик, снятый с публикации, удаленный и несуществующий материал по одному slug — **байт-в-байт одинаковый 404** `{"type":"not_found","message":"Страница \"<slug>\" не найдена"}` (проверено на живом API).
 - **Валидация** — zod-схемы модуля (7.4, усилены 7.5) и в middleware (`validateAndTransformBody/Query`), и в сервисе при записи. Отвергаются: сырой HTML в Markdown, опасные схемы URL (`javascript:`, `data:`, `vbscript:`…), protocol-relative `//…`, управляющие символы и пробелы в URL (обход `jav\tascript:` невозможен), адреса ссылок/изображений **внутри** Markdown, зарезервированные slug витрины, неизвестные поля строгих JSON-контрактов, превышение длин, медиа без alt. Ошибки — штатный контракт `{type, message}` (400).
-- **Медиа** — штатный File Module/Admin Upload API (`POST /admin/uploads` → `{files:[{id,url}]}`; `GET/DELETE /admin/uploads/:id`). `file_id` проверяется на существование при записи (несуществующий → 400). С этапа 7.6 штатные маршруты защищены собственными middleware (ядро не изменяется): `POST /admin/uploads` — серверная проверка размера/количества/фактического формата по magic bytes (JPEG/PNG/WebP; SVG и подделки расширения/MIME — 400), `DELETE /admin/uploads/:id` — guard удаления используемых контентом файлов (**409** с перечнем мест использования; см. «Защита Upload API (7.6)» ниже). Прямой URL файла публичен независимо от статуса материала.
+- **Медиа** — штатный File Module/Admin Upload API (`POST /admin/uploads` → `{files:[{id,url}]}`; `GET/DELETE /admin/uploads/:id`). `file_id` проверяется на существование при записи (несуществующий → 400). С этапа 7.6 штатные маршруты защищены собственными middleware (ядро не изменяется), с 8.7.2 защита принимает и CSV импорта (связка расширение+MIME+контент — см. «Защита Upload API (7.6)» ниже): `POST /admin/uploads` — серверная проверка размера/количества/фактического формата (изображения по magic bytes JPEG/PNG/WebP; CSV по контент-проверкам; SVG и подделки расширения/MIME — 400), `DELETE /admin/uploads/:id` — guard удаления используемых контентом файлов (**409** с перечнем мест использования). Прямой URL файла публичен независимо от статуса материала.
 - **Сортировки** детерминированы: Admin-списки — `updated_at DESC, id ASC`; Store: страницы/новости — `publishedAt DESC` (при равенстве `slug ASC`), рубрикатор — `rank ASC, slug ASC`, баннеры — `sortOrder ASC, slug ASC`, навигация — `(sort_order, id)`.
 - **Удаления** — hard delete MedusaService (запись удаляется целиком; `deleted_at`-колонки и частичные slug-индексы остаются страховкой уникальности): восстановление удаленного материала невозможно, slug освобождается сразу (проверено: повторное создание с тем же slug — 201).
 
-### Защита Upload API (7.6)
+### Защита Upload API (7.6, расширение CSV — 8.7.2)
 
-Штатные файловые маршруты ядра (`POST /admin/uploads`, `DELETE /admin/uploads/:id`) расширены middleware `upload-protection.ts` / `upload-delete-guard.ts` (правила, мотивация и архитектура — [docs/rich-text.md](rich-text.md)). Контракт изменений:
+Штатные файловые маршруты ядра (`POST /admin/uploads`, `DELETE /admin/uploads/:id`) расширены middleware `upload-protection.ts` / `upload-delete-guard.ts` (правила, мотивация и архитектура — [docs/rich-text.md](rich-text.md); правила CSV — [docs/catalog-import-export.md](catalog-import-export.md) §10/§14.1). Контракт изменений:
 
-**POST /admin/uploads** — multipart `files[]`; авторизация штатная (`/admin/*`). Проверяется до записи в File Module: имя файла (без управляющих символов, ≤255), количество файлов в запросе (`UPLOAD_MAX_FILES_PER_REQUEST`, по умолчанию 10), размер каждого файла (`UPLOAD_MAX_FILE_SIZE_MB`, по умолчанию 10 МБ), фактический формат по magic bytes (расширение ↔ содержимое; разрешены JPEG/PNG/WebP).
+**POST /admin/uploads** — multipart `files[]`; авторизация штатная (`/admin/*`). Проверяется до записи в File Module: имя файла (без управляющих символов, ≤255), количество файлов в запросе (`UPLOAD_MAX_FILES_PER_REQUEST`, по умолчанию 10), размер каждого файла (`UPLOAD_MAX_FILE_SIZE_MB`, по умолчанию 10 МБ), фактический формат по magic bytes (расширение ↔ содержимое; разрешены JPEG/PNG/WebP) — для изображений; **CSV (8.7.2)** — связка «расширение ровно `.csv` + заявленный MIME из allowlist `text/csv`/`application/vnd.ms-excel` + контент-проверки» (строгий UTF-8 с допуском BOM, отсутствие NUL/бинарных байтов, не HTML/SVG/XML-документ, непустой файл). Произвольные `text/*` не разрешаются; подмена расширения/MIME/содержимого → 400.
 
 ```bash
 curl -X POST "http://localhost:9000/admin/uploads" \
@@ -1877,12 +1878,16 @@ HTTP 400
 
 | Отвергается | Пример сообщения |
 |---|---|
-| Поддельный MIME/содержимое | `содержимое не соответствует расширению (фактический формат: …)` |
+| Поддельный MIME/содержимое (изображения) | `содержимое не соответствует расширению (фактический формат: …)` |
 | SVG (активный формат без безопасной обработки; доверенные seed-SVG загружаются внутренним workflow и не затрагиваются) | `загрузка SVG не поддерживается…` |
 | Превышение размера | `Файл «big.png» (10.1 МБ) превышает лимит 10 МБ` |
 | Превышение количества | `Слишком много файлов в одном запросе (лимит 10)` |
-| Неизвестное расширение | `формат не поддерживается (разрешены JPEG, PNG, WebP)` |
+| Неизвестное расширение | `формат не поддерживается (разрешены JPEG, PNG, WebP и CSV для импорта товаров)` |
 | Имя файла | `Имя файла содержит управляющие символы` |
+| Бинарный файл с расширением `.csv` (NUL/UTF-16/EXE) | `CSV-файл содержит бинарные данные (NUL-байты)…` |
+| HTML/SVG/XML-документ в файле `.csv` | `файл содержит HTML/SVG/XML-документ, а не табличные данные…` |
+| Не-UTF-8 содержимое `.csv` | `CSV-файл не является корректным UTF-8; сохраните файл как «CSV UTF-8»` |
+| Произвольный `text/*` или подмененный MIME для CSV | `тип «text/plain» не разрешен для CSV (ожидается text/csv или application/vnd.ms-excel)` |
 
 **DELETE /admin/uploads/:id** — файл, на который ссылается контент Content Module (обложки/баннеры/hero/логотип/favicon/OG по `file_id`, изображения в Markdown — по URL), не удаляется:
 
@@ -1893,6 +1898,43 @@ HTTP 409
 ```
 
 Границы: guard покрывает только Content Module Starter Kit (использование файлов товарами и другими модулями ядра не отслеживается — изображения товаров управляются штатным разделом каталога); «удаление ссылки из формы» в админке физический файл не удаляет — только этот маршрут делает это осознанно.
+
+### Штатный импорт/экспорт каталога CSV (маршруты Medusa; этап 8.7.2)
+
+Все маршруты раздела — **штатные Admin API Medusa 2.23.0**, в собственный OpenAPI проекта не входят иiddleware-ами не дублируются; собственное в контуре — upload-защита (выше) и workflow-hooks валидации SEO (см. [seo.md](seo.md)). Авторизация — Admin JWT (`POST /auth/user/emailpass`). Полное руководство, ограничения, upstream-находки и CSV-примеры — [docs/catalog-import-export.md](catalog-import-export.md) §14.
+
+```bash
+# 1) Загрузка CSV (та же защита, что и для изображений; MIME text/csv)
+curl -X POST "http://localhost:9000/admin/uploads" \
+  -H "Authorization: Bearer $TOKEN" -F "files=@products.csv;type=text/csv"
+# → 200 {"files":[{"id":"1796…-products.csv","url":"http://localhost:9000/static/1796…-products.csv"}]}
+
+# 2) Запуск импорта: 202 + сводка до подтверждения
+curl -X POST "http://localhost:9000/admin/products/imports" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"file_key":"1796…-products.csv","originalname":"products.csv","extension":"csv","size":4096,"mime_type":"text/csv"}'
+# → 202 {"transaction_id":"auto-01M8…","summary":{"toCreate":2,"toUpdate":0}}
+
+# 3) Подтверждение → фоновая обработка чанков (1000 строк/чанк, атомарность на чанке)
+curl -X POST "http://localhost:9000/admin/products/imports/auto-01M8…/confirm" \
+  -H "Authorization: Bearer $TOKEN"
+# → 202 {}
+
+# 4) Результат — feed-уведомление «колокольчика» (штатный notification-local, 8.7.2)
+curl "http://localhost:9000/admin/notifications?channel=feed&fields=%2Bstatus&order=-created_at" \
+  -H "Authorization: Bearer $TOKEN"
+# → 200 {"notifications":[{"id":"noti_…","channel":"feed","status":"success",
+#   "data":{"title":"Product import","description":"Product import of file products.csv completed successfully!"}}]}
+
+# 5) Экспорт каталога → фоново → уведомление с файлом
+curl -X POST "http://localhost:9000/admin/products/export" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{}'
+# → 202 {"transaction_id":"auto-01M8…"}; затем data.file.url в feed-уведомлении:
+#   {"file":{"url":"http://localhost:9000/static/private-…-product-exports.csv",
+#            "filename":"…-product-exports.csv","mimeType":"text/csv"}}
+```
+
+Ошибки — штатный `MedusaError` `{type, message}`: 400 до подтверждения (`Invalid column name(s) "…"`, `Quote Not Closed …`, ошибки zod, невалидный `metadata.seo` — 400 на HTTP-путях и провал чанка с компенсацией на CSV-пути); после подтверждения ошибки обработки приходят feed-уведомлением «Failed to import products from file …». Отмена до подтверждения в 2.23.0 штатным маршрутом **не работает** (upstream-баг 500 — [catalog-import-export.md](catalog-import-export.md) §14.6); неподтвержденный импорт снимается таймаутом 60 минут.
 
 ### 65. Страницы: список (Admin)
 

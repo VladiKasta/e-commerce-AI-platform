@@ -6,7 +6,8 @@ import type {
 import { MedusaError } from "@medusajs/framework/utils"
 
 /**
- * Серверная защита загрузки файлов — штатный POST /admin/uploads (этап 7.6).
+ * Серверная защита загрузки файлов — штатный POST /admin/uploads (этап 7.6,
+ * расширение CSV — этап 8.7.2, решение №53 в docs/PROGRESS.md).
  *
  * Подтвержденный аудитами факт (7.5, TODO ядра FileModuleService 2.23):
  * ядро не проверяет ни MIME, ни размер, ни содержимое — тип берется из
@@ -24,8 +25,15 @@ import { MedusaError } from "@medusajs/framework/utils"
  * Правила (значения — docs/configuration.md):
  * - размер файла ≤ UPLOAD_MAX_FILE_SIZE_MB (по умолчанию 10);
  * - количество файлов ≤ UPLOAD_MAX_FILES_PER_REQUEST (по умолчанию 10);
- * - фактическое содержимое определяется magic bytes (JPEG/PNG/WebP),
- *   а не расширением и не заявленным MIME; подделка → 400;
+ * - изображения: фактический формат определяется magic bytes
+ *   (JPEG/PNG/WebP), а не расширением и не заявленным MIME; подделка → 400;
+ * - CSV (8.7.2): надежных magic bytes у CSV нет, поэтому применяется
+ *   связка проверок — расширение ровно `.csv` + заявленный MIME из
+ *   закрытого allowlist (`text/csv`/`application/vnd.ms-excel` — тот же
+ *   список, что и у штатного Admin UI) + контент-проверка содержимого
+ *   (строгий UTF-8 с допуском BOM, отсутствие NUL/бинарных байтов,
+ *   непустой файл). Ни расширение, ни MIME по отдельности достаточным
+ *   доказательством не считаются; произвольные text/* не разрешаются;
  * - исполняемые/активные форматы и SVG не разрешены: SVG — активный
  *   формат (скрипты), надежный санитайзер произвольного SVG вне V1;
  *   доверенные демонстрационные SVG seed-контента загружаются штатным
@@ -95,7 +103,9 @@ export function sniffImageType(buffer: Buffer): SniffedImageType | null {
 }
 
 /** Ожидаемый magic-тип по расширению (регистронезависимо). */
-export function expectedTypeForExtension(filename: string): SniffedImageType | "svg" | null {
+export function expectedTypeForExtension(
+  filename: string
+): SniffedImageType | "svg" | "csv" | null {
   const ext = filename.split(".").pop()?.toLowerCase() ?? ""
   switch (ext) {
     case "jpg":
@@ -107,6 +117,8 @@ export function expectedTypeForExtension(filename: string): SniffedImageType | "
       return "webp"
     case "svg":
       return "svg"
+    case "csv":
+      return "csv"
     default:
       return null
   }
@@ -132,8 +144,85 @@ function validateFilename(filename: string): void {
   }
 }
 
+// ── CSV (этап 8.7.2) ────────────────────────────────────────────────────────
+
 /**
- * Проверка одного файла: имя → размер → формат (расширение ↔ magic bytes).
+ * MIME-варианты, которыми браузеры помечают .csv и которые принимает
+ * штатный Admin UI (SUPPORTED_FORMATS в dashboard product-import). Сервер
+ * принимает ровно этот закрытый список: произвольные text/* и «условные»
+ * типы не разрешаются, чтобы расширение нельзя было легализовать подбором
+ * Content-Type части multipart.
+ */
+export const CSV_MIME_ALLOWLIST: readonly string[] = [
+  "text/csv",
+  "application/vnd.ms-excel",
+]
+
+/**
+ * Контент-проверка CSV: у формата нет надежной сигнатуры magic bytes,
+ * эквивалент — строгая текстовость буфера:
+ * - отсутствие NUL-байтов (перекрывает бинарную подмену: EXE/PNG/UTF-16);
+ * - декодирование строго UTF-8 (BOM допускается и игнорируется);
+ * - содержимое не является HTML/SVG/XML-документом (защита 7.6 от активных
+ *   форматов не ослабляется: разметка в файле-«CSV» инертна только пока
+ *   выдача идет с честным Content-Type, эвристика закрывает и ее);
+ * - файл непуст и состоит не только из пробельных символов.
+ * Возвращает null для корректного текста или сообщение ошибки.
+ */
+export function csvContentErrorMessage(buffer: Buffer): string | null {
+  if (buffer.length === 0) {
+    return "CSV-файл пуст"
+  }
+  if (buffer.includes(0)) {
+    return "CSV-файл содержит бинарные данные (NUL-байты); разрешен только текстовый CSV в UTF-8"
+  }
+  // BOM допускается (Excel «CSV UTF-8» пишет utf-8-sig).
+  const withoutBom =
+    buffer.length >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf
+      ? buffer.subarray(3)
+      : buffer
+  const text = withoutBom.toString("utf8")
+  // Строгая проверка UTF-8: невалидные последовательности декодируются в U+FFFD.
+  if (text.includes("\uFFFD")) {
+    return "CSV-файл не является корректным UTF-8; сохраните файл как «CSV UTF-8»"
+  }
+  const head = text.slice(0, 256).trimStart().toLowerCase()
+  if (
+    head.startsWith("<!doctype html") ||
+    head.startsWith("<html") ||
+    head.startsWith("<svg") ||
+    head.startsWith("<?xml")
+  ) {
+    return "файл содержит HTML/SVG/XML-документ, а не табличные данные; загрузка запрещена"
+  }
+  if (text.trim().length === 0) {
+    return "CSV-файл не содержит данных"
+  }
+  return null
+}
+
+/**
+ * Проверка одного CSV-файла: заявленный MIME (allowlist) → содержимое
+ * (текст UTF-8 без бинарных байтов). Размер уже проверен вызывающим
+ * контуром. Подмена расширения, MIME или содержимого → 400 до записи.
+ */
+function validateCsvFile(file: UploadedBuffer): void {
+  const { originalname, mimetype, buffer } = file
+
+  const declared = mimetype.split(";")[0]?.trim().toLowerCase() ?? ""
+  if (!CSV_MIME_ALLOWLIST.includes(declared)) {
+    throw invalidUpload(
+      `Файл «${originalname}»: тип «${mimetype || "не указан"}» не разрешен для CSV (ожидается ${CSV_MIME_ALLOWLIST.join(" или ")})`
+    )
+  }
+  const contentError = csvContentErrorMessage(buffer)
+  if (contentError !== null) {
+    throw invalidUpload(`Файл «${originalname}»: ${contentError}`)
+  }
+}
+
+/**
+ * Проверка одного файла: имя → размер → формат (расширение ↔ содержимое).
  * Проверка содержимого выполняется по фактическим байтам: подделка
  * расширения или заявленного MIME (например, .jpg с EXE-содержимым)
  * отвергается до передачи в uploadFilesWorkflow.
@@ -146,7 +235,7 @@ export function validateUploadFile(file: UploadedBuffer): void {
   const expected = expectedTypeForExtension(originalname)
   if (expected === null) {
     throw invalidUpload(
-      `Файл «${originalname}»: формат не поддерживается (разрешены JPEG, PNG, WebP)`
+      `Файл «${originalname}»: формат не поддерживается (разрешены JPEG, PNG, WebP и CSV для импорта товаров)`
     )
   }
   if (expected === "svg") {
@@ -162,6 +251,11 @@ export function validateUploadFile(file: UploadedBuffer): void {
         limitBytes / MB
       } МБ`
     )
+  }
+
+  if (expected === "csv") {
+    validateCsvFile(file)
+    return
   }
 
   const actual = sniffImageType(buffer)

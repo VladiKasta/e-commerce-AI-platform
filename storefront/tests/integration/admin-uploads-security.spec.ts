@@ -8,8 +8,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
  * Маршрут POST /admin/uploads — единственный файловый HTTP-маршрут ядра:
  * им же пользуется штатная медиатека товаров Medusa Admin (sdk.admin.upload
  * → POST /admin/uploads), поэтому тесты валидных изображений одновременно
- * регрессируют загрузку изображений товаров. CSV-импорт каталога идет
- * отдельным маршрутом ядра (POST /admin/products/import) и не затрагивается.
+ * регрессируют загрузку изображений товаров. С 8.7.2 этот же маршрут
+ * принимает CSV файла штатного импорта товаров (Admin UI грузит через
+ * него же; deprecated POST /admin/products/import не используется) —
+ * тесты CSV-ветки ниже проверяют связку «расширение + MIME-allowlist +
+ * контент-проверки» (решение №53 п. 1).
  *
  * Изоляция: свои файлы/баннеры (`spec76-<timestamp>`), удаление в afterAll;
  * seed-данные не затрагиваются (демо-SVG проверяются read-only).
@@ -324,5 +327,69 @@ describe("DELETE /admin/uploads/:id: guard используемых файлов
 
     const deleted = await adminFetch(`/admin/uploads/${file.id}`, { method: "DELETE" })
     expect(deleted.status).toBe(200)
+  })
+})
+
+describe("POST /admin/uploads: загрузка CSV штатного импорта товаров (8.7.2)", () => {
+  // CSV не имеет magic bytes: безопасность = связка «расширение + заявленный
+  // MIME из allowlist + контент-проверка» (решение №53 п. 1). Это путь
+  // загрузки файла импорта штатным Admin UI (js-sdk createImport ->
+  // presigned-urls -> локальный провайдер -> POST /admin/uploads).
+  const VALID_CSV = Buffer.from(
+    "Product Handle,Product Title,Product Status\nimport-probe-872-spec,Проба,published\n"
+  )
+
+  it("валидный CSV принимается с обоими MIME браузеров", async () => {
+    for (const type of ["text/csv", "application/vnd.ms-excel"]) {
+      const result = await upload([toFile(VALID_CSV, `${run}import.csv`, type)])
+      expect(result.status).toBe(200)
+      const files = (result.body as UploadResponse).files ?? []
+      expect(files).toHaveLength(1)
+      uploadedFileIds.add(files[0].id)
+    }
+  })
+
+  it("бинарный файл с расширением .csv отклоняется (NUL-байты)", async () => {
+    const exe = Buffer.concat([
+      Buffer.from([0x4d, 0x5a, 0x90, 0x00]),
+      Buffer.alloc(64, 0),
+    ])
+    const result = await upload([toFile(exe, `${run}trojan.csv`, "text/csv")])
+    expect(result.status).toBe(400)
+    expect((result.body as ErrorResponse).message ?? "").toContain("бинарные данные")
+  })
+
+  it("HTML- и SVG-содержимое в файле .csv отклоняется", async () => {
+    const html = Buffer.from("<!DOCTYPE html><html><script>alert(1)</script></html>")
+    const htmlResult = await upload([toFile(html, `${run}page.csv`, "text/csv")])
+    expect(htmlResult.status).toBe(400)
+    expect((htmlResult.body as ErrorResponse).message ?? "").toContain("HTML/SVG/XML")
+
+    const svg = Buffer.from(
+      '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+    )
+    const svgResult = await upload([toFile(svg, `${run}vector.csv`, "text/csv")])
+    expect(svgResult.status).toBe(400)
+    expect((svgResult.body as ErrorResponse).message ?? "").toContain("HTML/SVG/XML")
+  })
+
+  it("произвольный text/* и подмененный MIME отклоняются (allowlist закрыт)", async () => {
+    const plain = await upload([toFile(VALID_CSV, `${run}as-text.csv`, "text/plain")])
+    expect(plain.status).toBe(400)
+    expect((plain.body as ErrorResponse).message ?? "").toContain("не разрешен для CSV")
+
+    const spoofed = await upload([toFile(VALID_CSV, `${run}as-image.csv`, "image/png")])
+    expect(spoofed.status).toBe(400)
+    expect((spoofed.body as ErrorResponse).message ?? "").toContain("не разрешен для CSV")
+  })
+
+  it("UTF-16 CSV (Excel «Unicode Text») отклоняется с понятной ошибкой", async () => {
+    const bytes = Buffer.concat([
+      Buffer.from([0xff, 0xfe]),
+      Buffer.from("P\0r\0o\0b\0e\0", "latin1"),
+    ])
+    const result = await upload([toFile(bytes, `${run}utf16.csv`, "text/csv")])
+    expect(result.status).toBe(400)
+    expect((result.body as ErrorResponse).message ?? "").toMatch(/бинарные данные|UTF-8/)
   })
 })
