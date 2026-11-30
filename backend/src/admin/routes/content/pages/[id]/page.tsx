@@ -15,11 +15,11 @@ import { contentApi, resolveMediaValue } from "../../../../lib/content-api"
 import {
   EMPTY_SEO_FORM,
   formatDateTime,
-  materialBaseBody,
+  pageBody,
   seoToForm,
   utcToLocalInput,
 } from "../../../../lib/content-form-utils"
-import type { MaterialFormState } from "../../../../lib/content-form-utils"
+import type { PageFormState } from "../../../../lib/content-form-utils"
 import { PageFormFields } from "../../../../components/content/material-forms"
 import {
   ListError,
@@ -33,6 +33,8 @@ import {
  * UI Route: редактирование информационной страницы (маршруты 67–70).
  * Правка опубликованной страницы применяется сразу — форма предупреждает.
  * published_at у опубликованного материала неизменен (семантика сервера).
+ * Смена шаблона (7.9) не изменяет остальные поля; шаблон, удаленный из
+ * реестра, показывается предупреждением (PageTemplateSelect).
  */
 
 const rowToForm = (
@@ -40,14 +42,16 @@ const rowToForm = (
     title: string
     slug: string
     body: string
+    template: string
     published_at: string | null
     seo: Parameters<typeof seoToForm>[0]
   },
   ogUrl: string
-): MaterialFormState => ({
+): PageFormState => ({
   title: page.title,
   slug: page.slug,
   body: page.body,
+  template: page.template,
   publishedAt: utcToLocalInput(page.published_at),
   seo: seoToForm(page.seo, ogUrl),
 })
@@ -58,7 +62,7 @@ const EditContentPagePage = () => {
   const prompt = usePrompt()
   const queryClient = useQueryClient()
 
-  const [form, setForm] = useState<MaterialFormState | null>(null)
+  const [form, setForm] = useState<PageFormState | null>(null)
   const [initialJson, setInitialJson] = useState("")
 
   const pageQuery = useQuery({
@@ -99,7 +103,10 @@ const EditContentPagePage = () => {
       if (form === null) {
         throw new Error("Форма не загружена")
       }
-      return contentApi.pages.update(id, materialBaseBody(form, isPublished()))
+      // originalTemplate: template отправляется только при фактической
+      // смене — неизменный (в т.ч. удаленный из реестра) не отправляется,
+      // правка остальных полей страницы остается возможной (7.9 §8).
+      return contentApi.pages.update(id, pageBody(form, isPublished(), page?.template))
     },
     onSuccess: (result) => {
       toast.success("Страница сохранена")
@@ -153,7 +160,7 @@ const EditContentPagePage = () => {
   const isPublished = (): boolean => page?.status === "published"
   const isDirty = form !== null && JSON.stringify(form) !== initialJson
 
-  const onPatch = (patch: Partial<MaterialFormState>): void => {
+  const onPatch = (patch: Partial<PageFormState>): void => {
     setForm((current) => (current === null ? current : { ...current, ...patch }))
   }
 

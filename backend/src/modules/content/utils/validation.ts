@@ -3,6 +3,7 @@ import { z } from "@medusajs/framework/zod"
 import { BannerPlacements } from "../models/banner"
 import { ContentPublicationStatuses } from "../models/content-page"
 import { NavigationLocations } from "../models/navigation-item"
+import { pageTemplateSchema } from "../page-templates"
 
 /**
  * Переиспользуемые серверные схемы валидации Content Module (этап 7.4;
@@ -221,7 +222,7 @@ const publishedAtSchema = z
   .nullable()
   .optional()
 
-/** Создание информационной страницы. */
+/** Создание информационной страницы (template опционален: отсутствие = default). */
 export const createContentPageSchema = z
   .object({
     slug: slugSchema,
@@ -229,11 +230,12 @@ export const createContentPageSchema = z
     body: markdownSchema,
     status: publicationStatusSchema,
     published_at: publishedAtSchema,
+    template: pageTemplateSchema.optional(),
     seo: contentSeoSchema,
   })
   .strict()
 
-/** Обновление информационной страницы (частичное). */
+/** Обновление информационной страницы (частичное; template отсутствует = не менять). */
 export const updateContentPageSchema = z
   .object({
     slug: slugSchema.optional(),
@@ -241,6 +243,7 @@ export const updateContentPageSchema = z
     body: markdownSchema.optional(),
     status: publicationStatusSchema,
     published_at: publishedAtSchema,
+    template: pageTemplateSchema.optional(),
     seo: contentSeoSchema,
   })
   .strict()

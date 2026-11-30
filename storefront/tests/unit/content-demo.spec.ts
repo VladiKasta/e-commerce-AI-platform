@@ -55,6 +55,20 @@ describe("демонстрационные информационные стра
     const payment = await content.getPage("payment")
     expect(payment?.body.toLowerCase()).toContain("при получении")
   })
+
+  it("шаблоны страниц (7.9): у каждой страницы template; демо-значения зеркалят seed", async () => {
+    for (const slug of ["about", "contacts", "delivery", "payment", "privacy"]) {
+      const page = await content.getPage(slug)
+      expect(page?.template, `страница ${slug}`).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    }
+    // Явные значения демо-набора (совпадают с seed-content.ts).
+    expect((await content.getPage("delivery"))?.template).toBe("sidebar")
+    expect((await content.getPage("privacy"))?.template).toBe("full-width")
+    // Файлы без template — default (обратная совместимость старых файлов).
+    expect((await content.getPage("about"))?.template).toBe("default")
+    expect((await content.getPage("contacts"))?.template).toBe("default")
+    expect((await content.getPage("payment"))?.template).toBe("default")
+  })
 })
 
 describe("демонстрационные новости и категории", () => {

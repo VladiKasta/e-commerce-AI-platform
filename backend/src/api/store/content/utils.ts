@@ -116,6 +116,9 @@ export async function projectPage(
     slug: String(row.slug),
     title: String(row.title),
     body: String(row.body),
+    // Значение из БД передается как есть (включая удаленный из реестра
+    // шаблон): original id не перезаписывается, fallback — на витрине (этап 10).
+    template: text(row.template) ?? "default",
     publishedAt: iso(row.published_at),
     updatedAt: iso(row.updated_at),
   }

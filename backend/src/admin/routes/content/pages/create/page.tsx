@@ -6,9 +6,9 @@ import { Button, Container, Text, toast } from "@medusajs/ui"
 import { contentApi } from "../../../../lib/content-api"
 import {
   EMPTY_SEO_FORM,
-  materialBaseBody,
+  pageBody,
 } from "../../../../lib/content-form-utils"
-import type { MaterialFormState } from "../../../../lib/content-form-utils"
+import type { PageFormState } from "../../../../lib/content-form-utils"
 import { PageFormFields } from "../../../../components/content/material-forms"
 import {
   UnsavedBadge,
@@ -21,18 +21,19 @@ import {
  * действие на странице редактирования.
  */
 
-const emptyForm: MaterialFormState = {
+const emptyForm: PageFormState = {
   title: "",
   slug: "",
   body: "",
   publishedAt: "",
+  template: "",
   seo: EMPTY_SEO_FORM,
 }
 
 const CreateContentPagePage = () => {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [form, setForm] = useState<MaterialFormState>(emptyForm)
+  const [form, setForm] = useState<PageFormState>(emptyForm)
   const [validation, setValidation] = useState<string | null>(null)
 
   useUnsavedChangesGuard(form.title !== "" || form.body !== "" || form.slug !== "")
@@ -40,7 +41,7 @@ const CreateContentPagePage = () => {
   const createMutation = useMutation({
     mutationFn: () =>
       contentApi.pages.create({
-        ...materialBaseBody(form, false),
+        ...pageBody(form, false),
         status: "draft",
       }),
     onSuccess: (result) => {
@@ -53,7 +54,7 @@ const CreateContentPagePage = () => {
     },
   })
 
-  const onPatch = (patch: Partial<MaterialFormState>): void => {
+  const onPatch = (patch: Partial<PageFormState>): void => {
     setForm((current) => ({ ...current, ...patch }))
   }
 

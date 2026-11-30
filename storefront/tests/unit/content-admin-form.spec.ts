@@ -54,6 +54,15 @@ interface FormUtilsModule extends BackendExports {
     form: Record<string, unknown>,
     isPublished: boolean
   ) => Record<string, unknown>
+  pageBody: (
+    form: Record<string, unknown>,
+    isPublished: boolean,
+    originalTemplate?: string
+  ) => Record<string, unknown>
+  isUnavailablePageTemplate: (
+    template: string,
+    registeredIds: ReadonlySet<string> | readonly string[]
+  ) => boolean
   newsExtrasCreateBody: (form: Record<string, unknown>) => Record<string, unknown>
   newsExtrasUpdateBody: (form: Record<string, unknown>) => Record<string, unknown>
   bannerCreateBody: (form: Record<string, unknown>) => Record<string, unknown>
@@ -305,6 +314,46 @@ describe("materialBaseBody: страницы/новости", () => {
       new Date("2026-11-15T10:00").toISOString()
     )
     expect(utils.materialBaseBody({ ...form, publishedAt: "" }, false).published_at).toBeUndefined()
+  })
+})
+
+// ── Шаблоны страниц (этап 7.9) ──────────────────────────────────────────────
+
+describe("pageBody: сериализация template в тело страницы (7.9)", () => {
+  const makePageForm = () => ({
+    title: "Доставка",
+    slug: "dostavka",
+    body: "## Текст",
+    publishedAt: "",
+    template: "sidebar",
+    seo: { ...utils.EMPTY_SEO_FORM },
+  })
+
+  it("создание: явный выбор template отправляется; пустая строка — нет (сервер даст default)", () => {
+    expect(utils.pageBody(makePageForm(), false).template).toBe("sidebar")
+    expect(utils.pageBody({ ...makePageForm(), template: "" }, false).template).toBeUndefined()
+  })
+
+  it("обновление: template отправляется только при изменении от исходного значения", () => {
+    // Не изменился — не отправляется (в том числе недоступный шаблон:
+    // правка остальных полей страницы остается возможной).
+    expect(utils.pageBody(makePageForm(), false, "sidebar").template).toBeUndefined()
+    expect(
+      utils.pageBody({ ...makePageForm(), template: "showrooms" }, false, "showrooms").template
+    ).toBeUndefined()
+    // Изменился — отправляется.
+    expect(utils.pageBody(makePageForm(), false, "default").template).toBe("sidebar")
+    expect(utils.pageBody({ ...makePageForm(), template: "landing" }, false, "sidebar").template).toBe(
+      "landing"
+    )
+  })
+
+  it("isUnavailablePageTemplate: недоступен только непустой идентификатор вне реестра", () => {
+    expect(utils.isUnavailablePageTemplate("showrooms", ["default", "sidebar"])).toBe(true)
+    expect(utils.isUnavailablePageTemplate("sidebar", ["default", "sidebar"])).toBe(false)
+    expect(utils.isUnavailablePageTemplate("", ["default"])).toBe(false)
+    expect(utils.isUnavailablePageTemplate("default", new Set(["default"]))).toBe(false)
+    expect(utils.isUnavailablePageTemplate("x", new Set(["default"]))).toBe(true)
   })
 })
 

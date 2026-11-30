@@ -35,6 +35,18 @@ interface SeedArgs {
   container: Container
 }
 
+/**
+ * MedusaService.create* возвращает МАССИВ для массива входных записей
+ * (контракт @medusajs/utils MedusaService, подтверрен живой пробой
+ * этапа 7.9): у массива нет поля .id, и приведение `(x as {id}).id`
+ * молча давало undefined — из-за этого seed-подпункты навигации
+ * создавались БЕЗ parent_id (повторявшаяся «потеря» вложенности 7.7/7.8;
+ * первопричина найдена и закрыта этапом 7.9 §15).
+ */
+function firstRecord<T>(value: unknown): T {
+  return (Array.isArray(value) ? value[0] : value) as T
+}
+
 const MEDIA_DIR = path.join(__dirname, "seed-content-media")
 
 async function uploadMedia(
@@ -137,6 +149,9 @@ export async function seedContent(args: SeedArgs & { container: unknown; logger:
       title: "Доставка",
       published_at: "2026-11-05T00:00:00.000Z",
       status: "published",
+      // Демонстрация шаблонов страниц (7.9): зеркалирует frontmatter
+      // локального демо-набора (storefront/content/pages/delivery.md).
+      template: "sidebar",
       seo: {
         metaTitle: "Доставка и самовывоз — Demo Store",
         metaDescription:
@@ -161,6 +176,7 @@ export async function seedContent(args: SeedArgs & { container: unknown; logger:
       title: "Политика конфиденциальности",
       published_at: "2026-11-01T00:00:00.000Z",
       status: "published",
+      template: "full-width",
       seo: {
         metaTitle: "Политика конфиденциальности — Demo Store",
         metaDescription: "Демонстрационный шаблон политики обработки персональных данных интернет-магазина.",
@@ -328,25 +344,27 @@ export async function seedContent(args: SeedArgs & { container: unknown; logger:
 
   // ── Навигация (демонстрационные меню; только если меню пустое) ────────────
   if ((await contentService.listNavigationItems({ location: "header" })).length === 0) {
-    const deliveryPayment = await contentService.createNavigationItem({
-      location: "header",
-      label: "Доставка и оплата",
-      url: "/delivery",
-      sort_order: 20,
-    })
+    const deliveryPayment = firstRecord<{ id: string }>(
+      await contentService.createNavigationItem({
+        location: "header",
+        label: "Доставка и оплата",
+        url: "/delivery",
+        sort_order: 20,
+      })
+    )
     await contentService.createNavigationItem({
       location: "header",
       label: "Доставка",
       url: "/delivery",
       sort_order: 21,
-      parent_id: (deliveryPayment as { id: string }).id,
+      parent_id: deliveryPayment.id,
     })
     await contentService.createNavigationItem({
       location: "header",
       label: "Оплата",
       url: "/payment",
       sort_order: 22,
-      parent_id: (deliveryPayment as { id: string }).id,
+      parent_id: deliveryPayment.id,
     })
     await contentService.createNavigationItem({ location: "header", label: "Каталог", url: "/catalog", sort_order: 10 })
     await contentService.createNavigationItem({ location: "header", label: "Новости", url: "/news", sort_order: 30 })
@@ -355,25 +373,27 @@ export async function seedContent(args: SeedArgs & { container: unknown; logger:
   }
 
   if ((await contentService.listNavigationItems({ location: "footer" })).length === 0) {
-    const info = await contentService.createNavigationItem({
-      location: "footer",
-      label: "Информация",
-      url: "/about",
-      sort_order: 10,
-    })
+    const info = firstRecord<{ id: string }>(
+      await contentService.createNavigationItem({
+        location: "footer",
+        label: "Информация",
+        url: "/about",
+        sort_order: 10,
+      })
+    )
     await contentService.createNavigationItem({
       location: "footer",
       label: "О компании",
       url: "/about",
       sort_order: 11,
-      parent_id: (info as { id: string }).id,
+      parent_id: info.id,
     })
     await contentService.createNavigationItem({
       location: "footer",
       label: "Политика конфиденциальности",
       url: "/privacy",
       sort_order: 12,
-      parent_id: (info as { id: string }).id,
+      parent_id: info.id,
     })
     await contentService.createNavigationItem({ location: "footer", label: "Каталог", url: "/catalog", sort_order: 20 })
     created.push("меню подвала")

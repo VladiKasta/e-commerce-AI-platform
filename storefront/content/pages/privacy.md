@@ -1,6 +1,7 @@
 ---
 slug: privacy
 title: Политика конфиденциальности
+template: full-width
 publishedAt: 2026-11-01
 seo:
   metaTitle: Политика конфиденциальности — Demo Store

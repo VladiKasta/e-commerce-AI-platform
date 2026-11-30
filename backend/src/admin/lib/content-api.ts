@@ -38,6 +38,8 @@ export interface ContentPageRow {
   body: string
   status: ContentPublicationStatus
   published_at: string | null
+  /** Шаблон отображения (7.9): идентификатор реестра page-templates.ts. */
+  template: string
   seo: SeoJson | null
   created_at: string
   updated_at: string
@@ -213,6 +215,19 @@ export interface DeleteResponse {
   deleted: boolean
 }
 
+// ── Реестр шаблонов страниц (этап 7.9; источник — page-templates.ts) ───────
+
+export interface PageTemplateRow {
+  id: string
+  label: string
+  description: string
+}
+
+export interface PageTemplatesListResponse {
+  page_templates: PageTemplateRow[]
+  count: number
+}
+
 // ── Клиент ───────────────────────────────────────────────────────────────────
 
 type Query = Record<string, string | number | boolean | undefined>
@@ -229,6 +244,11 @@ function toQuery(params: Query): string {
 }
 
 export const contentApi = {
+  // Реестр шаблонов страниц (маршрут 99, read-only; 7.9)
+  pageTemplates: {
+    list: () => adminFetch<PageTemplatesListResponse>("/admin/content/page-templates"),
+  },
+
   // Информационные страницы (маршруты 65–70)
   pages: {
     list: (params: ListParams & { status?: ContentPublicationStatus }) =>

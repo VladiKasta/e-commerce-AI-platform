@@ -127,6 +127,18 @@ describe("MedusaContentSource: приемочный сценарий стран�
     expect(page?.title).toBe("Страница приемки 7.8 (правка)")
   })
 
+  it("template в DTO через адаптер (7.9): default после создания, смена видна мгновенно", async () => {
+    // Создание без template → default (адаптер материализует поле контракта).
+    expect((await content.getPage(slug))?.template).toBe("default")
+
+    await adminFetch(`/admin/content/pages/${pageId}`, {
+      method: "POST",
+      body: { template: "landing" },
+    })
+    // Страницы не кешируются (7.8): без ожидания TTL.
+    expect((await content.getPage(slug))?.template).toBe("landing")
+  })
+
   it("снятие с публикации прекращает публичную выдачу (без устаревшего кеша)", async () => {
     await adminFetch(`/admin/content/pages/${pageId}/unpublish`, { method: "POST" })
     expect(await content.getPage(slug)).toBeNull()

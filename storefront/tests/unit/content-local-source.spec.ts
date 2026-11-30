@@ -118,6 +118,52 @@ describe("страницы: чтение, slug-защита, пагинация"
     expect(withSeo?.seo?.robotsIndex).toBe(false)
   })
 
+  it("шаблон страницы (7.9): отсутствие template → default, явное значение передается как есть", async () => {
+    const base = await writeTree({
+      "pages/plain.md": pageFile({ slug: "plain" }),
+      "pages/with-template.md": pageFile({ slug: "with-template", template: "sidebar" }),
+      "pages/unknown-template.md": pageFile({ slug: "unknown-template", template: "showrooms" }),
+    })
+    const { content, messages } = sourceAt(base)
+
+    // Старые файлы без template — default (обратная совместимость).
+    expect((await content.getPage("plain"))?.template).toBe("default")
+    // Явное значение передается без сверки с реестром: удаленный из
+    // реестра шаблон не теряет содержание — fallback на витрине (этап 10).
+    expect((await content.getPage("with-template"))?.template).toBe("sidebar")
+    expect((await content.getPage("unknown-template"))?.template).toBe("showrooms")
+    expect(messages).toHaveLength(0)
+  })
+
+  it("шаблон страницы (7.9): некорректный template — файл некорректен (строгая схема)", async () => {
+    const base = await writeTree({
+      "pages/bad-format.md": pageFile({ slug: "bad-format", template: "Мой Шаблон!" }),
+      "pages/empty-template.md": [
+        "---",
+        "slug: empty-template",
+        "title: Пустой шаблон",
+        'template: ""',
+        "publishedAt: 2026-11-20",
+        "---",
+        "",
+        "Текст страницы.",
+      ].join("\n"),
+      "pages/null-template.md": pageFile({ slug: "null-template", template: "" }),
+      "pages/valid.md": pageFile({ slug: "valid" }),
+    })
+    const { content, messages } = sourceAt(base)
+
+    expect(await content.getPage("bad-format")).toBeNull()
+    expect(await content.getPage("empty-template")).toBeNull()
+    // YAML-пустое значение (template: без кавычек → null) — тоже некорректно.
+    expect(await content.getPage("null-template")).toBeNull()
+    expect(messages.some((m) => m.includes("bad-format.md"))).toBe(true)
+    expect(messages.some((m) => m.includes("empty-template.md"))).toBe(true)
+    expect(messages.some((m) => m.includes("null-template.md"))).toBe(true)
+    // Остальные страницы публикуются.
+    expect((await content.getPage("valid"))?.template).toBe("default")
+  })
+
   it("getPage отсутствующей страницы — null без диагностики", async () => {
     const base = await writeTree({ "pages/about.md": pageFile({ slug: "about" }) })
     const { content, messages } = sourceAt(base)

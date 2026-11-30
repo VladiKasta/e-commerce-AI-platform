@@ -271,6 +271,127 @@ describe("Admin API контента: страницы и публикация",
   })
 })
 
+// ── Шаблоны страниц (этап 7.9, решение №48) ─────────────────────────────────
+
+describe("Admin API контента: шаблоны страниц (7.9)", () => {
+  const slug = `${run}tpl`
+  let pageId = ""
+
+  interface PageTemplateRow {
+    id: string
+    label: string
+    description: string
+  }
+  interface TemplatesResponse {
+    page_templates: PageTemplateRow[]
+    count: number
+  }
+
+  it("реестр: анонимно и с JWT покупателя — 401 (штатная админ-авторизация)", async () => {
+    expect((await rawFetch("/admin/content/page-templates")).status).toBe(401)
+    const customerEmail = `${run}tpl-customer@example.com`
+    await rawFetch("/auth/customer/emailpass/register", {
+      method: "POST",
+      body: { email: customerEmail, password: "Passw0rd!secret" },
+      headers: { "x-publishable-api-key": publishableKey! },
+    })
+    const login = await rawFetch<{ token: string }>("/auth/customer/emailpass", {
+      method: "POST",
+      body: { email: customerEmail, password: "Passw0rd!secret" },
+      headers: { "x-publishable-api-key": publishableKey! },
+    })
+    expect(login.status).toBe(200)
+    const res = await adminFetch("/admin/content/page-templates", {
+      token: login.body?.token ?? "",
+    })
+    expect(res.status).toBe(401)
+  })
+
+  it("реестр (маршрут 99): стартовые шаблоны V1 с id/label/description", async () => {
+    const res = await adminFetch<TemplatesResponse>("/admin/content/page-templates")
+    expect(res.status).toBe(200)
+    expect(res.body?.page_templates.map((t) => t.id)).toEqual([
+      "default",
+      "sidebar",
+      "full-width",
+      "landing",
+    ])
+    expect(res.body?.count).toBe(4)
+    for (const template of res.body?.page_templates ?? []) {
+      expect(template.label.trim()).not.toBe("")
+      expect(template.description.trim()).not.toBe("")
+    }
+  })
+
+  it("создание без template → default; с template → выбранное значение", async () => {
+    const plain = await createPage(`${run}tpl-plain`)
+    expect(plain.status).toBe(201)
+    expect(plain.body?.content_page.template).toBe("default")
+
+    const withTemplate = await createPage(slug, { template: "sidebar" })
+    expect(withTemplate.status).toBe(201)
+    expect(withTemplate.body?.content_page.template).toBe("sidebar")
+    pageId = withTemplate.body?.content_page.id ?? ""
+  })
+
+  it("смена шаблона не изменяет другие поля страницы", async () => {
+    const before = (await adminFetch<PageResponse>(`/admin/content/pages/${pageId}`)).body
+      ?.content_page
+    const updated = await adminFetch<PageResponse>(`/admin/content/pages/${pageId}`, {
+      method: "POST",
+      body: { template: "full-width" },
+    })
+    expect(updated.status).toBe(200)
+    const page = updated.body?.content_page
+    expect(page?.template).toBe("full-width")
+    expect(page?.title).toBe(before?.title)
+    expect(page?.slug).toBe(before?.slug)
+    expect(page?.body).toBe(before?.body)
+    expect(page?.seo).toEqual(before?.seo)
+    expect(page?.published_at).toBe(before?.published_at)
+    expect(page?.status).toBe(before?.status)
+  })
+
+  it("обновление без template сохраняет текущее значение", async () => {
+    const updated = await adminFetch<PageResponse>(`/admin/content/pages/${pageId}`, {
+      method: "POST",
+      body: { title: `Шаблонная ${slug}` },
+    })
+    expect(updated.status).toBe(200)
+    expect(updated.body?.content_page.template).toBe("full-width")
+  })
+
+  it("неизвестный идентификатор и недопустимые значения → 400", async () => {
+    for (const value of [
+      "showrooms",
+      "Default",
+      "",
+      "./components/Page.vue",
+      "/app/pages/x.vue",
+      "http://localhost/x",
+      "default extra",
+    ]) {
+      const create = await createPage(`${run}tpl-bad`, { template: value })
+      expect(create.status, `create template=${JSON.stringify(value)}`).toBe(400)
+      const update = await adminFetch(`/admin/content/pages/${pageId}`, {
+        method: "POST",
+        body: { template: value },
+      })
+      expect(update.status, `update template=${JSON.stringify(value)}`).toBe(400)
+    }
+    // null отвергается (template — строка; очистки поля не существует).
+    const nullUpdate = await adminFetch(`/admin/content/pages/${pageId}`, {
+      method: "POST",
+      body: { template: null },
+    })
+    expect(nullUpdate.status).toBe(400)
+    // Значение страницы не изменилось после отклоненных попыток.
+    const page = (await adminFetch<PageResponse>(`/admin/content/pages/${pageId}`)).body
+      ?.content_page
+    expect(page?.template).toBe("full-width")
+  })
+})
+
 // ── Новости, категории: правила удаления ─────────────────────────────────────
 
 describe("Admin API контента: новости и категории", () => {

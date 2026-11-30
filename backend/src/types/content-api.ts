@@ -92,6 +92,19 @@ export type AdminNavigationItemDeleteResponse = {
 }
 export type AdminSiteSettingsResponse = { site_settings: SiteSettingsRow | null }
 
+// ── Реестр шаблоны страниц (этап 7.9; источник — modules/content/page-templates.ts) ──
+
+export type AdminPageTemplate = {
+  id: string
+  label: string
+  description: string
+}
+
+export type AdminPageTemplatesListResponse = {
+  page_templates: AdminPageTemplate[]
+  count: number
+}
+
 // ── Store API: публичные DTO (контракт storefront/shared/types/content.ts) ──
 
 export type StoreContentMedia = {
@@ -113,6 +126,13 @@ export type StoreContentPage = {
   slug: string
   title: string
   body: string
+  /**
+   * Шаблон отображения (этап 7.9): стабильный идентификатор реестра
+   * page-templates.ts. Может ссылаться на шаблон, удаленный из реестра, —
+   * витрина (этап 10) использует default как fallback, значение в БД
+   * не перезаписывается.
+   */
+  template: string
   seo?: StoreContentSeo
   publishedAt: string
   updatedAt: string

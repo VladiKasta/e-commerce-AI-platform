@@ -51,7 +51,7 @@
 
 | Composable | Назначение | Методы (вход → выход) | Ключевые контракты |
 |---|---|---|---|
-| **`useContent()`** | Информационные страницы | `getPage(slug)` → `{ page: ContentPage \| null, pending, error }`; `listPages({ limit?, offset? })` → `PaginatedContent<ContentPage>` | null → 404 маршрута; `body` рендерится ТОЛЬКО конвейером `renderMarkdown` (несанифицированный HTML в `v-html` не передается); SEO-поля (`seo.metaTitle/metaDescription/h1/ogImage/canonicalUrl/robots*`) — в `useSeoContent`; будущий `template` страницы — этап 7.9 (аддитивное поле DTO, витрина выбирает компонент по зарегистрированному идентификатору) |
+| **`useContent()`** | Информационные страницы | `getPage(slug)` → `{ page: ContentPage \| null, pending, error }`; `listPages({ limit?, offset? })` → `PaginatedContent<ContentPage>` | null → 404 маршрута; `body` рендерится ТОЛЬКО конвейером `renderMarkdown` (несанифицированный HTML в `v-html` не передается); SEO-поля (`seo.metaTitle/metaDescription/h1/ogImage/canonicalUrl/robots*`) — в `useSeoContent`; `template` страницы (этап 7.9 ✅ — аддитивное поле DTO обоих источников, всегда заполнено, `default` по умолчанию) читается из DTO без отдельного метода: витрина (этап 10) выбирает Vue-компонент по статической таблице соответствия, отсутствующий в сборке шаблон → `default` fallback ([docs/page-templates.md](page-templates.md)) |
 | **`useNews()`** | Новости и рубрикатор | `getArticle(slug)` → `NewsArticle \| null`; `list({ limit?, offset?, category? })` → `PaginatedContent<NewsArticle>`; `categories()` → `NewsCategory[]` | null → 404; анонс при отсутствии `excerpt` — из `body` (клиентская обрезка до рендера); фильтр по slug скрытой рубрики легален (новости возвращаются, рубрика не раскрывается — семантика источника) |
 | **`useBanners()`** | Баннеры слота | `list({ placement })` → `Banner[]` | необязательный блок: ошибки источника → деградация (пустой список), не 503; расписание/активность уже отфильтрованы источником; мобильное изображение — по media-query витрины |
 | **`useHomeContent()`** | Контент главной | `get()` → `HomeContent \| null` | null → витрина показывает дефолтную главную без контентных блоков (не 404); блоки закрытого набора text/image/link рендерятся явно по `type` |
@@ -75,6 +75,8 @@ if (page.value === null) {
 }
 const { compose } = useSeoContent()
 compose({ title: page.value.title, seo: page.value.seo })
+// page.value.template — идентификатор шаблона отображения (7.9): выбор
+// Vue-компонента — этап 10, статическая таблица + default fallback.
 </script>
 
 <template>

@@ -66,6 +66,7 @@ interface PageDto {
   slug: string
   title: string
   body: string
+  template: string
   seo?: Record<string, unknown>
   publishedAt: string
   updatedAt: string
@@ -175,6 +176,25 @@ describe("Store API контента: публикация", () => {
     for (const field of INTERNAL_FIELDS) {
       expect(res.body).not.toHaveProperty(field)
     }
+  })
+
+  it("DTO страницы содержит template (7.9); смена шаблона видна без ожидания TTL", async () => {
+    // Страницы не кешируются (решение 7.8): правка template отражается
+    // в Store API немедленно — негативного/позитивного кеша нет.
+    const initial = await storeFetch<PageDto>(`/store/content/pages/${slug}`)
+    expect(initial.body?.template).toBe("default")
+
+    await adminFetch(`/admin/content/pages/${pageId}`, {
+      method: "POST",
+      body: { template: "sidebar" },
+    })
+    const changed = await storeFetch<PageDto>(`/store/content/pages/${slug}`)
+    expect(changed.status).toBe(200)
+    expect(changed.body?.template).toBe("sidebar")
+
+    const list = await storeFetch<Paginated<PageDto>>("/store/content/pages?limit=100")
+    const inList = list.body?.items.find((page) => page.slug === slug)
+    expect(inList?.template).toBe("sidebar")
   })
 
   it("черновик, снятая с публикации и удаленная — одинаковый 404 (тот же slug)", async () => {

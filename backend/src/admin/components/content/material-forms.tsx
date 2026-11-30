@@ -8,9 +8,11 @@ import { RichTextImageUploadButton } from "../media/rich-text-image-upload-butto
 import { MediaField } from "../media/media-field"
 import { SeoForm } from "./seo-form"
 import { SlugField } from "./slug-field"
+import { PageTemplateSelect } from "./page-template-select"
 import type {
   MaterialFormState,
   NewsFormState,
+  PageFormState,
 } from "../../lib/content-form-utils"
 import { localInputToUtc } from "../../lib/content-form-utils"
 import type { NewsCategoryRow } from "../../lib/content-api"
@@ -149,13 +151,18 @@ export interface MaterialFieldsProps {
   isPublished: boolean
 }
 
+export interface PageFieldsProps extends MaterialFieldsProps {
+  form: PageFormState
+  onPatch: (patch: Partial<PageFormState>) => void
+}
+
 export const PageFormFields = ({
   form,
   onPatch,
   suggestSlugFrom,
   disabled = false,
   isPublished,
-}: MaterialFieldsProps) => (
+}: PageFieldsProps) => (
   <div className="flex flex-col gap-y-6">
     <FormField label="Название">
       <Input
@@ -175,6 +182,12 @@ export const PageFormFields = ({
     />
 
     <PublishedAtField form={form} onPatch={onPatch} disabled={disabled} isPublished={isPublished} />
+
+    <PageTemplateSelect
+      value={form.template}
+      onChange={(template) => onPatch({ template })}
+      disabled={disabled}
+    />
 
     <BodyAndSeoFields
       form={form}

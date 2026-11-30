@@ -26,8 +26,18 @@ const ContentPage = model
     /** Тело страницы в Markdown. Сырой HTML валидацией отвергается. */
     body: model.text(),
     status: model.enum([...ContentPublicationStatuses] as string[]).default("draft"),
-    /** Время первой публикации; не сбрасывается снятием с публикации. */
+    /**
+     * Время первой публикации; не сбрасывается снятием с публикации.
+     */
     published_at: model.dateTime().nullable(),
+    /**
+     * Шаблон отображения (этап 7.9, решение №48): стабильный
+     * идентификатор из реестра page-templates.ts. Строка, НЕ DB enum —
+     * регистрация нового шаблона не требует миграции. Удаленный из
+     * реестра идентификатор в БД сохраняется (не перезаписывается) —
+     * витрина использует default как fallback.
+     */
+    template: model.text().default("default"),
     /**
      * SEO-контракт (типизированный JSON, формат выровнен с будущим
      * `metadata.seo` этапа 8): { metaTitle?, metaDescription?, h1?,

@@ -345,6 +345,56 @@ export interface NewsFormState extends MaterialFormState {
 }
 
 /**
+ * Форма страницы (7.9): + шаблон отображения. Идентификатор реестра
+ * (page-templates.ts); "" — реестр еще не загружен (на создании
+ * поле не отправляется — сервер применяет default).
+ */
+export interface PageFormState extends MaterialFormState {
+  template: string
+}
+
+/** Признак «шаблон страницы недоступен в реестре» (удален разработчиком). */
+export function isUnavailablePageTemplate(
+  template: string,
+  registeredIds: ReadonlySet<string> | readonly string[]
+): boolean {
+  if (template === "") {
+    return false
+  }
+  const known = registeredIds instanceof Set ? registeredIds : new Set(registeredIds)
+  return !known.has(template)
+}
+
+/**
+ * Тело создания/обновления страницы: общая часть + template.
+ *
+ * Семантика template (7.9):
+ * - создание (`originalTemplate` не задан): отправляется явный выбор
+ *   (пустая строка — реестр не загрузился — не отправляется вовсе,
+ *   сервер применяет default);
+ * - обновление: template отправляется ТОЛЬКО при изменении от исходного
+ *   значения. Неизменный идентификатор (включая шаблон, удаленный из
+ *   реестра) не отправляется — сервер сохраняет текущее значение, и
+ *   правка остальных полей страницы остается возможной; явная смена
+ *   всегда проходит серверную валидацию реестра.
+ */
+export function pageBody(
+  form: PageFormState,
+  isPublished: boolean,
+  originalTemplate?: string
+): Record<string, unknown> {
+  const body = materialBaseBody(form, isPublished)
+  const changed =
+    originalTemplate === undefined
+      ? form.template !== ""
+      : form.template !== originalTemplate
+  if (changed && form.template !== "") {
+    body.template = form.template
+  }
+  return body
+}
+
+/**
  * Тело создания/обновления материала (страницы/новости, общая часть).
  * published_at отправляется ТОЛЬКО явным значением и только для черновиков:
  * у опубликованного материала дата первой публикации неизменна (семантика

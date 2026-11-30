@@ -1,6 +1,7 @@
 ---
 slug: delivery
 title: Доставка
+template: sidebar
 publishedAt: 2026-11-05
 seo:
   metaTitle: Доставка и самовывоз — Demo Store

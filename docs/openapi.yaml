@@ -748,6 +748,32 @@ paths:
 
   # ── Этап 7.5: Content Module — Admin API ──────────────────────────────────
 
+  /admin/content/page-templates:
+    get:
+      tags: [Admin Content Pages]
+      operationId: listPageTemplates
+      summary: Реестр шаблонов страниц (этап 7.9, read-only)
+      description: 'Единый источник идентификаторов шаблонов отображения информационных страниц (backend/src/modules/content/page-templates.ts): [{id, label, description}]. Расширяется разработчиком без миграций БД; тот же реестр валидирует поле template при записи страниц.'
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Реестр шаблонов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  page_templates:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, description: 'Стабильный идентификатор kebab-case' }
+                        label: { type: string }
+                        description: { type: string }
+                  count: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   /admin/content/pages:
     get:
       tags: [Admin Content Pages]
@@ -2163,6 +2189,7 @@ components:
         title: { type: string }
         body: { type: string, description: Markdown (без сырого HTML) }
         status: { type: string, enum: [draft, published] }
+        template: { type: string, description: 'Идентификатор шаблона отображения из реестра (7.9); удаленный из реестра возвращается как есть' }
         published_at: { type: string, nullable: true, description: 'Фиксируется первой публикацией' }
         seo:
           oneOf:
@@ -2180,6 +2207,7 @@ components:
         title: { type: string }
         body: { type: string }
         status: { type: string, enum: [draft, published] }
+        template: { type: string, description: 'Идентификатор из реестра шаблонов (7.9); отсутствие = default; вне реестра → 400' }
         published_at: { type: string, nullable: true }
         seo: { $ref: '#/components/schemas/ContentSeoJson' }
 
@@ -2534,6 +2562,7 @@ components:
         slug: { type: string }
         title: { type: string }
         body: { type: string, description: Markdown (санитизированный рендер — 7.6/7.8) }
+        template: { type: string, description: 'Идентификатор шаблона отображения (7.9); всегда заполнен (default), удаленный из реестра передается как есть' }
         publishedAt: { type: string }
         updatedAt: { type: string }
         seo:

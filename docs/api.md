@@ -4,7 +4,7 @@
 
 Перечислены только маршруты, которые **реально используются или проверены** на текущем этапе. Документ расширяется после реализации каждого модуля — актуальная документация API является критерием приемки этапа.
 
-Машиночитаемая OpenAPI-спецификация собственных маршрутов поиска, характеристик, отслеживания отгрузок и контента (64 операции) — [docs/openapi.yaml](openapi.yaml).
+Машиночитаемая OpenAPI-спецификация собственных маршрутов поиска, характеристик, отслеживания отгрузок и контента (60 операций) — [docs/openapi.yaml](openapi.yaml).
 
 Базовый URL в примерах: `http://localhost:9000` (переменная `MEDUSA_PUBLIC_URL`).
 
@@ -117,6 +117,7 @@
   - [96. Баннеры слота (Store)](#96-баннеры-слота-store)
   - [97. Навигация меню (Store)](#97-навигация-меню-store)
   - [98. Главная и настройки сайта (Store)](#98-главная-и-настройки-сайта-store)
+  - [99. Реестр шаблонов страниц (Admin, read-only; этап 7.9)](#99-реестр-шаблонов-страниц-admin-read-only-этап-79)
 - [Nuxt Server API](#nuxt-server-api)
   - [Health check витрины](#10-health-check-витрины)
 - [Справочно: аутентификация администратора](#11-аутентификация-администратора-справочно)
@@ -1913,7 +1914,7 @@ HTTP 200
 
 ### 66. Страницы: создание (Admin)
 
-`POST /admin/content/pages` · Admin JWT · тело: `{slug, title, body, status?, published_at?, seo?}` (zod-контракт модуля; slug — kebab-case ≤128, не из зарезервированных; body — Markdown без HTML, ссылки внутри — безопасные URL; seo — строгий JSON `{metaTitle?, metaDescription?, h1?, canonicalUrl?, robotsIndex?, robotsFollow?, ogFileId?, ogFileAlt?}`). `ogFileId` проверяется на существование в File Module (пара с `ogFileAlt` обязательна).
+`POST /admin/content/pages` · Admin JWT · тело: `{slug, title, body, status?, published_at?, template?, seo?}` (zod-контракт модуля; slug — kebab-case ≤128, не из зарезервированных; body — Markdown без HTML, ссылки внутри — безопасные URL; `template` — идентификатор из [реестра шаблонов](#99-реестр-шаблонов-страниц-admin-read-only-этап-79), отсутствие = `default`; seo — строгий JSON `{metaTitle?, metaDescription?, h1?, canonicalUrl?, robotsIndex?, robotsFollow?, ogFileId?, ogFileAlt?}`). `ogFileId` проверяется на существование в File Module (пара с `ogFileAlt` обязательна).
 
 ```bash
 curl -X POST "http://localhost:9000/admin/content/pages" \
@@ -1924,18 +1925,18 @@ curl -X POST "http://localhost:9000/admin/content/pages" \
 ```json
 HTTP 201
 { "content_page": { "id": "01M8NWW…", "slug": "returns", "title": "Возврат", "body": "## Условия возврата\n\nТекст",
-    "status": "published", "published_at": "2026-11-30T09:32:59.826Z", "seo": null, "…": "…" } }
+    "status": "published", "template": "default", "published_at": "2026-11-30T09:32:59.826Z", "seo": null, "…": "…" } }
 ```
 
-Ошибки: 400 `invalid_data` (slug занят/зарезервирован, HTML в Markdown, опасный URL, неизвестное поле, длина); конфликтные параллельные создания с одинаковым slug — тоже 400 (`slug "…" уже занят`), дубль не создается.
+Ошибки: 400 `invalid_data` (slug занят/зарезервирован, HTML в Markdown, опасный URL, неизвестное поле, длина); конфликтные параллельные создания с одинаковым slug — тоже 400 (`slug "…" уже занят`), дубль не создается. `template` вне реестра, null, пустая строка, путь или URL — 400 (`template должен быть идентификатором зарегистрированного шаблона страницы`).
 
 ### 67. Страница: чтение (Admin)
 
-`GET /admin/content/pages/{id}` · Admin JWT → `200 {content_page}`; 404 `not_found` — нет записи.
+`GET /admin/content/pages/{id}` · Admin JWT → `200 {content_page}` (включая `template`; идентификатор, удаленный из реестра, возвращается как есть — предупреждение показывает Admin UI); 404 `not_found` — нет записи.
 
 ### 68. Страница: редактирование (Admin)
 
-`POST /admin/content/pages/{id}` (обновление через POST — соглашение Medusa) · Admin JWT · тело: частичное `{slug?, title?, body?, status?, published_at?, seo?}` → `200 {content_page}`. Правка опубликованной страницы применяется сразу (`updated_at` меняется, `published_at` — нет; предупреждение UI — 7.7). 404 — нет записи; 400 — валидация. SEO передается целиком (JSON-колонка заменяется); пустой SEO-объект `{}` очищает его.
+`POST /admin/content/pages/{id}` (обновление через POST — соглашение Medusa) · Admin JWT · тело: частичное `{slug?, title?, body?, status?, published_at?, template?, seo?}` → `200 {content_page}`. Отсутствие `template` = «не менять» (в т.ч. для шаблона, удаленного из реестра — страницы продолжают ссылаться на исходный идентификатор, он не перезаписывается). Смена `template` не изменяет остальные поля. Правка опубликованной страницы применяется сразу (`updated_at` меняется, `published_at` — нет; предупреждение UI — 7.7). 404 — нет записи; 400 — валидация (в т.ч. `template` вне реестра). SEO передается целиком (JSON-колонка заменяется); пустой SEO-объект `{}` очищает его.
 
 ### 69. Страница: публикация/снятие (Admin)
 
@@ -2025,18 +2026,21 @@ curl "http://localhost:9000/store/content/pages?limit=2" -H "x-publishable-api-k
 HTTP 200
 { "items": [
     { "slug": "delivery", "title": "Доставка", "body": "## Способы доставки\n\n…",
+      "template": "sidebar",
       "publishedAt": "2026-11-05T00:00:00.000Z", "updatedAt": "2026-11-30T08:54:35.920Z",
       "seo": { "metaTitle": "Доставка и самовывоз — Demo Store", "metaDescription": "…" } } ],
   "total": 5, "limit": 2, "offset": 0 }
 ```
 
+`template` — идентификатор шаблона отображения из [реестра](#99-реестр-шаблонов-страниц-admin-read-only-этап-79) (этап 7.9): всегда заполнен (`default` — значение по умолчанию). Идентификатор, удаленный из реестра, передается как есть — витрина (этап 10) использует `default` как fallback, данные не меняются. Маршрут не кешируется (7.8).
+
 ### 92. Страница по slug (Store)
 
-`GET /store/content/pages/{slug}` · publishable key · → `200` DTO `ContentPage` или **404** (черновик/снятая с публикации/удаленная/несуществующая — неотличимы, см. выше).
+`GET /store/content/pages/{slug}` · publishable key · → `200` DTO `ContentPage` (с `template`) или **404** (черновик/снятая с публикации/удаленная/несуществующая — неотличимы, см. выше).
 
 ```bash
 curl "http://localhost:9000/store/content/pages/about" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
-# HTTP 200 {"slug":"about","title":"О компании","body":"## О магазине\n\n…","publishedAt":"2026-11-01T00:00:00.000Z",…}
+# HTTP 200 {"slug":"about","title":"О компании","body":"## О магазине\n\n…","template":"default","publishedAt":"2026-11-01T00:00:00.000Z",…}
 curl "http://localhost:9000/store/content/pages/about?status=draft" -H "x-publishable-api-key: $MEDUSA_PUBLISHABLE_KEY"
 # параметры фильтром не являются — 200 (опубликованная) или 404; выборку не меняют
 ```
@@ -2094,7 +2098,27 @@ curl "http://localhost:9000/store/content/home" -H "x-publishable-api-key: $MEDU
 # HTTP 200 {"hero":{"title":"Demo Store","subtitle":"…","image":{"url":"http://localhost:9000/static/…hero-main.svg","alt":"Баннер главной страницы Demo Store"},"ctaUrl":"/catalog","ctaLabel":"Перейти в каталог"},"blocks":[…]}
 ```
 
-> **Комposables этапа 9**: `useContent()` поверх Store API 91–98 через Medusa-адаптер `ContentSource` (7.8, `CONTENT_SOURCE=medusa`); DTO идентичны локальному источнику 7.2 — расширение контракта аддитивное. Официальные справочники: [Admin API Medusa](https://docs.medusajs.com/api/admin), [Store API Medusa](https://docs.medusajs.com/api/store); механизм upload — [File Module](https://docs.medusajs.com/resources/commerce-modules/file).
+> **Composables этапа 9**: `useContent()` поверх Store API 91–98 через Medusa-адаптер `ContentSource` (7.8, `CONTENT_SOURCE=medusa`); DTO идентичны локальному источнику 7.2 — расширение контракта аддитивное (с этапа 7.9 `ContentPage` несет `template` — идентификатор шаблона отображения). Официальные справочники: [Admin API Medusa](https://docs.medusajs.com/api/admin), [Store API Medusa](https://docs.medusajs.com/api/store); механизм upload — [File Module](https://docs.medusajs.com/resources/commerce-modules/file).
+
+### 99. Реестр шаблонов страниц (Admin, read-only; этап 7.9)
+
+`GET /admin/content/page-templates` · Admin JWT (штатная авторизация `/admin/*`: анонимно и с JWT покупателя — 401) · параметров нет → `200 {page_templates, count}` — записи реестра `[{id, label, description}]`. Источник — единый реестр `backend/src/modules/content/page-templates.ts` (он же валидирует `template` при записи страниц — маршруты 66/68); архитектура, процедуры добавления/удаления шаблонов и контракт витрины — [docs/page-templates.md](page-templates.md).
+
+```bash
+curl "http://localhost:9000/admin/content/page-templates" -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+HTTP 200
+{ "page_templates": [
+    { "id": "default", "label": "Стандартный", "description": "Обычная информационная страница: заголовок, текст и изображения в контентной колонке. Подходит большинству страниц." },
+    { "id": "sidebar", "label": "С боковым меню", "description": "Контентная колонка с боковым меню слева — удобно для длинных страниц с разделами (условия, инструкции, справка)." },
+    { "id": "full-width", "label": "На всю ширину", "description": "Контент занимает всю ширину страницы без ограничений колонки — для больших таблиц, галерей и выразительных макетов." },
+    { "id": "landing", "label": "Посадочная страница", "description": "Акцент на первый экран: крупный заголовок и призывы к действию. Содержание страницы то же — меняется только представление." } ],
+  "count": 4 }
+```
+
+Ошибок валидации нет (тело не принимается); 401 — без админ-аутентификации. Статический маршрут не конфликтует с динамическим `/admin/content/pages/:id` (другой первый сегмент, как `pages/create`). Реестр расширяется разработчиком редактированием `page-templates.ts` — без миграций БД и без изменений Admin UI (список читается из этого маршрута).
 
 
 ## Admin API: уведомления (штатный, этапы 5.2.3 и 6.4)

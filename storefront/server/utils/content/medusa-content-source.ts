@@ -108,6 +108,11 @@ function asPage(value: unknown): ContentPage {
     slug: expectString(record, "slug", "страница"),
     title: expectString(record, "title", "страница"),
     body: expectString(record, "body", "страница"),
+    // Шаблон отображения (7.9): Store API всегда возвращает template
+    // (default — значение колонки); отсутствие поля — нарушение контракта.
+    // Удаленный из реестра идентификатор передается как есть — fallback
+    // на витрине, значение в источнике не перезаписывается.
+    template: expectString(record, "template", "страница"),
     publishedAt: expectString(record, "publishedAt", "страница"),
     updatedAt: expectString(record, "updatedAt", "страница"),
   }

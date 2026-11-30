@@ -23,4 +23,5 @@ export default Module(CONTENT_MODULE, {
 export { ContentModuleService }
 export * from "./models"
 export * from "./service"
+export * from "./page-templates"
 export * from "./utils/validation"

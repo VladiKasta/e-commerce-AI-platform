@@ -64,6 +64,7 @@ const PAGE_DTO = {
   slug: "delivery",
   title: "Доставка",
   body: "## Текст",
+  template: "sidebar",
   publishedAt: "2026-11-05T00:00:00.000Z",
   updatedAt: "2026-11-05T00:00:00.000Z",
 }
@@ -251,6 +252,24 @@ describe("MedusaContentSource: типизированные ошибки ист�
     await expect(broken.getHomeContent()).rejects.toMatchObject({ kind: "invalid_response" })
     // Меню другого расположения в ответе — нарушение контракта источника.
     await expect(broken.getNavigation("header")).rejects.toMatchObject({ kind: "invalid_response" })
+
+    // 7.9: страница без template — нарушение контракта DTO (поле всегда
+    // заполнено источником: default — значение колонки).
+    const noTemplate = createMedusaContentSource({
+      baseUrl: "http://medusa:9000",
+      publishableKey: "pk_test",
+      transport: {
+        get: <T>() =>
+          Promise.resolve({
+            slug: "x",
+            title: "X",
+            body: "Текст",
+            publishedAt: "2026-11-30T00:00:00.000Z",
+            updatedAt: "2026-11-30T00:00:00.000Z",
+          } as T),
+      },
+    })
+    await expect(noTemplate.getPage("x")).rejects.toMatchObject({ kind: "invalid_response" })
   })
 })
 

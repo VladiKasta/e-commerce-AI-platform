@@ -199,7 +199,46 @@ function optionalSeo(record: Record<string, unknown>, where: string): ContentSeo
 
 // ── Коллекции ───────────────────────────────────────────────────────────────
 
-const PAGE_KEYS = ["slug", "title", "publishedAt", "updatedAt", "draft", "seo"] as const
+const PAGE_KEYS = [
+  "slug",
+  "title",
+  "template",
+  "publishedAt",
+  "updatedAt",
+  "draft",
+  "seo",
+] as const
+
+/**
+ * Шаблон отображения из frontmatter (этап 7.9): опциональная строка
+ * kebab-case; отсутствие/пустое значение = default. Значение НЕ
+ * сверяется с реестром (реестр — на стороне Medusa; локальный источник
+ * передает идентификатор как есть — тот же контракт «устаревшего
+ * шаблона», что у Content Module: содержание не теряется, витрина
+ * fallback-ит на default). Некорректный формат — файл некорректен.
+ */
+const TEMPLATE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
+function optionalTemplate(
+  record: Record<string, unknown>,
+  where: string
+): string {
+  if (!("template" in record)) {
+    return "default"
+  }
+  const value = record.template
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new ContentFileError(
+      `${where}: поле "template" должно быть непустой строкой kebab-case (или отсутствовать — тогда действует default)`
+    )
+  }
+  if (!TEMPLATE_PATTERN.test(value)) {
+    throw new ContentFileError(
+      `${where}: template "${value}" должен быть kebab-case (строчные латинские буквы, цифры, дефисы)`
+    )
+  }
+  return value
+}
 
 /** Информационная страница: Markdown + frontmatter. */
 export function validatePage(
@@ -218,6 +257,7 @@ export function validatePage(
     slug,
     title,
     body,
+    template: optionalTemplate(frontmatter, relPath),
     publishedAt,
     updatedAt: optionalDate(frontmatter, "updatedAt", relPath) ?? publishedAt,
   }
