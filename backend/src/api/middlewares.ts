@@ -56,6 +56,8 @@ import {
   limitUpdate,
   limitTransferRequest,
 } from "./middlewares/auth-rate-limit"
+import { protectUploads } from "./middlewares/upload-protection"
+import { guardUploadDelete } from "./middlewares/upload-delete-guard"
 
 /**
  * Валидация Admin API характеристик каталога — штатные middleware
@@ -345,6 +347,22 @@ export default defineMiddlewares({
       methods: ["POST"],
       matcher: "/admin/content/site-settings",
       middlewares: [validateAndTransformBody(AdminUpsertSiteSettings)],
+    },
+    // ── Этап 7.6: защита штатного Upload API (middleware на маршрутах
+    // ядра, само ядро не изменяется). POST — серверная проверка файлов
+    // (размер/количество/magic bytes/SVG/имя) ДО записи в File Module:
+    // ядро 2.23 не проверяет ни MIME, ни содержимое (TODO FileModuleService).
+    // DELETE — guard удаления: файл, используемый контентом Content Module,
+    // не удаляется (409 с перечнем мест использования).
+    {
+      methods: ["POST"],
+      matcher: "/admin/uploads",
+      middlewares: [protectUploads],
+    },
+    {
+      methods: ["DELETE"],
+      matcher: "/admin/uploads/:id",
+      middlewares: [guardUploadDelete],
     },
     // Этап 7.5: Store API контента — строгие query-схемы (неизвестные
     // параметры → 400; фильтр публикации не параметризуется вовсе).

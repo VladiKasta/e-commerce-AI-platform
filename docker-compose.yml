@@ -63,6 +63,10 @@ x-medusa-env: &medusa-env
   NOTIFICATION_RETRY_CRON: ${NOTIFICATION_RETRY_CRON:-*/5 * * * *}
   NOTIFICATION_RETRY_WINDOW_MINUTES: ${NOTIFICATION_RETRY_WINDOW_MINUTES:-15}
   NOTIFICATION_RETRY_TRANSACTIONAL_WINDOW_MINUTES: ${NOTIFICATION_RETRY_TRANSACTIONAL_WINDOW_MINUTES:-1440}
+  # Этап 7.6: серверная защита штатного POST /admin/uploads (middleware):
+  # максимальный размер файла (МБ) и количество файлов в одном запросе.
+  UPLOAD_MAX_FILE_SIZE_MB: ${UPLOAD_MAX_FILE_SIZE_MB:-10}
+  UPLOAD_MAX_FILES_PER_REQUEST: ${UPLOAD_MAX_FILES_PER_REQUEST:-10}
 
 services:
   # ── Инфраструктура ────────────────────────────────────────────────

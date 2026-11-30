@@ -463,10 +463,15 @@ describe("Admin API контента: медиа (штатный File Module)", 
   })
 
   it("загрузка файла → баннер с file_id → повторное использование файла", async () => {
-    const svg =
-      "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\"/></svg>"
+    // Этап 7.6: серверная защита POST /admin/uploads принимает только
+    // JPEG/PNG/WebP (SVG запрещен) — фикстура уведомлена с SVG на PNG,
+    // сам сценарий (один файл у двух баннеров) не изменился.
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64"
+    )
     const form = new FormData()
-    form.append("files", new Blob([svg], { type: "image/svg+xml" }), "spec75.svg")
+    form.append("files", new Blob([png], { type: "image/png" }), "spec75.png")
     const upload = await fetch(`${baseUrl}/admin/uploads`, {
       method: "POST",
       headers: { Authorization: `Bearer ${adminToken}` },

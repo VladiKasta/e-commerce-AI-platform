@@ -102,11 +102,16 @@ const createdFiles: string[] = []
 
 const INTERNAL_FIELDS = ["id", "status", "created_at", "updated_at", "deleted_at"]
 
-async function uploadSvg(): Promise<string> {
-  const svg =
-    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\"/></svg>"
+async function uploadBannerImage(): Promise<string> {
+  // Этап 7.6: серверная защита POST /admin/uploads принимает только
+  // JPEG/PNG/WebP (SVG запрещен) — фикстура заменена с SVG на PNG,
+  // сценарии расписания баннеров не изменились.
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64"
+  )
   const form = new FormData()
-  form.append("files", new Blob([svg], { type: "image/svg+xml" }), "spec75s.svg")
+  form.append("files", new Blob([png], { type: "image/png" }), "spec76s.png")
   const upload = await fetch(`${baseUrl}/admin/uploads`, {
     method: "POST",
     headers: { Authorization: `Bearer ${adminToken}` },
@@ -283,7 +288,7 @@ describe("Store API контента: расписание баннеров (UTC
   const expected: string[] = []
 
   beforeAll(async () => {
-    fileId = await uploadSvg()
+    fileId = await uploadBannerImage()
     const cases: Array<[string, string | undefined, string | undefined, boolean]> = [
       [`${run}future`, iso(3600), iso(7200), true],
       [`${run}active`, iso(-60), iso(3600), true],
