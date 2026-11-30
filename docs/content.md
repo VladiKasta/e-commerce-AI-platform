@@ -236,7 +236,33 @@ await content.getHomeContent()                     // HomeContent | null
 - Кеширования в 7.2 нет (каждый вызов перечитывает файлы — режим разработки); TTL-кеш и stale-on-error появятся в 7.5 поверх контракта.
 - Nitro HTTP-маршруты, composable `useContent()`, Vue-компоненты и страницы витрины в 7.2 **не реализуются** (Backend First, Frontend Last).
 
+## Medusa Content Module (этап 7.4; Admin/Store API — этап 7.5)
+
+Второй источник контента (решение №47) реализован как штатный Medusa Module `content` (`backend/src/modules/content/`, та же PostgreSQL, без новых сервисов и изменения ядра; эталон расширения — модуль catalog-attributes). HTTP API и адаптер витрины — следующие подэтапы; пока действует локальный источник.
+
+### Модели и ограничения
+
+| Модель | Поля | Ограничения |
+|---|---|---|
+| `ContentPage` | slug, title, body (Markdown), status (`draft\|published`), published_at, seo (JSON) | slug уникален среди неудаленных (частичный индекс), kebab-case, не из зарезервированных имен витрины; сырой HTML в body отвергается |
+| `ContentNews` | slug, title, excerpt, body (Markdown), cover_file_id + cover_alt, category_id, status, published_at, seo | cover: file_id и alt только вместе; категория проверяется при записи |
+| `NewsCategory` | slug, title, description, rank, is_visible | удаление непустой категории запрещено (черновики считаются); скрытая категория не выводится в публичном рубрикаторе, её новости остаются опубликованными |
+| `Banner` | slug, title, image_file_id + image_alt, mobile_image_*, text, link_url, link_label, placement (`home-top`), sort_order, starts_at/ends_at, is_active | alt обязателен; окно `starts_at ≤ ends_at` (UTC, включительно); публичная выборка (7.5) — серверный фильтр активности и окна |
+| `ContentHome` (singleton) | hero (JSON), blocks (JSON: `text\|image\|link`) | единственная строка — фиксированный первичный ключ `home`; блоки — закрытый набор типов |
+| `NavigationItem` | location (`header\|footer`), label, url, sort_order, is_visible, parent_id | максимум один уровень вложенности; родитель того же меню; запрет удаления родителя с детьми; сортировка `(sort_order, id)` |
+| `SiteSettings` (singleton) | logo/favicon (file_id + alt), contacts, hours, socials, legal, seo | только презентационные поля, без секретов; отображаемое имя магазина — из штатного Store Module (не дублируется) |
+
+### Правила данных
+
+- **Публикация**: `published_at` фиксируется первой публикацией и не меняется при правках и повторных публикациях; снятие с публикации статус не затирает дату; правка опубликованного применяется сразу (Admin UI предупреждает — 7.7).
+- **Slug**: kebab-case (маска локального источника 7.2), ≤128, 22 зарезервированных имени системных маршрутов витрины (список — `backend/src/modules/content/utils/validation.ts`, синхронизируется с роутингом этапов 9–10); повторное использование slug возможно после soft delete записи-владельца; восстановление сохраняет slug при отсутствии конфликта.
+- **Медиа**: ссылки на штатный File Module (id + alt на моделях), без собственной медиатеки; прямые URL файлов публичны независимо от статуса материала; удаление файла не каскадит на контент.
+- **Rich text**: Markdown; хранение Markdown само по себе не защищает от XSS — итоговый санитизирующий конвейер Markdown → HTML реализуется на 7.5/7.8; сырой HTML в теле отвергается валидацией на записи.
+- **События**: `content.<объект>.<created|updated|deleted>` с payload `{id}` (подтверждено живой пробой; подписка — явными перечнями имен, wildcards не работают).
+- **Seed** (`make seed`, идемпотентен): демо-набор 7.2 (5 страниц, 2 категории, 3 новости + черновик, 2 баннера, главная) + меню шапки/подвала и настройки сайта; медиа — 4 SVG через штатный `uploadFilesWorkflow`; существующие записи и правки редактора не перезаписываются.
+
 ## Ограничения
+
 
 - **Санитизация и рендер Markdown → HTML не реализованы** (7.5/9) — см. [контракт rich text](#контракт-rich-text-markdown).
 - Черновики не имеют preview; опубликовать — убрать `draft: true`.

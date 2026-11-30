@@ -81,8 +81,14 @@ export interface Banner {
   slug: string
   title?: string
   image: ContentMedia
+  /** Опциональное мобильное изображение (Content Module, этап 7.4). */
+  mobileImage?: ContentMedia
+  /** Текст поверх баннера (Content Module, этап 7.4). */
+  text?: string
   /** http(s)-URL или путь от корня сайта (`/…`). */
   linkUrl?: string
+  /** Подпись кнопки-ссылки (Content Module, этап 7.4). */
+  linkLabel?: string
   /** Слот витрины (kebab-case, например `home-top`); набор слотов фиксирует витрина (этапы 9–10). */
   placement: string
   /** Порядок внутри слота (по возрастанию); по умолчанию 0. */
@@ -94,15 +100,35 @@ export interface Banner {
 }
 
 /** Типы фиксированных блоков главной. Набор закрыт: визуальный конструктор исключен (решение №45). */
-export type HomeBlockType = "text"
+export type HomeBlockType = "text" | "image" | "link"
 
 /** Текстовый блок главной. */
 export interface HomeTextBlock {
-  type: HomeBlockType
+  type: "text"
   heading?: string
   /** Markdown; контракт тот же, что у `ContentPage.body`. */
   text: string
 }
+
+/** Изображение-блок главной (Content Module, этап 7.4). */
+export interface HomeImageBlock {
+  type: "image"
+  image: ContentMedia
+  /** Опциональная ссылка поверх изображения. */
+  url?: string
+  caption?: string
+}
+
+/** Ссылочный блок главной, включая ссылки на категории/коллекции каталога (Content Module, этап 7.4). */
+export interface HomeLinkBlock {
+  type: "link"
+  label: string
+  url: string
+  note?: string
+}
+
+/** Фиксированный блок главной (закрытый набор типов). */
+export type HomeBlock = HomeTextBlock | HomeImageBlock | HomeLinkBlock
 
 /** Первый экран главной страницы. Все поля опциональны. */
 export interface HomeHero {
@@ -118,7 +144,63 @@ export interface HomeHero {
 export interface HomeContent {
   hero?: HomeHero
   /** Может быть пустым: главная без дополнительных блоков. */
-  blocks: HomeTextBlock[]
+  blocks: HomeBlock[]
+}
+
+/** Пункт навигации (меню шапки/подвала; максимум один уровень вложенности). */
+export interface NavItem {
+  label: string
+  /** http(s)-URL (внешняя ссылка) или путь от корня сайта (внутренняя). */
+  url: string
+  /** Подпункты (только у пунктов верхнего уровня). */
+  children?: NavItem[]
+}
+
+/** Меню навигации сайта (Content Module, этап 7.4). */
+export interface SiteNavigation {
+  location: "header" | "footer"
+  /** Упорядоченный список пунктов верхнего уровня. */
+  items: NavItem[]
+}
+
+/** Публичные контакты из настроек сайта (презентационные поля, без секретов). */
+export interface SiteContacts {
+  phone?: string
+  email?: string
+  address?: string
+}
+
+/** Социальная сеть из настроек сайта. */
+export interface SiteSocialLink {
+  platform: string
+  url: string
+}
+
+/**
+ * Глобальные настройки сайта (Content Module, этап 7.4). Хранятся ТОЛЬКО
+ * презентационные поля: отображаемое имя магазина витрина получает из
+ * штатного Store Module Medusa (без дублирования), секреты исключены.
+ */
+export interface SiteSettings {
+  logo?: ContentMedia
+  favicon?: ContentMedia
+  contacts?: SiteContacts
+  /** График работы (презентационная строка). */
+  hours?: string
+  socials?: SiteSocialLink[]
+  /** Юридическая информация — демонстрационные реквизиты, не секреты. */
+  legal?: {
+    legalName?: string
+    legalAddress?: string
+    inn?: string
+    note?: string
+  }
+  /** Глобальные SEO-шаблоны (этапы 9–10 наследуют при отсутствии индивидуальных). */
+  seo?: {
+    metaTitleTemplate?: string
+    metaDescription?: string
+    ogImage?: ContentMedia
+  }
 }
 
 /** Страница списка контента с серверной пагинацией. */

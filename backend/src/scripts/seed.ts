@@ -27,6 +27,7 @@ import {
   updateStoresWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { readEnvFile, upsertEnvValue } from "./lib/update-env-file"
+import { seedContent } from "./seed-content"
 
 /**
  * Идемпотентный seed-скрипт eCommerce Starter Kit.
@@ -1580,4 +1581,9 @@ async function seedCatalogAttributes({
       logger.info(`Коллекция «${collectionHandle}»: добавлено товаров ${productsToLink.length}`)
     }
   }
+
+  // Этап 7.4: идемпотентный демо-контент информационной подсистемы
+  // (страницы, новости, рубрики, баннеры, главная, навигация, настройки
+  // сайта) — существующие записи и правки редактора не перезаписываются.
+  await seedContent({ container, logger })
 }

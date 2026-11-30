@@ -28,3 +28,7 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Runtime uploads of the local File Module provider (dev); production storage — stage 10
+backend/static/*
+!backend/static/.gitkeep

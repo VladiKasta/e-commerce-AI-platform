@@ -132,6 +132,12 @@ module.exports = defineConfig({
     {
       resolve: "./src/modules/catalog-attributes",
     },
+    // Информационный контент витрины (страницы, новости, рубрики, баннеры,
+    // главная, навигация, настройки сайта) — этап 7.4, решение №47 в
+    // docs/PROGRESS.md. См. backend/src/modules/content.
+    {
+      resolve: "./src/modules/content",
+    },
     // Официальный Search Module Medusa с провайдером Meilisearch:
     // индексация, синхронизация и версионирование индексов — штатные
     // механизмы модуля; провайдер транслирует запросы к Meilisearch.
