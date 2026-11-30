@@ -127,6 +127,29 @@ module.exports = defineConfig({
         ],
       },
     },
+    // Штатный File Module Medusa с провайдером file-protected (этап 8.7.2.2,
+    // решение №54 в docs/PROGRESS.md; ADR — docs/catalog-import-export.md §15):
+    // публичные изображения (access:"public") → static/ с прежними URL и
+    // file_id; все прочие файлы (undefined/private — экспорты, chunk-файлы
+    // импорта, исходные CSV) → каталог ВНЕ web-root (fail-closed классификация
+    // по точке создания); ссылки на приватные файлы — стабильный авторизованный
+    // маршрут GET /admin/downloads/:fileKey без секрета в URL. Провайдер —
+    // backend/src/modules/file-protected (штатный контракт
+    // AbstractFileProviderService, без таблиц/сервисов/зависимостей).
+    // Опции не передаются: конфигурация — переменные MEDUSA_PUBLIC_URL и
+    // FILE_PRIVATE_DIR в корневом .env (см. docs/configuration.md), те же
+    // резолверы использует маршрут скачивания.
+    {
+      resolve: "@medusajs/medusa/file",
+      options: {
+        providers: [
+          {
+            resolve: "./src/modules/file-protected/providers/protected",
+            id: "file-protected",
+          },
+        ],
+      },
+    },
     // Универсальные характеристики товаров (бренды, материалы, технические
     // параметры) — этап 3. См. backend/src/modules/catalog-attributes.
     {

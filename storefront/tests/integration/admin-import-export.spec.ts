@@ -23,7 +23,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
  *   в docs/catalog-import-export.md, тестом не покрывается (фикс — upstream);
  * - экспорт: фоновое выполнение, feed-уведомление с файлом, скачивание,
  *   UTF-8/кириллица, колонки Product Id/Variant Id, отсутствие Product
- *   Metadata; временный файл удаляется в afterAll;
+ *   Metadata; временный файл удаляется в afterAll. С этапа 8.7.2.2 файл
+ *   экспорта приватный (решение №54): ссылка уведомления — авторизованный
+ *   /admin/downloads/<key>, скачивание с admin Bearer, анонимная попытка —
+ *   401, по публичному пути /static файл физически отсутствует — 404;
  * - пред-валидация импорта (до подтверждения): неизвестная колонка → 400.
  *
  * Изоляция: временные сущности import-probe-872-<timestamp>; в afterAll
@@ -320,10 +323,26 @@ describe("Штатный экспорт: feed-уведомление и скач
         return false
       })
 
-      // Скачивание: UTF-8, кириллица, идентификаторы, отсутствие metadata.
+      // Скачивание (8.7.2.2: файл экспорта приватный — авторизованный
+      // маршрут): анонимная попытка — 401, по старому публичному пути
+      // /static файл физически отсутствует — 404, admin Bearer — 200.
       const path = new URL(fileUrl).pathname
-      const response = await fetch(`${baseUrl}${path}`)
+      expect(path.startsWith("/admin/downloads/")).toBe(true)
+
+      const anonymous = await fetch(`${baseUrl}${path}`)
+      expect(anonymous.status).toBe(401)
+
+      const staticAttempt = await fetch(
+        `${baseUrl}/static/${path.split("/").pop()}`
+      )
+      expect(staticAttempt.status).toBe(404)
+
+      const response = await fetch(`${baseUrl}${path}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
       expect(response.status).toBe(200)
+      expect(response.headers.get("content-disposition")).toContain("attachment")
+      expect(response.headers.get("cache-control")).toBe("private, no-store")
       const text = await response.text()
       const header = text.split("\n")[0]!
       expect(header).toContain("Product Id")

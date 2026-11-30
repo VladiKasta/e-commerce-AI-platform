@@ -356,11 +356,11 @@ export default defineMiddlewares({
 
 ### 2.17 File Providers (провайдеры файлов)
 
-- **Назначение**: хранилище медиа по контракту `AbstractFileProviderService` (`upload`, `delete`, `getUploadFileDescriptor`…); штатный local-провайдер пишет в volume.
-- **Когда использовать**: S3/иное внешнее хранилище — при выносе медиа из Docker-volume (production-этап 10).
+- **Назначение**: хранилище медиа по контракту `AbstractFileProviderService` (`upload`, `delete`, `getUploadStream`, `getPresignedDownloadUrl`…); `FileModuleService` — посредник без БД (file_id = ключ провайдера, ссылка скачивания формируется провайдером).
+- **Когда использовать**: S3/иное внешнее хранилище — при выносе медиа из Docker-volume (production-этап 10); собственный провайдер — для политики доступа, которую штатный local не обеспечивает.
 - **Регистрация**: опции штатного File Module в medusa-config.ts (`@medusajs/medusa/file`, providers).
 - **Ограничения**: Upload API защищен проектным middleware (magic bytes, размер, запрет SVG — 7.6); guard удаления используемых файлов (7.6/8.2) работает через File Module id — при смене провайдера контракт сохраняется.
-- **Образцы в проекте**: используется штатный local (без регистрации в config); потребление — MediaField, Content/SEO модели (`file_id` + alt), `resolveMedia` в Store API.
+- **Реализовано в проекте (8.7.2.2, решение №54)**: провайдер [file-protected](../backend/src/modules/file-protected/providers/protected/index.ts) — публичные изображения в `static/` (URL/file_id не меняются), все прочие файлы (CSV импорта, экспорты, chunk-файлы) в каталоге вне web-root; ссылки приватных — авторизованный маршрут `GET /admin/downloads/:fileKey` (штатная auth `/admin`). Заменяет дефолтный localfs; конфигурация — `MEDUSA_PUBLIC_URL`/`FILE_PRIVATE_DIR` (общие резолверы провайдера и маршрута). ADR и матрица классификации — [catalog-import-export.md](catalog-import-export.md) §15; маршрут — [api.md](api.md) №103.
 - **Документация**: https://docs.medusajs.com/learn/customization/file-provider
 
 ### 2.18 Search Providers (провайдеры поиска)

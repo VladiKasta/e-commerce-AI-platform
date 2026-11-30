@@ -4,7 +4,7 @@
 
 Перечислены только маршруты, которые **реально используются или проверены** на текущем этапе. Документ расширяется после реализации каждого модуля — актуальная документация API является критерием приемки этапа.
 
-Машиночитаемая OpenAPI-спецификация собственных маршрутов поиска, характеристик, отслеживания отгрузок и контента (60 операций) — [docs/openapi.yaml](openapi.yaml).
+Машиночитаемая OpenAPI-спецификация собственных маршрутов поиска, характеристик, отслеживания отгрузок, контента и защищенного скачивания файлов (69 операций) — [docs/openapi.yaml](openapi.yaml).
 
 Базовый URL в примерах: `http://localhost:9000` (переменная `MEDUSA_PUBLIC_URL`).
 
@@ -124,6 +124,7 @@
   - [100. SEO товара (Store)](#100-seo-товара-store)
   - [101. SEO категории (Store)](#101-seo-категории-store)
   - [102. SEO коллекции (Store)](#102-seo-коллекции-store)
+  - [103. Защищенное скачивание приватного файла (Admin)](#защищенное-скачивание-приватных-файлов--get-admindownloadsfilekey-8722)
 - [Nuxt Server API](#nuxt-server-api)
   - [Health check витрины](#10-health-check-витрины)
 - [Справочно: аутентификация администратора](#11-аутентификация-администратора-справочно)
@@ -1846,15 +1847,23 @@ curl -X POST 'http://localhost:9000/auth/user/emailpass' \
 - **Store API** требует заголовок `x-publishable-api-key` (глобальный middleware Medusa на всем `/store/*`; без ключа или с неверным — **400**, не 401 — проверено). Ответы — DTO витрины ([storefront/shared/types/content.ts](../storefront/shared/types/content.ts), camelCase): медиа разрешаются в публичный URL, внутренних `file_id` и служебных полей (`id`, `status`, `created_at`, …) в ответах нет.
 - **Публикация**: Store API возвращает только `status="published"` — фильтр зашит в запрос сервера и не параметризуется (`?status=draft` → **400**, strict-схемы). Черновик, снятый с публикации, удаленный и несуществующий материал по одному slug — **байт-в-байт одинаковый 404** `{"type":"not_found","message":"Страница \"<slug>\" не найдена"}` (проверено на живом API).
 - **Валидация** — zod-схемы модуля (7.4, усилены 7.5) и в middleware (`validateAndTransformBody/Query`), и в сервисе при записи. Отвергаются: сырой HTML в Markdown, опасные схемы URL (`javascript:`, `data:`, `vbscript:`…), protocol-relative `//…`, управляющие символы и пробелы в URL (обход `jav\tascript:` невозможен), адреса ссылок/изображений **внутри** Markdown, зарезервированные slug витрины, неизвестные поля строгих JSON-контрактов, превышение длин, медиа без alt. Ошибки — штатный контракт `{type, message}` (400).
-- **Медиа** — штатный File Module/Admin Upload API (`POST /admin/uploads` → `{files:[{id,url}]}`; `GET/DELETE /admin/uploads/:id`). `file_id` проверяется на существование при записи (несуществующий → 400). С этапа 7.6 штатные маршруты защищены собственными middleware (ядро не изменяется), с 8.7.2 защита принимает и CSV импорта (связка расширение+MIME+контент — см. «Защита Upload API (7.6)» ниже): `POST /admin/uploads` — серверная проверка размера/количества/фактического формата (изображения по magic bytes JPEG/PNG/WebP; CSV по контент-проверкам; SVG и подделки расширения/MIME — 400), `DELETE /admin/uploads/:id` — guard удаления используемых контентом файлов (**409** с перечнем мест использования). Прямой URL файла публичен независимо от статуса материала.
+- **Медиа** — штатный File Module/Admin Upload API (`POST /admin/uploads` → `{files:[{id,url}]}`; `GET/DELETE /admin/uploads/:id`). `file_id` проверяется на существование при записи (несуществующий → 400). С этапа 7.6 штатные маршруты защищены собственными middleware (ядро не изменяется), с 8.7.2 защита принимает и CSV импорта (связка расширение+MIME+контент — см. «Защита Upload API (7.6)» ниже): `POST /admin/uploads` — серверная проверка размера/количества/фактического формата (изображения по magic bytes JPEG/PNG/WebP; CSV по контент-проверкам; SVG и подделки расширения/MIME — 400), `DELETE /admin/uploads/:id` — guard удаления используемых контентом файлов (**409** с перечнем мест использования). С этапа 8.7.2.2 файловое хранилище разделено по классу (**решение №54**): изображения — публичный `static` (прямой URL публичен независимо от статуса материала), исходные CSV импорта и все файлы экспортов — приватный каталог вне web-root со ссылкой скачивания `GET /admin/downloads/:fileKey` (см. «Защищенное скачивание (8.7.2.2)» ниже).
 - **Сортировки** детерминированы: Admin-списки — `updated_at DESC, id ASC`; Store: страницы/новости — `publishedAt DESC` (при равенстве `slug ASC`), рубрикатор — `rank ASC, slug ASC`, баннеры — `sortOrder ASC, slug ASC`, навигация — `(sort_order, id)`.
 - **Удаления** — hard delete MedusaService (запись удаляется целиком; `deleted_at`-колонки и частичные slug-индексы остаются страховкой уникальности): восстановление удаленного материала невозможно, slug освобождается сразу (проверено: повторное создание с тем же slug — 201).
 
-### Защита Upload API (7.6, расширение CSV — 8.7.2)
+### Защита Upload API (7.6, расширение CSV — 8.7.2) и классификация файлов (8.7.2.2)
 
-Штатные файловые маршруты ядра (`POST /admin/uploads`, `DELETE /admin/uploads/:id`) расширены middleware `upload-protection.ts` / `upload-delete-guard.ts` (правила, мотивация и архитектура — [docs/rich-text.md](rich-text.md); правила CSV — [docs/catalog-import-export.md](catalog-import-export.md) §10/§14.1). Контракт изменений:
+Штатные файловые маршруты ядра (`POST /admin/uploads`, `DELETE /admin/uploads/:id`) расширены middleware `upload-protection.ts` / `upload-delete-guard.ts` (правила, мотивация и архитектура — [docs/rich-text.md](rich-text.md); правила CSV — [docs/catalog-import-export.md](catalog-import-export.md) §10/§14.1; ADR файлового хранилища — там же §15). Контракт изменений:
 
 **POST /admin/uploads** — multipart `files[]`; авторизация штатная (`/admin/*`). Проверяется до записи в File Module: имя файла (без управляющих символов, ≤255), количество файлов в запросе (`UPLOAD_MAX_FILES_PER_REQUEST`, по умолчанию 10), размер каждого файла (`UPLOAD_MAX_FILE_SIZE_MB`, по умолчанию 10 МБ), фактический формат по magic bytes (расширение ↔ содержимое; разрешены JPEG/PNG/WebP) — для изображений; **CSV (8.7.2)** — связка «расширение ровно `.csv` + заявленный MIME из allowlist `text/csv`/`application/vnd.ms-excel` + контент-проверки» (строгий UTF-8 с допуском BOM, отсутствие NUL/бинарных байтов, не HTML/SVG/XML-документ, непустой файл). Произвольные `text/*` не разрешаются; подмена расширения/MIME/содержимого → 400.
+
+**Классификация размещения (8.7.2.2, решение №54)**: с этого этапа маршрут обработан проектным переопределением (`backend/src/api/admin/uploads/route.ts`, документированное поведение RoutesLoader), которое сохраняет штатную авторизацию, multer-контракт, лимиты и защиту выше, и назначает `access` по типу: изображения (JPEG/PNG/WebP) — `public` (каталог `static`, прежние URL и `file_id`), CSV импорта и любые неизвестные расширения — `private` (fail-closed; провайдер `file-protected` кладет их в каталог вне web-root, ключ получает префикс `private-`). Ответ для приватных файлов:
+
+```json
+HTTP 200
+{ "files": [ { "id": "private-1796…-products.csv",
+    "url": "http://localhost:9000/admin/downloads/private-1796…-products.csv" } ] }
+```
 
 ```bash
 curl -X POST "http://localhost:9000/admin/uploads" \
@@ -1899,20 +1908,53 @@ HTTP 409
 
 Границы: guard покрывает только Content Module Starter Kit (использование файлов товарами и другими модулями ядра не отслеживается — изображения товаров управляются штатным разделом каталога); «удаление ссылки из формы» в админке физический файл не удаляет — только этот маршрут делает это осознанно.
 
+### Защищенное скачивание приватных файлов — GET /admin/downloads/:fileKey (8.7.2.2)
+
+**Маршрут № 103 — собственный маршрут проекта** (решение №54 в [PROGRESS.md](PROGRESS.md); ADR — [catalog-import-export.md](catalog-import-export.md) §15; OpenAPI — [openapi.yaml](openapi.yaml), тег `Admin File Downloads`). Обслуживает только приватные файлы провайдера `file-protected` (ключи `private-*`): исходные CSV импорта, файлы экспортов (товары/заказы/покупатели/остатки), chunk-файлы импорта. Именно эту ссылку возвращает `GET /admin/uploads/:id` и уведомление экспорта в «колокольчике» штатного Admin UI (ссылка открывается как `<a download>` с cookie-сессией — без изменений фронтенда).
+
+- **Авторизация** — штатная auth `/admin`: Admin JWT (Bearer), cookie-сессия Medusa Admin или секретный API key админа. Аноним, **customer JWT и publishable API key → 401** (штатный `authenticate("user")`; собственная проверка прав не создается, RBAC вне V1 — доступ «любой аутентифицированный админ»).
+- **404 без раскрытия**: несуществующий ключ, path traversal (`../`, абсолютные пути), ключ без префикса `private-` и symlink escape — единый неотличимый 404 (перечисление файлов недоступно).
+- **Выдача**: стриминг (без буферизации в памяти), `Content-Disposition: attachment` (RFC 5987, кириллица сохраняется), `Cache-Control: private, no-store` (не кешируется), `X-Content-Type-Options: nosniff`, `Content-Type` по whitelist расширений (csv/json/txt/jpg/png/webp/svg; прочее — `application/octet-stream`).
+
+```bash
+curl "http://localhost:9000/admin/downloads/private-1796…-product-exports.csv" \
+  -H "Authorization: Bearer $TOKEN" -o product-exports.csv
+```
+
+```json
+HTTP 200
+Content-Type: text/csv; charset=utf-8
+Content-Disposition: attachment; filename="1796…-product-exports.csv"; filename*=UTF-8''1796…-product-exports.csv
+Cache-Control: private, no-store
+X-Content-Type-Options: nosniff
+
+<стрим CSV-файла>
+```
+
+| Отказ | Код |
+|---|---|
+| Аноним, customer JWT, publishable API key | **401** |
+| Несуществующий ключ / path traversal / ключ публичного файла | **404** |
+
+Размещение файлов, переменные (`FILE_PRIVATE_DIR`, `MEDUSA_PUBLIC_URL`), миграция и откат — [docs/configuration.md](configuration.md) и [docs/catalog-import-export.md](catalog-import-export.md) §15.6.
+
 ### Штатный импорт/экспорт каталога CSV (маршруты Medusa; этап 8.7.2)
 
 Все маршруты раздела — **штатные Admin API Medusa 2.23.0**, в собственный OpenAPI проекта не входят иiddleware-ами не дублируются; собственное в контуре — upload-защита (выше) и workflow-hooks валидации SEO (см. [seo.md](seo.md)). Авторизация — Admin JWT (`POST /auth/user/emailpass`). Полное руководство, ограничения, upstream-находки и CSV-примеры — [docs/catalog-import-export.md](catalog-import-export.md) §14.
 
 ```bash
-# 1) Загрузка CSV (та же защита, что и для изображений; MIME text/csv)
+# 1) Загрузка CSV (та же защита, что и для изображений; MIME text/csv).
+#    С 8.7.2.2 CSV сохраняется приватно (решение №54): ключ с префиксом
+#    private-, каталог вне web-root, ссылка — авторизованный маршрут.
 curl -X POST "http://localhost:9000/admin/uploads" \
   -H "Authorization: Bearer $TOKEN" -F "files=@products.csv;type=text/csv"
-# → 200 {"files":[{"id":"1796…-products.csv","url":"http://localhost:9000/static/1796…-products.csv"}]}
+# → 200 {"files":[{"id":"private-1796…-products.csv",
+#          "url":"http://localhost:9000/admin/downloads/private-1796…-products.csv"}]}
 
 # 2) Запуск импорта: 202 + сводка до подтверждения
 curl -X POST "http://localhost:9000/admin/products/imports" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"file_key":"1796…-products.csv","originalname":"products.csv","extension":"csv","size":4096,"mime_type":"text/csv"}'
+  -d '{"file_key":"private-1796…-products.csv","originalname":"products.csv","extension":"csv","size":4096,"mime_type":"text/csv"}'
 # → 202 {"transaction_id":"auto-01M8…","summary":{"toCreate":2,"toUpdate":0}}
 
 # 3) Подтверждение → фоновая обработка чанков (1000 строк/чанк, атомарность на чанке)
@@ -1926,12 +1968,14 @@ curl "http://localhost:9000/admin/notifications?channel=feed&fields=%2Bstatus&or
 # → 200 {"notifications":[{"id":"noti_…","channel":"feed","status":"success",
 #   "data":{"title":"Product import","description":"Product import of file products.csv completed successfully!"}}]}
 
-# 5) Экспорт каталога → фоново → уведомление с файлом
+# 5) Экспорт каталога → фоново → уведомление с файлом (приватным с 8.7.2.2)
 curl -X POST "http://localhost:9000/admin/products/export" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{}'
 # → 202 {"transaction_id":"auto-01M8…"}; затем data.file.url в feed-уведомлении:
-#   {"file":{"url":"http://localhost:9000/static/private-…-product-exports.csv",
+#   {"file":{"url":"http://localhost:9000/admin/downloads/private-…-product-exports.csv",
 #            "filename":"…-product-exports.csv","mimeType":"text/csv"}}
+# Скачивание — GET /admin/downloads/:fileKey (маршрут 103 выше); ссылка из
+# «колокольчика» штатного Admin UI работает без изменений (cookie-сессия).
 ```
 
 Ошибки — штатный `MedusaError` `{type, message}`: 400 до подтверждения (`Invalid column name(s) "…"`, `Quote Not Closed …`, ошибки zod, невалидный `metadata.seo` — 400 на HTTP-путях и провал чанка с компенсацией на CSV-пути); после подтверждения ошибки обработки приходят feed-уведомлением «Failed to import products from file …». Отмена до подтверждения в 2.23.0 штатным маршрутом **не работает** (upstream-баг 500 — [catalog-import-export.md](catalog-import-export.md) §14.6); неподтвержденный импорт снимается таймаутом 60 минут.

@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
   title: eCommerce Starter Kit — Search, Catalog Attributes & Content API
-  version: 1.2.0
+  version: 1.3.0
   description: |
-    Собственные маршруты eCommerce Starter Kit (этапы 3, 6.4.1, 7.5 и 8.4),
-    поверх Medusa v2.23.0.
+    Собственные маршруты eCommerce Starter Kit (этапы 3, 6.4.1, 7.5, 8.4
+    и 8.7.2.2), поверх Medusa v2.23.0.
 
     Спецификация покрывает ТОЛЬКО собственные маршруты проекта:
     - Store API каталога и поиска (`/store/catalog`, `/store/search`,
@@ -13,6 +13,9 @@ info:
       этап 6.4.1) — read-only данные fulfillments поверх штатного Query API;
     - Admin API характеристик каталога (модуль `catalog_attributes`);
     - Admin API сверки поискового индекса (`/admin/search/reconcile`);
+    - Admin API защищенного скачивания приватных файлов
+      (`/admin/downloads/{fileKey}`, этап 8.7.2.2, решение №54) —
+      исходные CSV импорта и файлы экспортов вне web-root;
     - Admin API и Store API контента (модуль `content`, этап 7.5):
       страницы, новости, рубрики, баннеры, главная, навигация, настройки
       сайта — `/admin/content/*` и `/store/content/*`;
@@ -41,6 +44,8 @@ tags:
     description: Значения характеристик товара (Bearer JWT)
   - name: Admin Search
     description: Управление поисковым индексом (Bearer JWT)
+  - name: Admin File Downloads
+    description: 'Защищенное скачивание приватных файлов (CSV импорта, файлы экспортов; Bearer JWT / cookie-сессия админа)'
   - name: Admin Content Pages
     description: 'Информационные страницы: CRUD + publish/unpublish (Bearer JWT)'
   - name: Admin Content News
@@ -750,6 +755,64 @@ paths:
                   deletedDocs: 0
                   errors: 0
         '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ── Этап 8.7.2.2: приватные файлы — защищенное скачивание ─────────────────
+
+  /admin/downloads/{fileKey}:
+    get:
+      tags: [Admin File Downloads]
+      operationId: downloadPrivateFile
+      summary: Скачать приватный файл (стрим, attachment)
+      description: |
+        Защищенное скачивание приватных файлов провайдера file-protected
+        (решение №54, этап 8.7.2.2): исходные CSV импорта, файлы экспортов
+        (товары/заказы/покупатели/остатки), chunk-файлы импорта. Файлы
+        физически хранятся вне web-root (static анонимно не раздается) —
+        единственный способ получить содержимое. Та же ссылка возвращается
+        GET /admin/uploads/:id и запекается в feed-уведомление экспорта
+        («колокольчик» Admin UI открывает её как <a download> с
+        cookie-сессией — без Bearer).
+
+        Авторизация — штатная auth /admin: Bearer JWT, cookie-сессия или
+        секретный API key админа. Аноним, customer JWT и publishable API
+        key получают 401. Несуществующий ключ, path traversal и ключ без
+        префикса private- — неотличимый 404. Выдача — стриминг с
+        Content-Disposition: attachment, Cache-Control: private, no-store,
+        X-Content-Type-Options: nosniff; Content-Type по whitelist
+        расширений (csv/json/txt/jpg/png/webp/svg, прочее — octet-stream).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/AdminAuth'
+        - name: fileKey
+          in: path
+          required: true
+          schema: { type: string, example: private-1796028875940-1796028875940-product-exports.csv }
+          description: 'Ключ (file_id) приватного файла: префикс private-, например из POST /admin/uploads для CSV импорта'
+      responses:
+        '200':
+          description: Файл (стрим)
+          headers:
+            Content-Type:
+              schema: { type: string, example: text/csv; charset=utf-8 }
+            Content-Disposition:
+              schema: { type: string, example: attachment; filename="product-exports.csv"; filename*=UTF-8''product-exports.csv }
+            Cache-Control:
+              schema: { type: string, example: private, no-store }
+            X-Content-Type-Options:
+              schema: { type: string, example: nosniff }
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+            application/json:
+              schema: { type: string, format: binary }
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: Файл не найден / недопустимый ключ (path traversal, ключ без префикса private-)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   # ── Этап 7.5: Content Module — Admin API ──────────────────────────────────
 

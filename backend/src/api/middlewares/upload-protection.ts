@@ -124,6 +124,33 @@ export function expectedTypeForExtension(
   }
 }
 
+// ── Классификация access (этап 8.7.2.2) ─────────────────────────────────────
+
+/**
+ * Классификация `access` для переопределенного POST /admin/uploads
+ * (этап 8.7.2.2, решение №54 п. 3 в docs/PROGRESS.md; маршрут —
+ * backend/src/api/admin/uploads/route.ts).
+ *
+ * До этого вызова файлы уже прошли защиту 7.6/8.7.2 (validateUploadFile):
+ * до workflow допускаются ТОЛЬКО изображения, проверенные по magic bytes,
+ * и CSV импорта — поэтому расширение здесь не «угадывание типа», а
+ * диспетчеризация уже проверенных категорий. Правило fail-closed:
+ * публичны ровно те расширения, что защита признает изображениями
+ * (тот же реестр expectedTypeForExtension); все прочие — CSV импорта и
+ * любые будущие категории — приватные (физический вынос из web-root).
+ *
+ * Провайдер (file-protected) материализует решение размещением:
+ * public → static/, private → каталог вне web-root с префиксом `private-`
+ * в ключе (file_id), ссылкой `/admin/downloads/<key>` (подробности —
+ * docs/catalog-import-export.md §15.2).
+ */
+export function classifyUploadAccess(filename: string): "public" | "private" {
+  const expected = expectedTypeForExtension(filename)
+  return expected === "jpeg" || expected === "png" || expected === "webp"
+    ? "public"
+    : "private"
+}
+
 export function invalidUpload(message: string): MedusaError {
   return new MedusaError(MedusaError.Types.INVALID_DATA, message)
 }

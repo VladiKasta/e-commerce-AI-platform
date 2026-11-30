@@ -14,6 +14,17 @@ x-medusa-env: &medusa-env
   STORE_NAME: ${STORE_NAME:?STORE_NAME не задан в .env}
   STORE_CURRENCY: ${STORE_CURRENCY:?STORE_CURRENCY не задан в .env}
   STORE_LOCALE: ${STORE_LOCALE:?STORE_LOCALE не задан в .env}
+  # Публичный URL Medusa (этап 8.7.2.2, решение №54): база ссылок File
+  # Module — публичные изображения `${MEDUSA_PUBLIC_URL}/static/<key>`,
+  # приватные файлы — авторизованный `${MEDUSA_PUBLIC_URL}/admin/
+  # downloads/<key>`. Публичен по определению (документация, curl).
+  MEDUSA_PUBLIC_URL: ${MEDUSA_PUBLIC_URL:-http://localhost:9000}
+  # Каталог приватных файлов ВНЕ web-root (пусто — backend/private внутри
+  # bind-mount ./backend, переживает пересоздание контейнера; имя каталога
+  # по умолчанию — из ignore-списка dev-watcher'а Medusa). Пользовательские
+  # пути должны быть volume/bind-mount — иначе файлы останутся в слое
+  # контейнера. См. docs/configuration.md.
+  FILE_PRIVATE_DIR: ${FILE_PRIVATE_DIR:-}
   # Поисковая инфраструктура (этап 3): backend создает поисковые индексы
   # и синхронизирует их с Medusa. Master key не публикуется наружу и
   # используется только внутри backend-контейнеров для провижининга

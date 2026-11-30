@@ -77,6 +77,19 @@
 | `UPLOAD_MAX_FILE_SIZE_MB` | `10` | нет | private | Максимальный размер одного загружаемого файла (МБ): изображений (JPEG/PNG/WebP) и CSV файлов штатного импорта товаров (8.7.2 — правила CSV: [catalog-import-export.md](catalog-import-export.md) §10). |
 | `UPLOAD_MAX_FILES_PER_REQUEST` | `10` | нет | private | Максимальное количество файлов в одном запросе загрузки. |
 
+## Файловое хранилище и защищенное скачивание (этап 8.7.2.2)
+
+Провайдер `file-protected` штатного File Module (решение №54 в [PROGRESS.md](PROGRESS.md); ADR — [catalog-import-export.md](catalog-import-export.md) §15): публичные изображения (`access:"public"`) — `backend/static` с прежними URL и `file_id`; все прочие файлы (исходные CSV импорта, экспорты товаров/заказов/покупателей/остатков, chunk-файлы импорта — `access` не передан или `private`) — приватный каталог ВНЕ web-root, анонимно недоступный даже при знании имени. Ссылки на приватные файлы — авторизованный маршрут `GET /admin/downloads/:fileKey` (штатная auth `/admin`: Bearer/cookie-сессия/админский API key; customer JWT и publishable API key → 401).
+
+Конфигурация передается backend-контейнерам (`medusa`, `init`); читается и провайдером, и маршрутом скачивания из одного резолвера (`backend/src/modules/file-protected/providers/protected/paths.ts`) — значения между ними разойтись не могут.
+
+| Переменная | Значение по умолчанию | Обязательна | Доступ | Назначение |
+|---|---|---|---|---|
+| `MEDUSA_PUBLIC_URL` | `http://localhost:9000` | да | — (публичен по определению) | База ссылок File Module: публичные файлы `${MEDUSA_PUBLIC_URL}/static/<key>` (формат прежних URL изображений не меняется), приватные — `${MEDUSA_PUBLIC_URL}/admin/downloads/<key>` (тот же адрес, по которому открыт Medusa Admin). При смене домена/порта обновляется здесь — ссылки в уведомлениях экспортов и БД остаются корректными. |
+| `FILE_PRIVATE_DIR` | пусто → `<cwd>/private` (= `backend/private`) | нет | private | Каталог приватных файлов вне web-root (`backend/static` ядром раздается без авторизации — приватные файлы туда не попадают). Пустое значение — каталог внутри bind-mount `./backend`, переживает пересоздание контейнера; имя `private` по умолчанию совпадает с ignore-списком dev-watcher'а `medusa develop` (иначе dev-сервер перезапускался бы на каждой записи файла, замораживая workflows импорта/экспорта). Пользовательский путь обязан быть volume/bind-mount и доступен ВСЕМ backend-контейнерам (иначе файлы останутся в слое контейнера и потеряются при пересоздании). |
+
+Существующая защита загрузок 7.6/8.7.2 (`UPLOAD_*`) не изменяется; миграция существующих файлов и безопасный откат — [catalog-import-export.md](catalog-import-export.md) §15.6.
+
 ## Контент (этап 7.8)
 
 Источник информационного контента витрины и TTL кеша публичных DTO Store API. Архитектура двух равноправных источников (решение №47), единый контракт `ContentSource`, кеш и инвалидация — [docs/content.md](content.md); переменные передаются: `CONTENT_SOURCE` → compose `NUXT_CONTENT_SOURCE` → приватный `runtimeConfig.contentSource` Nuxt (server-only), `CONTENT_CACHE_TTL_SECONDS` — backend-контейнерам.
