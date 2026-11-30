@@ -352,6 +352,46 @@ describe("Admin API категорий и коллекций: metadata.seo (эт
     expect(res.body?.message).toContain("metadata.seo")
   })
 
+  // 8.3 (acceptance): маршрут обновления категорий заменяет metadata целиком
+  // (штатный шаг ядра не мержит) — middleware seo-metadata реконструирует
+  // полный объект для SEO-записей: единая семантика с товарами/коллекциями.
+  it("категория: SEO-запись сохраняет чужие ключи, seo:\"\" удаляет ключ (реконструкция 8.3)", async () => {
+    // Чужой ключ + seo в текущем состоянии.
+    const seed = await adminFetch<CategoryResponse>(
+      `/admin/product-categories/${categoryId}`,
+      { method: "POST", body: { metadata: { foreignNote: "keep-me", seo: { metaTitle: "Обновлено" } } } }
+    )
+    expect(seed.status).toBe(200)
+
+    // Виджет отправляет ТОЛЬКО seo — чужие ключи должны сохраниться.
+    const seoOnly = await adminFetch<CategoryResponse>(
+      `/admin/product-categories/${categoryId}`,
+      { method: "POST", body: { metadata: { seo: { metaTitle: "Только SEO" } } } }
+    )
+    expect(seoOnly.status).toBe(200)
+    expect(seoOnly.body?.product_category.metadata?.seo).toEqual({ metaTitle: "Только SEO" })
+    expect(seoOnly.body?.product_category.metadata?.foreignNote).toBe("keep-me")
+
+    // Очистка всего блока через merge-маркер — ключ удаляется, не пишется "".
+    const clear = await adminFetch<CategoryResponse>(
+      `/admin/product-categories/${categoryId}`,
+      { method: "POST", body: { metadata: { seo: "" } } }
+    )
+    expect(clear.status).toBe(200)
+    const metadata = clear.body?.product_category.metadata ?? {}
+    expect("seo" in metadata).toBe(false)
+    expect(metadata.foreignNote).toBe("keep-me")
+
+    // Явная очистка null — сохраняется как null (штатный MetadataForm).
+    const nullClear = await adminFetch<CategoryResponse>(
+      `/admin/product-categories/${categoryId}`,
+      { method: "POST", body: { metadata: { seo: null } } }
+    )
+    expect(nullClear.status).toBe(200)
+    expect(nullClear.body?.product_category.metadata?.seo).toBeNull()
+    expect(nullClear.body?.product_category.metadata?.foreignNote).toBe("keep-me")
+  })
+
   it("коллекция: seo сохранена при создании, обновление валидируется", async () => {
     const read = await adminFetch<CollectionResponse>(`/admin/collections/${collectionId}`)
     expect(read.status).toBe(200)

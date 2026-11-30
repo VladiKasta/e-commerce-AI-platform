@@ -39,6 +39,7 @@ interface SeoSchemaModule {
 interface SeoMiddlewareModule {
   collectMetadataRecords: (body: unknown) => unknown[]
   seoValidationErrorMessage: (metadata: unknown) => string | null
+  reconstructCategoryMetadata: (stored: unknown, payload: unknown) => Record<string, unknown>
 }
 
 const validSeo = {
@@ -246,5 +247,40 @@ describe("seo-metadata middleware: чистые функции (8.2)", () => {
     expect(collectMetadataRecords(null)).toEqual([])
     expect(collectMetadataRecords("string body")).toEqual([])
     expect(collectMetadataRecords([{ array: "body" }])).toEqual([])
+  })
+
+  it("reconstructCategoryMetadata: чужие ключи сохраняются, seo заменяется (8.3)", async () => {
+    const { reconstructCategoryMetadata } = (await importBackend(
+      "api/middlewares/seo-metadata"
+    )) as unknown as SeoMiddlewareModule
+    // SEO-запись виджета: payload содержит только seo.
+    expect(
+      reconstructCategoryMetadata(
+        { internal_note: "keep-me", seo: { metaTitle: "старый" } },
+        { seo: { metaTitle: "новый" } }
+      )
+    ).toEqual({ internal_note: "keep-me", seo: { metaTitle: "новый" } })
+    // seo: "" удаляет ключ (merge-маркер), чужие ключи остаются.
+    expect(
+      reconstructCategoryMetadata(
+        { internal_note: "keep-me", seo: { metaTitle: "старый" } },
+        { seo: "" }
+      )
+    ).toEqual({ internal_note: "keep-me" })
+    // seo: null — явная очистка сохраняется как null.
+    expect(
+      reconstructCategoryMetadata({ seo: { metaTitle: "старый" } }, { seo: null })
+    ).toEqual({ seo: null })
+    // Ключи payload (кроме seo) имеют приоритет над хранимыми.
+    expect(
+      reconstructCategoryMetadata({ a: 1, b: 2 }, { seo: { metaTitle: "x" }, b: 20, c: 3 })
+    ).toEqual({ a: 1, b: 20, c: 3, seo: { metaTitle: "x" } })
+    // Хранимый metadata отсутствует/некорректен — не падаем.
+    expect(reconstructCategoryMetadata(null, { seo: { metaTitle: "y" } })).toEqual({
+      seo: { metaTitle: "y" },
+    })
+    expect(reconstructCategoryMetadata("строка", { seo: { metaTitle: "y" } })).toEqual({
+      seo: { metaTitle: "y" },
+    })
   })
 })

@@ -22,15 +22,45 @@ export interface MediaLikeValue {
   alt: string
 }
 
-/** SEO-форма: то же поле, что и в админке, наследует контракт contentSeoSchema 7.5. */
+/**
+ * SEO-форма: то же поле, что и в админке, наследует контракт contentSeoSchema 7.5.
+ *
+ * robots — boolean в контентных формах (7.7). `undefined` — третье
+ * состояние «наследуется» ТОЛЬКО коммерческого режима (8.3): серверный
+ * контракт различает отсутствие поля (наследование глобального правила)
+ * и явное false (запрет); контентные формы undefined не производят.
+ */
 export interface SeoFormValue {
   metaTitle: string
   metaDescription: string
   h1: string
   canonicalUrl: string
-  robotsIndex: boolean
-  robotsFollow: boolean
+  robotsIndex: boolean | undefined
+  robotsFollow: boolean | undefined
   og: MediaLikeValue | null
+}
+
+/**
+ * Значение коммерческой SEO-формы (этап 8.3): общие поля + SEO-текст
+ * (Markdown, лимит 20 000 — серверный контракт 8.2) и его положение
+ * относительно основного содержимого (отсутствие = "after").
+ */
+export interface CommerceSeoFormValue extends SeoFormValue {
+  seoText: string
+  seoTextPosition: "before" | "after"
+}
+
+/** Пустая коммерческая SEO-форма (нет индивидуальных значений). */
+export const EMPTY_COMMERCE_SEO_FORM: CommerceSeoFormValue = {
+  metaTitle: "",
+  metaDescription: "",
+  h1: "",
+  canonicalUrl: "",
+  robotsIndex: undefined,
+  robotsFollow: undefined,
+  og: null,
+  seoText: "",
+  seoTextPosition: "after",
 }
 
 /** JSON SEO на моделях Content Module (server contract: ogFileId + ogFileAlt). */
@@ -291,12 +321,15 @@ export function seoFromForm(value: SeoFormValue): SeoJson {
   if (canonicalUrl !== undefined) {
     result.canonicalUrl = canonicalUrl
   }
-  // Булевы robots всегда явные: значения по умолчанию (true) сохраняются
-  // как отсутствующие — проекция Store API трактует их одинаково.
-  if (!value.robotsIndex) {
+  // Булевы robots всегда явные в контентных формах: значения по умолчанию
+  // (true) сохраняются как отсутствующие — проекция Store API трактует
+  // их одинаково. undefined (коммерческое «наследуется») сюда не попадает
+  // (контентные формы производят только boolean); проверка === false
+  // сохраняет контентную семантику точно.
+  if (value.robotsIndex === false) {
     result.robotsIndex = false
   }
-  if (!value.robotsFollow) {
+  if (value.robotsFollow === false) {
     result.robotsFollow = false
   }
   if (value.og !== null) {

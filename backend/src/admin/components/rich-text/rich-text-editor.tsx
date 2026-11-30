@@ -252,7 +252,13 @@ const RichTextEditorComponent = forwardRef<RichTextEditorHandle, RichTextEditorP
       // Markdown из textarea разбирается тем же движком, что и при загрузке.
       setMode("wysiwyg")
       if (!editor || editor.isDestroyed) return
-      if (value !== emittedRef.current) {
+      // Правка в режиме исходника обновляет value и emittedRef синхронно,
+      // поэтому сравнения value !== emittedRef недостаточно: визуальный
+      // редактор держит ДОмодальное содержимое и без setContent показывал
+      // бы устаревший текст (дефект найден приемкой 8.3). Сверяем фактический
+      // Markdown редактора с value — расхождение всегда синхронизируется,
+      // совпадение сохраняет документ (и курсор) нетронутым.
+      if (editor.getMarkdown() !== value) {
         syncingRef.current = true
         editor.commands.setContent(value || "", { contentType: "markdown", emitUpdate: false })
         emittedRef.current = value
