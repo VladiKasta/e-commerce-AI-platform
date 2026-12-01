@@ -1,5 +1,5 @@
 import type { SubscriberArgs, SubscriberConfig } from "@medusajs/framework/subscribers"
-import type { Event, SearchTypes } from "@medusajs/framework/types"
+import type { Event, SearchTypes, IProductModuleService, IPricingModuleService, IInventoryService } from "@medusajs/framework/types"
 import { Modules } from "@medusajs/framework/utils"
 import {
   CATALOG_ATTRIBUTES_MODULE,
@@ -37,35 +37,41 @@ export default async function catalogAttributeValueDeleted({
     return
   }
 
-  const attributeService = container.resolve<CatalogAttributeModuleService>(
-    CATALOG_ATTRIBUTES_MODULE
-  )
-
-  // Строки к этому моменту soft-deleted — читаем их с withDeleted.
-  const rows = await attributeService.listProductAttributeValues(
-    { id: valueIds } as Parameters<
-      CatalogAttributeModuleService["listProductAttributeValues"]
-    >[0],
-    { withDeleted: true }
-  )
-
-  const productIds = [...new Set(rows.map((row) => row.product_id))]
-  if (!productIds.length) {
-    return
+  let related: Record<string, string[]>
+  if (event.name === "product.product-variant.deleted") {
+    const rows = await container.resolve<IProductModuleService>(Modules.PRODUCT)
+      .listProductVariants({ id: valueIds }, { withDeleted: true, select: ["id", "product_id"] })
+    related = { product_id: [...new Set(rows.map(row => row.product_id).filter((id): id is string => Boolean(id)))] }
+  } else if (event.name === "pricing.price.deleted") {
+    const rows = await container.resolve<IPricingModuleService>(Modules.PRICING)
+      .listPrices({ id: valueIds }, { withDeleted: true, select: ["id", "price_set_id"] })
+    related = { price_set_id: [...new Set(rows.map(row => row.price_set_id).filter((id): id is string => Boolean(id)))] }
+  } else if (event.name.startsWith("inventory.")) {
+    const inventory = container.resolve<IInventoryService>(Modules.INVENTORY)
+    const rows = event.name === "inventory.inventory-level.deleted"
+      ? await inventory.listInventoryLevels({ id: valueIds }, { withDeleted: true, select: ["id", "inventory_item_id"] })
+      : await inventory.listReservationItems({ id: valueIds }, { withDeleted: true, select: ["id", "inventory_item_id"] })
+    related = { inventory_item_id: [...new Set(rows.map(row => row.inventory_item_id))] }
+  } else {
+    const rows = await container.resolve<CatalogAttributeModuleService>(CATALOG_ATTRIBUTES_MODULE)
+      .listProductAttributeValues({ id: valueIds }, { withDeleted: true })
+    related = { product_id: [...new Set(rows.map(row => row.product_id))] }
   }
+  if (!Object.values(related).some(ids => ids.length)) return
 
   const searchService = container.resolve<SearchTypes.ISearchModuleService>(
     Modules.SEARCH
   )
 
   await searchService.ingest({
-    name: VALUE_DELETED_EVENT,
-    data: { id: valueIds, product_id: productIds },
+    name: event.name,
+    data: { id: valueIds, ...related },
     metadata: event.metadata,
   } satisfies Event<Record<string, unknown>>)
 }
 
 export const config: SubscriberConfig = {
-  event: [VALUE_DELETED_EVENT],
+  event: [VALUE_DELETED_EVENT, "product.product-variant.deleted", "pricing.price.deleted",
+    "inventory.inventory-level.deleted", "inventory.reservation-item.deleted"],
   context: { subscriberId: "catalog-attribute-values-search-sync" },
 }

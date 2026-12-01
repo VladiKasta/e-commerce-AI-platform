@@ -1,3 +1,4 @@
+import { canonicalJson } from "../../../../utils/search-documents"
 import type { Logger, SearchTypes } from "@medusajs/framework/types"
 import {
   AbstractSearchProviderService,
@@ -20,6 +21,7 @@ type FlatField = { path: string; field: SearchTypes.SearchFieldDefinition }
 
 /** Настройки, специфичные для Meilisearch, из definition.settings.provider_options. */
 type MeilisearchIndexOptions = {
+  replace_by?: string
   searchable_parents?: string[]
   faceting?: Record<string, unknown>
   pagination?: Record<string, unknown>
@@ -142,6 +144,7 @@ class MeilisearchProviderService extends AbstractSearchProviderService {
 
   async upsertDocuments({
     index,
+    definition,
     documents,
   }: {
     index: string
@@ -150,6 +153,36 @@ class MeilisearchProviderService extends AbstractSearchProviderService {
   }): Promise<SearchTypes.SearchTask> {
     if (!documents.length) {
       return { index, status: "succeeded" }
+    }
+
+    const groupField = (definition.settings?.provider_options?.meilisearch as
+      MeilisearchIndexOptions | undefined)?.replace_by
+    if (groupField) {
+      const groups = [...new Set(documents.map(doc => String(doc[groupField])))]
+      const filter = compileFilters({ [groupField]: groups })
+      const current: Array<Record<string, unknown>> = []
+      for (let offset = 0; ; offset += 1000) {
+        const page = await this.client.fetchDocuments(index, { filter, offset, limit: 1000 })
+        current.push(...page.results)
+        if (offset + page.results.length >= page.total || !page.results.length) break
+      }
+      const primaryKey = definition.primary_key
+      const expected = new Set(documents.map(doc => String(doc[primaryKey])))
+      const stale = current.filter(doc => !expected.has(String(doc[primaryKey])))
+      if (stale.length) {
+        const deletion = await this.client.deleteDocumentsByIds(
+          index, stale.map(doc => String(doc[primaryKey]))
+        )
+        if (deletion !== null) {
+          const result = await this.client.waitForTask(deletion)
+          if (result.status !== "succeeded") {
+            throw new Error(result.error?.message ?? "Failed to remove stale search documents")
+          }
+        }
+      }
+      const existing = new Map(current.map(doc => [String(doc[primaryKey]), canonicalJson(doc)]))
+      documents = documents.filter(doc => existing.get(String(doc[primaryKey])) !== canonicalJson(doc))
+      if (!documents.length) return { index, status: "succeeded" }
     }
 
     const task = await this.client.addDocuments(
@@ -182,6 +215,10 @@ class MeilisearchProviderService extends AbstractSearchProviderService {
     if (compiled === undefined) {
       return { index, status: "succeeded" }
     }
+
+    // Replayed deletions need no task once the projection is already empty.
+    const existing = await this.client.fetchDocuments(index, { filter: compiled, limit: 1, fields: ["id"] })
+    if (!existing.results.length) return { index, status: "succeeded" }
 
     const task = await this.client.deleteDocumentsByFilter(index, compiled)
     if (task === null) {

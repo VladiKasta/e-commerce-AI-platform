@@ -348,13 +348,15 @@ export class MeilisearchClient {
   async waitForTask(taskUid: number, timeoutMs = 60_000): Promise<TaskPayload> {
     const deadline = Date.now() + timeoutMs
     let last: TaskPayload = {}
+    let pollMs = 20
 
     while (Date.now() < deadline) {
       last = await this.getTask(taskUid)
       if (last.status && last.status !== "enqueued" && last.status !== "processing") {
         return last
       }
-      await sleep(200)
+      await sleep(pollMs)
+      pollMs = Math.min(pollMs * 2, 200)
     }
 
     throw new MeilisearchNetworkError(

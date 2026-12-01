@@ -59,6 +59,8 @@ module.exports = defineConfig({
       resolve: "@medusajs/medusa/event-bus-redis",
       options: {
         redisUrl: process.env.REDIS_URL,
+        // Retry transient subscriber failures through the existing durable queue.
+        jobOptions: { attempts: 3, backoff: { type: "exponential", delay: 1000 } },
       },
     },
     {

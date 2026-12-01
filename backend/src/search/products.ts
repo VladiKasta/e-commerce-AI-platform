@@ -382,34 +382,13 @@ async function upsertProducts(
     loadAttributeData(query, productIds),
   ])
 
-  const foundIds = new Set(products.map((product) => product.id))
-  const missingIds = productIds.filter((id) => !foundIds.has(id))
-
-  const mutations: SearchTypes.SearchMutation[] = []
-
-  if (missingIds.length) {
-    mutations.push({
-      action: "delete",
-      filters: { product_id: missingIds },
-    })
-  }
-
-  // Удаленные/снятые с публикации товары могли быть прочитаны как есть:
-  // buildDocuments их отбрасывает, но документы нужно снять с индекса.
-  const publishedIds = products
-    .filter((product) => product.status === "published")
-    .map((product) => product.id)
-  const unpublishedIds = productIds.filter(
-    (id) => !publishedIds.includes(id)
-  )
-  if (unpublishedIds.length) {
-    mutations.push({
-      action: "delete",
-      filters: { product_id: unpublishedIds },
-    })
-  }
-
   const documents = buildDocuments(products, attributesById, valuesByProduct)
+  const indexedIds = new Set(documents.map(doc => doc.product_id))
+  const emptyIds = productIds.filter(id => !indexedIds.has(id))
+  const mutations: SearchTypes.SearchMutation[] = []
+  if (emptyIds.length) {
+    mutations.push({ action: "delete", filters: { product_id: emptyIds } })
+  }
   if (documents.length) {
     mutations.push({ action: "upsert", documents })
   }
@@ -426,6 +405,11 @@ async function resolveAffectedProducts(
 ): Promise<string[]> {
   const name = event.name
   const data = (event.data ?? {}) as Record<string, unknown>
+  // The deletion bridge can still resolve soft-deleted module records.
+  const relatedProducts = data.product_id
+  if (relatedProducts) {
+    return Array.isArray(relatedProducts) ? relatedProducts.map(String) : [String(relatedProducts)]
+  }
   const ids = Array.isArray(data.id) ? (data.id as string[]) : data.id ? [String(data.id)] : []
 
   const startsWith = (prefix: string): boolean =>
@@ -457,11 +441,11 @@ async function resolveAffectedProducts(
   // События категорий/коллекций → товары, которым они принадлежат.
   if (name === "product.product-category.updated" || name === "product.product-collection.updated") {
     const filterKey =
-      name === "product.product-category.updated" ? "category_id" : "collection_id"
+      name === "product.product-category.updated" ? "categories" : "collection_id"
     const { data: products } = await query.graph({
       entity: "product",
       fields: ["id"],
-      filters: { [filterKey]: ids } as Record<string, string[]>,
+      filters: { [filterKey]: filterKey === "categories" ? { id: ids } : ids },
       pagination: { order: { id: "ASC" } as Record<string, string> },
     } as Parameters<RemoteQueryFunction["graph"]>[0])
     return (products as unknown as Array<{ id: string }>).map((row) => row.id)
@@ -469,13 +453,13 @@ async function resolveAffectedProducts(
 
   // События цен: цена → набор цен → вариант → товар.
   if (name.startsWith("pricing.price.")) {
-    const { data: prices } = await query.graph({
+    const { data: prices } = data.price_set_id ? { data: [] } : await query.graph({
       entity: "price",
       fields: ["id", "price_set_id"],
       filters: { id: ids },
     } as Parameters<RemoteQueryFunction["graph"]>[0])
 
-    const priceSetIds = [
+    const priceSetIds = data.price_set_id ? (Array.isArray(data.price_set_id) ? data.price_set_id.map(String) : [String(data.price_set_id)]) : [
       ...new Set(
         (prices as unknown as Array<{ price_set_id: string }>).map((row) => row.price_set_id)
       ),
@@ -508,11 +492,11 @@ async function resolveAffectedProducts(
   }
 
   // События инвентаря: item → вариант → товар.
-  if (name.startsWith("inventory.inventory-item.")) {
+  if (name.startsWith("inventory.inventory-item.") || data.inventory_item_id) {
     const { data: items } = await query.graph({
       entity: "inventory_item",
       fields: ["id", "variants.id", "variants.product_id"],
-      filters: { id: ids },
+      filters: { id: data.inventory_item_id ?? ids },
     } as Parameters<RemoteQueryFunction["graph"]>[0])
 
     const products = new Set<string>()
@@ -671,6 +655,7 @@ export default defineSearchIndex({
     provider_options: {
       meilisearch: {
         searchable_parents: ["attributes"],
+        replace_by: "product_id",
         faceting: { maxValuesPerFacet: 100 },
         pagination: { maxTotalHits: 5000 },
         stopWords: parseJsonEnv<string[]>("MEILISEARCH_STOP_WORDS", DEFAULT_STOP_WORDS),
@@ -813,5 +798,6 @@ export {
   loadProductsByIds as loadProductRows,
   loadAttributeData as loadProductAttributeData,
   PRODUCT_FIELDS as PRODUCT_INDEX_FIELDS,
+  resolveAffectedProducts,
   INDEX_NAME,
 }
