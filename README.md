@@ -116,6 +116,7 @@ make search-reconcile # сверка индекса с PostgreSQL, точечн�
 ## Документация
 
 - [Установка и диагностика](docs/installation.md)
+- [Ручное резервное копирование и проверка архива](docs/backup.md)
 - [Переменные окружения](docs/configuration.md)
 - [Архитектура](docs/ARCHITECTURE.md)
 - [API-справочник](docs/api.md) · [OpenAPI (поиск и характеристики)](docs/openapi.yaml)

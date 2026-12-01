@@ -23,7 +23,7 @@ MAILPIT := $(shell test "$$(grep -E '^MAILPIT_ENABLED=true' .env 2>/dev/null | h
 MAILPIT_PROFILE := $(shell test "$$(grep -E '^MAILPIT_ENABLED=true' .env 2>/dev/null | head -1)" = "MAILPIT_ENABLED=true" && echo --profile mailpit)
 PROFILES := $(MAILPIT_PROFILE)
 
-.PHONY: help init up down dev build logs status migrate seed lint typecheck test search-init search-reindex search-status search-reconcile search-logs
+.PHONY: help init up down dev build logs status migrate seed lint typecheck test search-init search-reindex search-status search-reconcile search-logs backup
 
 help: ## Показать список команд
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -81,6 +81,9 @@ migrate: ## Применить миграции Medusa (включая поис�
 
 seed: ## Запустить seed-скрипт (магазин, регион, канал, ключ, демо-товары)
 	@docker compose run --rm init sh /server/infrastructure/scripts/init.sh seed
+
+backup: ## Создать зашифрованную резервную копию (см. docs/backup.md)
+	@node $(SCRIPTS)/backup.mjs
 
 # ── Поиск (Meilisearch) ─────────────────────────────────────────────────────
 # Команды работают с включенным стеком (make up). Все операции идемпотентны:
