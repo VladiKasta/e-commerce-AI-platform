@@ -362,6 +362,7 @@ export function seoToForm(
 
 /** Общая часть формы страницы/новости. */
 export interface MaterialFormState {
+  formSlugs?: string[]
   title: string
   slug: string
   body: string
@@ -444,6 +445,7 @@ export function materialBaseBody(
     body: form.body,
     seo: seoFromForm(form.seo),
   }
+  if (form.formSlugs !== undefined) body.form_slugs = form.formSlugs
   if (!isPublished) {
     const publishedAt = localInputToUtc(form.publishedAt)
     if (publishedAt !== null) {

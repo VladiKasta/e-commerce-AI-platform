@@ -1,5 +1,201 @@
 # Composables витрины
 
+## Реализованная публичная часть 9.2–9.3
+
+Публичный SDK расширен существующими `commerce.catalog.list(query)`, `commerce.search.list({q, ...query})`, `commerce.search.suggestions({q, region_id?})`. Backend endpoints/контракты не менялись. `filter: {brand: ["a", "b"]}` кодируется как `filter[brand]=a,b`, а не как массив вложенных HTTP-параметров. Transport options клиента (`signal`, `timeoutMs`, `headers`) сохранены; `useCommerce/useStore/MedusaTransport/CommerceError` совместимы с прежними вызовами.
+
+### Общая поверхность загрузок
+
+`useProducts/useProduct/useCategories/useCollections/useCatalog/useSearch/useSearchSuggestions` возвращают **исходный thenable AsyncData Nuxt**, поэтому работают и `const state = useProducts(...)`, и `const { data, pending, error, refresh } = await useProducts(...)`. Дополнительно доступны штатные `status/execute/clear`. Внутри обертки не выполняется `await useAsyncData` и не создается отдельный кеш/цикл запросов. Именованные TS-типы `Use…Return = ReturnType<typeof use…>` экспортированы из каждого файла; типы параметров — из соответствующих composables и `shared/types/commerce.ts` / `catalog.ts`.
+
+- Аргументы запросов — значение, `Ref`, `computed` или getter (`MaybeRefOrGetter`). Опции загрузок `CommerceQueryOptions`: `key?` (дополнительное пространство имен, домен/параметры все равно включаются), `lazy?`, `immediate?`. `signal` передается от Nuxt автоматически; перезапись сигнала через параметры composable не требуется.
+- `data` до загрузки может отсутствовать; после загрузки содержит **ответ API**, а не искусственно выровненную коммерческую модель. Ошибка — `NuxtError<CommerceErrorData>`: `error.value?.data?.code/message/statusCode`; HTTP-статус также доступен как `error.value?.statusCode`. Код нормализован существующим `CommerceError`; ошибку не заменяют пустым успешным ответом.
+- Ключ включает домен, все параметры и регион. Порядок ключей объектов стабилен; значения-множества фасетов сортируются и дедуплицируются. Одинаковые запросы разделяют штатное состояние Nuxt, разные параметры/регионы изолированы. SSR payload используется при hydration; handler `AbortSignal` передается до SDK. Старая загрузка без потребителей отменяется штатным Nuxt, актуальный ответ не заменяется поздним старым.
+- `useProducts/useProduct/useCatalog/useSearch` используют регион из `useStore`, если он не указан явно. Для собственного корневого приложения сначала выполняется существующий `callOnce(...initialize)`; поставляемый `app.vue` уже это делает. Полная карточка использует calculated_price Medusa; поисковая проекция не заменяет `/store/products`.
+
+### Аргументы, данные и рабочие примеры
+
+Все примеры ниже вызываются в `<script setup lang="ts">`; они не требуют изменения существующих страниц или CSS.
+
+**`usePagination(total = 0, options = {})` → `UsePaginationReturn`.** `total` — реактивное число; options: начальные `page/limit`, `syncUrl` (false по умолчанию). Возвращает computed `page/limit/offset/totalPages/hasPrevious/hasNext`, асинхронные `setPage/setLimit/next/previous`. Изменение limit сбрасывает page. При URL-режиме сохраняет посторонние параметры и реагирует на back/forward. Страница не зажимается по еще не загруженному total. Ошибки навигации — отклонение Promise методов; сетевого `pending/error` у этого помощника нет.
+
+```ts
+const total = ref(0)
+const pagination = usePagination(total, { limit: 6, syncUrl: true })
+const products = await useProducts(() => ({ limit: pagination.limit.value, offset: pagination.offset.value }))
+watchEffect(() => { total.value = products.data.value?.count ?? 0 })
+await pagination.next() // обычно вызывается обработчиком кнопки
+```
+
+**`useProducts(params = {}, options = {})` → `UseProductsReturn`.** Query — официальный `StoreProductListParams` без приватного cart_id и транспортных опций; data — `StoreProductListResponse` (`products/count/limit/offset`). API: [маршрут 1](api.md#1-список-товаров). Сеть/400/503 — в общем error.
+
+```ts
+const offset = ref(0)
+const { data, pending, error, refresh } = await useProducts(() => ({ limit: 12, offset: offset.value, order: '-created_at' }))
+const products = computed(() => data.value?.products ?? [])
+```
+
+**`useCatalog(params = {}, options = {})` → `UseCatalogReturn`.** Query — `CatalogQuery`; data — `CatalogResponse` (`products/pagination/facets/sortOptions`). Counts и доступные значения не пересчитываются на клиенте. API: [маршрут 12](api.md#12-каталог-с-фасетами). Неизвестный фасет/регион и неверные диапазоны обрабатывает backend (400), недоступный поиск — 503.
+
+```ts
+const filters = useFilters({ limit: 12 })
+const catalog = await useCatalog(filters.query)
+const facets = computed(() => catalog.data.value?.facets ?? [])
+```
+
+**`useProduct(handle, params = {}, options = {})` → `UseProductReturn`.** Handle реактивен; params — официальный product query без cart_id/transport. Data — `{product: StoreProduct | null}`: конверт сохраняет `null` при hydration без повторного запроса. Дополнительно запрашивается штатный `variants.inventory_quantity`; calculated_price добавляет существующий клиент по контексту цены. API: [маршрут 3](api.md#3-товар-по-handle). Пустой handle/отсутствующий товар → `product: null`; решение о page-404 принимает страница, не composable.
+
+```ts
+const route = useRoute()
+const product = await useProduct(() => String(route.params.handle ?? ''))
+if (!product.error.value && product.data.value?.product === null) throw createError({ statusCode: 404 })
+```
+
+**`useProductVariants(product)` → `UseProductVariantsReturn`.** Product — реактивный `StoreProduct | null | undefined`. Возвращает `variants/selectedOptions/selectedVariant/price/inStock`, `selectOption(optionId,value)` и `reset()`. Выбор точен по ID опций и существующим значениям, несовместимая комбинация → null. `price` — calculated_price выбранного варианта; `inStock` — boolean или null, если вариант/штатный inventory_quantity неизвестны. Для unmanaged/backorder используются флаги Medusa. Это подсказка отображения; окончательную доступность проверяет backend. Смена товара очищает выбор, refresh того же товара сохраняет совместимые значения. HTTP-запросов нет.
+
+```ts
+const product = await useProduct('hudi-polyarnoe')
+const variants = useProductVariants(() => product.data.value?.product)
+// В обработчике выбора: variants.selectOption(option.id, optionValue.value)
+const selectedId = computed(() => variants.selectedVariant.value?.id ?? null)
+```
+
+**`useCategories(params = {}, options = {})` → `UseCategoriesReturn`.** Официальные list params; data — `StoreProductCategoryListResponse`. API: [маршрут 4](api.md#4-список-категорий). Ошибки — общий error; пустой список допустим.
+
+```ts
+const parent = ref<string>()
+const categories = await useCategories(() => ({ parent_category_id: parent.value, limit: 20 }))
+const items = computed(() => categories.data.value?.product_categories ?? [])
+```
+
+**`useCollections(params = {}, options = {})` → `UseCollectionsReturn`.** Официальные list params; data — `StoreCollectionListResponse`. API: [маршрут 6](api.md#6-список-коллекций). Ошибки — общий error.
+
+```ts
+const collections = await useCollections({ limit: 20, offset: 0 })
+const items = computed(() => collections.data.value?.collections ?? [])
+```
+
+**`useFilters({limit?} = {})` → `UseFiltersReturn`.** Возвращает computed `query: CatalogQuery`, методы `set(patch)/setFilter(code,values)/setPage(page)/reset()`. URL хранит q/category/collection/sort/price_min/price_max/in_stock/filter[code]/page/limit; offset вычисляется. Сохраняются false/0 и посторонний query; значения фасетов — множество. Изменение фильтра/сортировки/региона сбрасывает page; `setPage` меняет offset. Удаление фильтра — `setFilter(code, [])`. `reset` очищает только собственные поля. Методы возвращают Promise навигации. Backend остается валидатором кодов фасетов и пределов запросов.
+
+```ts
+const filters = useFilters({ limit: 24 })
+const catalog = await useCatalog(filters.query)
+// В обработчиках UI:
+await filters.setFilter('brand', ['north-polar'])
+await filters.set({ sort: 'price_asc', in_stock: true, price_min: 0 })
+await filters.setPage(2)
+```
+
+**`useSearch(q, params = {}, options = {})` → `UseSearchReturn`.** Q реактивен; остальные параметры — `CatalogQuery` без q. Data — `CatalogResponse`. Пустой trimmed q — локальное пустое состояние, HTTP не выполняется; остальные ограничения проверяет backend. API: [маршрут 13](api.md#13-полнотекстовый-поиск).
+
+```ts
+const query = ref('футболка')
+const search = await useSearch(query, { limit: 12 })
+const found = computed(() => search.data.value?.products ?? [])
+```
+
+**`useSearchSuggestions(q, options = {})` → `UseSearchSuggestionsReturn`.** Data — `{suggestions: SearchSuggestion[]}`. Options дополняются `debounceMs` (200 по умолчанию). Первая SSR-выборка не задерживается; изменение текста немедленно отцепляет устаревший запрос, затем отправляется последний текст. Пустая строка не вызывает HTTP; таймер очищается при disposal. Регион — текущий useStore. API: [маршрут 14](api.md#14-поисковые-подсказки).
+
+```ts
+const query = ref('')
+const suggestions = useSearchSuggestions(query, { debounceMs: 200 })
+const items = computed(() => suggestions.data.value?.suggestions ?? [])
+```
+
+### Проверки публичного слоя
+
+`tests/unit/public-composables.spec.ts` проверяет собственные ключи/параметры/URL/выбор варианта на Vue reactivity, подменяя только Nuxt context. `commerce-client.spec.ts` проверяет HTTP serialization/cancellation; `tests/integration/public-sdk.spec.ts` выполняет только GET на работающем backend. Для реального Nuxt SSR/hydration/cancellation есть отдельный layer `tests/fixtures/public-sdk` — он не монтируется основной витриной. Запуск:
+
+```sh
+bash infrastructure/scripts/test-isolated.sh tests/unit/public-composables.spec.ts tests/unit/commerce-client.spec.ts tests/unit/commerce-error.spec.ts tests/integration/public-sdk.spec.ts
+docker compose run --rm --no-deps -p 127.0.0.1:3100:3100 storefront pnpm exec nuxt dev tests/fixtures/public-sdk --host 0.0.0.0 --port 3100
+```
+
+В fixture initial SSR показывает два разных товара (offset 0/1), `started: 2`, `missing: true`. После hydration `started` остается 2. Нажатия Slow request → Fast request дают `cancelled: 1`, итоговый offset 2, secondary остается offset 1, error отсутствует. Test-only same-origin GET-мост `/store/products` нужен из-за CORS рабочего backend, который не разрешает порт 3100; он находится только в fixture и не является новым маршрутом поставляемого storefront.
+
+## Этап 9: аудит и план реализации (01.12.2026)
+
+**Исторический аудит перед реализацией (9.1).** Текущее состояние реализации описано выше и ниже в разделе приватного/контентного SDK. Проверен исходный код на `a5b7a90`, документация API, ROADMAP/PROGRESS/ARCHITECTURE, контракты этапов 4–8 и конфигурация тестов. Незакоммиченные изменения владельца в `storefront/app/pages/catalog.vue` не изменялись. Остановленный этап 8.7.6 не возобновляется и не объявляется принятым этим планом.
+
+### Что существует и что необходимо расширить
+
+| Слой | Фактическое состояние | Работа этапа 9 |
+|---|---|---|
+| `useCommerce` | Фабрика `createCommerceClient`, экземпляр на `nuxtApp`, отдельный SSR scope | Сохранить публичные методы; приватные операции направлять в Nitro BFF |
+| `useStore` | `useState`, регионы, валюта, форматирование, `initialize/setRegion` | Сохранить совместимость; добавить согласованный refresh и проверить ожидание конкурентной инициализации |
+| Commerce Client | Только `products/categories/collections/regions` | Добавлять группы по мере реализации реальных контрактов, без пустых заглушек |
+| `MedusaTransport` | Только GET через SDK; таймаут, отмена, `CommerceError` | Расширить метод/body для серверных мутаций, сохранить GET и общую нормализацию; не включать browser token storage SDK |
+| Типы | Официальные `HttpTypes`, `commerce.ts`, `content.ts` | Публичные типы каталога/подсказок/отслеживания и безопасных BFF DTO; не копировать коммерческие типы Medusa |
+| Поиск | Backend `/store/catalog`, `/store/search`, `/store/search/suggestions` готов; клиентских групп нет | Тонкие методы клиента; фасеты, counts, сортировка и наличие приходят с backend |
+| `ContentSource` | Два server-only адаптера, 9 методов, `ContentSourceError`; per-request signal в контракте отсутствует | Сохранить выбор local/medusa; тонкий Nitro-мост для SSR и переходов браузера; аддитивно провести отмену до транспорта Medusa |
+| Nitro | Только `/api/health`; auth/cart/customer/order BFF отсутствует | Явные разрешенные обработчики и общий доступ к штатной сессии, без универсального HTTP proxy |
+| Тесты | Vitest `environment: node`; тесты клиента/чистых функций есть, composable lifecycle/SSR не проверяется | Проверять собственные преобразования, реактивность, смену контекста и SSR/hydration; не тестировать внутренности Nuxt/Medusa |
+
+Заметка о дрейфе документации: `backend/src/types/catalog.ts` упоминает зеркальный `storefront/shared/types/catalog.ts`, которого в текущем дереве нет. При 9.2 потребуется действительно предоставить frontend-контракт и проверку совместимости с backend. Готовый публичный API чтения назначенных характеристик товара отдельно не объявлен: методы Admin API характеристик в браузерный SDK не включаются.
+
+### Реестр покрытия: 32 composables
+
+На 02.12.2026 реализованы 32 composables, включая отдельный `useProductReviewSubmission` для защищенной отправки. Backend 8.9/8.10, BFF и Admin UI приняты; полный test 833/833, lint/typecheck/build успешны. Типизированные интерфейсы, примеры и ошибки реализованных методов описаны в этом документе. Существующие согласованные контракты ниже сохраняются.
+
+| Composables | Источник данных / граница ответственности | API и статус |
+|---|---|---|
+| `useCommerce`, `useStore`, `usePagination` | Клиент, региональный контекст, общая page/limit/offset-пагинация | Штатные products/categories/collections/regions; [Commerce Client](commerce-client.md) |
+| `useProducts`, `useProduct`, `useProductVariants` | Полный StoreProduct, calculated_price, выбор существующего варианта по options; backend подтверждает возможность покупки | `GET /store/products`, `GET /store/products/:id`, выбор по handle — фильтр списка; [api.md](api.md), маршруты 1–3 |
+| `useCatalog`, `useFilters` | Поисковая проекция, точные фасеты backend, URL-состояние; отличать ее от полной карточки товара | `GET /store/catalog`; [api.md](api.md), маршрут 12; [filters.md](filters.md) |
+| `useCategories`, `useCollections` | Списки/детали, штатные фильтры, дерево категорий | `GET /store/product-categories[/:id]`, `/store/collections[/:id]`; [api.md](api.md), маршруты 4–7 |
+| `useSearch`, `useSearchSuggestions` | Поиск и подсказки, отмена устаревших запросов, локальный debounce без библиотеки | `GET /store/search`, `/store/search/suggestions`; [api.md](api.md), маршруты 13–14 |
+| `useCart`, `useCheckout` | Состояние/действия текущей корзины, email, адреса, позиции, промокоды, claim, complete; credentials только BFF | `/store/carts*`, complete, claim; [api.md](api.md), маршруты 28–38/50; [checkout.md](checkout.md) |
+| `useShipping`, `usePayment` | Способы доставки, calculate/select, региональные платежные провайдеры, коллекция/сессии; суммы и статусы серверные | Store shipping-options, carts shipping-methods, payment-providers/payment-collections; [api.md](api.md), 34–37; [shipping.md](shipping.md), [payments.md](payments.md) |
+| `useAuth`, `useCustomer` | register/login/logout/refresh, password reset/update, профиль/адреса через BFF; восстановление двухшаговой регистрации | `/auth/customer/*`, `/auth/session`, `/store/customers*`; [api.md](api.md), 40–49; [auth.md](auth.md) |
+| `useOrders`, `useOrderTracking` | История/детали, гостевой proof серверно, штатный transfer request/accept/cancel, отслеживание | `/store/orders*`, `/store/orders/:id/tracking`; [api.md](api.md), 39/51–53/64 |
+| `useContent`, `useNews`, `useBanners`, `useHomeContent`, `useNavigation`, `useSiteSettings` | Все 9 методов существующего ContentSource, оба источника; ошибки источника не превращаются в ложный 404 | Nitro → `ContentSource`; для medusa — Store Content API 91–98 в [api.md](api.md) |
+| `useStoreSeo`, `useSeoContent` | Allowlist SEO товара/категории/коллекции, наследование полей, явный false для robots; серверный безопасный Markdown-конвейер | Store SEO API 100–102 в [api.md](api.md); `CommerceSeo/ContentSeo`, `renderMarkdown` |
+| `useForm`, `useFormSubmission`, `useProductReviews`, `useProductReviewSubmission` | Активная форма, безопасная отправка через BFF; опубликованные отзывы и отправка авторизованным покупателем | [API №107–109](api.md#107-forms--submissions-89), [forms.md](forms.md), [product-reviews.md](product-reviews.md) |
+
+«Все возможности API V1» здесь означает Store/Auth-возможности покупателя и публичный контент. Admin API, импорт/экспорт, capture/refund, управление fulfillment и административные формы не становятся методами SDK витрины. Реальные платежные интеграции остаются вне V1; поддерживаются принятые COD/demo-online и фактические провайдеры региона.
+
+### Архитектурные правила реализации
+
+1. Сохранить цепочку: компоненты → domain composables → Commerce Client → MedusaTransport → JS SDK → Medusa. Приватная ветка: domain composables → same-origin Nitro BFF → серверный экземпляр **того же** Commerce Client/транспорта → Medusa. Контент: domain composables → тонкие Nitro handlers → ContentSource → выбранный адаптер. Дополнительные repository/event/queue/cache-слои не нужны.
+2. Загрузки возвращают типизированные `data/pending/error/refresh`; методы мутаций публикуют соответствующее состояние операции. `useCommerce` как клиент и синхронные `usePagination/useFilters/useProductVariants/useSeoContent` не получают фиктивных сетевых состояний. Реактивные аргументы — `MaybeRefOrGetter<T>`, чистые функции — обычные типы.
+3. Ключи `useAsyncData` задаются явно: домен/операция, ID или handle, нормализованные параметры и контекст цены. Стабильная сериализация сортирует ключи объекта; только семантически неупорядоченные значения фильтров нормализуются как множества. Не включать токены, cart proof или адрес/email. Для приватных данных учитывать смену пользователя неприватным маркером и очищать прежние данные при login/logout. Никаких пользовательских singleton на уровне модуля и общего HTTP-кеша приватных ответов.
+4. Использовать реактивный ключ и передавать штатный handler `signal` до SDK/BFF. Проверить отмену при смене параметров, чтобы поздний ответ старого запроса не заменял новый. Debounce нужен подсказкам, а не всем запросам. Отмененный запрос не показывается как пользовательская ошибка; автоматический повтор мутаций не вводится.
+5. Пагинация поддерживает backend limit/offset и page; фильтры двусторонне синхронизируются с URL, сохраняют посторонние query-поля, сбрасывают page при изменении фильтра/сортировки/региона, работают с back/forward. Не пересчитывать серверные facet counts и не выводить стоимость checkout из поискового индекса.
+6. Сессии — штатный H3 `useSession`, cookie-only, encrypted/sealed HttpOnly, SameSite и Secure по окружению; отдельный секрет только из корневого `.env` с документацией/генерацией. Не добавлять auth-библиотеку или собственный session store без доказанной необходимости. Проверить размер cookie и ограниченный жизненный цикл proof завершенного гостевого заказа; конкретную схему полей зафиксировать в 9.4 до кода.
+7. Браузер не передает произвольные cart_id/customer_id/payment_collection_id для операций текущей сессии. BFF получает их из доверенного контекста и обращается к существующим guards Medusa. Ответы — явные безопасные DTO: исключить JWT, upstream session, cart proof, включая вложенные поля, из JSON/SSR payload и логов. Нормальные публичные DTO и данные покупателя не заменять самодельной коммерческой моделью.
+8. Cookie-auth BFF требует проверки origin для мутаций, allowlist методов/тел/заголовков, корректного no-store и безопасной обработки 401/404/429/Retry-After. Для SSR использовать request-scoped запрос к доверенному same-origin BFF; проверить перенос `Set-Cookie` наружу, не предполагать, что он происходит автоматически. GET/SSR не создает корзину: создание — явное действие.
+9. Корзина — единое состояние в рамках Nuxt-приложения; после мутации использовать полный серверный результат либо перечитать корзину. Клиент сериализует конфликтующие действия и блокирует повторный complete, при этом серверные guards/workflows остаются источником корректности между вкладками/запросами. Смена региона/состава инвалидирует зависимые shipping/payment данные согласно ответу backend.
+10. Сохранить `CommerceError` и `ContentSourceError.kind` с сериализуемыми безопасными снимками, различать пустой результат и отказ источника. SEO/Markdown не рендерить небезопасно. Thin content BFF необходим для браузерной навигации и local-source; это не новый самостоятельный backend Content API и не второй TTL-кеш. Соответствующее прежнее ограничение ROADMAP уточнить этим назначением.
+
+### Подэтапы и критерии перехода
+
+| Подэтап | Результат | Проверки перед переходом |
+|---|---|---|
+| **9.1 — аудит и план (этот документ)** | Реестр существующего кода/API, зависимостей и безопасных границ | Статическое сопоставление; read-only проверка установленных API Nuxt/H3. Исполняемый код не меняется |
+| **9.2 — Commerce Client** | Типы каталога/поиска/SEO/tracking, публичные группы; общий transport method/body; сохранение текущих сигнатур. Приватные группы добавляются вместе с 9.4–9.6, не как заглушки | Unit собственного mapping/serialization/ошибок/cancellation; typecheck, lint |
+| **9.3 — публичные composables** | useStore/usePagination, продукты/варианты, категории/коллекции, каталог/фильтры/поиск/подсказки | Unit нормализации, ключей, URL, выбора варианта; проверки реактивности и двух одновременных экземпляров; read-only API/SSR/hydration; typecheck, lint |
+| **9.4 — BFF, сессии и тестовая изоляция** | Минимальная схема session и безопасных DTO, явные обработчики, CSRF/origin, no-store, сериализация ошибок. Документировать новые Nitro-маршруты в api.md при их реализации | Сначала отдельный тестовый стек; затем cookies/SSR Set-Cookie/изоляция двух пользователей/отсутствие credentials в payload. Реальные мутации на dev запрещены |
+| **9.5 — корзина и checkout** | useCart/useCheckout/useShipping/usePayment, полный гостевой сценарий и защита повторного complete | Изолированные cart → shipping → payment → order; состав/промокоды/регион/инвалидация; отказ/повтор/конкурентные действия, safe DTO; typecheck, lint |
+| **9.6 — покупатель и заказы** | useAuth/useCustomer/useOrders/useOrderTracking; claim, reset и transfer | Изолированные register/login/refresh/logout/reset/profile/addresses/order/transfer; две сессии и смена пользователя; гостевой proof; typecheck, lint |
+| **9.7 — контент и SEO; зависимые домены** | 8 контент/SEO composables, паритет local/medusa, безопасный рендер и fallback; формы/отзывы только после backend 8.9/8.10 | Fixtures local + Medusa ContentSource, null/503, отмена/SSR/navigation, SEO robots false/наследование/XSS. Формы/отзывы проверять по появившимся контрактам; typecheck, lint |
+| **9.8 — документация и приемка** | По каждому реализованному composable: публичный TS interface, аргументы/методы/результаты/ошибки, рабочий пример, ссылка на реальный API. Полная матрица покрытия | Полный разрешенный прогон в изолированном окружении, lint/typecheck/status, сценарии SSR/hydration и покупок. Не объявлять весь этап готовым без форм/отзывов и выполненной матрицы |
+
+После каждого подэтапа обновлять PROGRESS с фактическими командами, результатами и датой; API/README/configuration — по затронутым контрактам. Демонстрационные страницы могут служить проверкой интеграции, но окончательные страницы, дизайн, CSS и компоненты этапа 10 не разрабатываются.
+
+### Обязательная граница тестирования
+
+Текущий `make test` запускает интеграционные тесты на Medusa из корневой конфигурации; отдельного изолированного тестового стека в репозитории нет. Уникальный префикс fixture не является изоляцией. До изменяющих данные тестов 9.4–9.8 подготовить минимальный override существующего Compose: отдельные project/volumes PostgreSQL/Redis/Meilisearch/Medusa/Nitro и тестовая почта. Не дублировать Dockerfiles или создавать собственную тестовую платформу. Изолированный bootstrap не должен менять рабочий `.env`/publishable key, использовать рабочие credentials внешних интеграций, публичные порты/файлы или очищать рабочие volumes. Проверка целевого окружения перед мутациями — fail-closed. Точный способ bootstrap и безопасного запуска зафиксировать в 9.4; до готовности допускаются unit/fixtures и read-only проверки.
+
+Существующий Vitest node-runner переиспользуется для чистых функций и управляемых зависимостей. Для реального SSR/hydration нужен узкий Nuxt/browser-сценарий; решение о добавлении официального test utility принимается только при отсутствии достаточного установленного инструмента. Не заменять проверку поведения тестом, который лишь повторяет реализацию, и не писать тесты внутренней логики SDK.
+
+### Проверенные платформенные опоры
+
+В установленном `nuxt@4.7.0` проверена декларация `useAsyncData`: reactive key, handler AbortSignal и dedupe. Через зависимости Nuxt подтверждены `nitropack@2.14.0`, `h3@1.15.11` и наличие `useSession`. Прямое разрешение транзитивного `nitropack` из корня storefront не сработало из-за pnpm layout; проверка выполнена через зависимости самого Nuxt. Основные правила сверены с официальными [useAsyncData](https://nuxt.com/docs/4.x/api/composables/use-async-data), [useRequestFetch](https://nuxt.com/docs/4.x/api/composables/use-request-fetch) и [H3 v1 session utils](https://v1.h3.dev/utils/advanced). Документация текущей ветки не заменяет проверку установленной версии.
+
+Аудит 9.1 не запускал тесты, `make lint/typecheck/test`, seed, reconcile, нагрузку или изменяющие данные интеграционные запросы. Результаты проверок предыдущих этапов не считаются приемкой этапа 9.
+
+---
+
 Документация composables storefront (этап 2). Общие принципы:
 
 - все composables SSR-совместимы: состояние — через `useState` (сериализуется в payload), никаких глобальных синглтонов с пользовательским состоянием;
@@ -378,3 +574,227 @@ const text = formatPrice(price.minAmount, price.currencyCode) // "1 490 ₽"
 | `formatPrice(amount, currency, locale)` | `app/utils/format-price.ts` | Форматирование суммы Medusa через `Intl.NumberFormat` |
 | `resolveProductPrice(product, fallbackCurrency?)` | `app/utils/product-price.ts` | Разрешение цены: `calculated_price` → сырые `prices` по валюте → null |
 | `getProductPriceText(product, formatPrice, currency)` | `app/utils/product-price.ts` | Готовый текст цены: «1 490 ₽» / «от 1 490 ₽» / «Цена не указана» |
+
+
+## Приватный SDK: сессия, корзина, checkout и кабинет (9.4–9.6)
+
+Все восемь composables ниже возвращают синхронный объект (`Use…Return`, экспортирован из соответствующего файла), содержащий refs `data/pending/error` и `refresh(): Promise<void>`. Это фасады действий, а не thenable AsyncData; для ожидания начального чтения при SSR используйте `await state.refresh()`. Чтения зарегистрированы через штатный useAsyncData; ключи включают идентичность/параметры, корзина разделяется в пределах Nuxt app. Мутации возвращают Promise результата и отклоняются при ошибке; ошибка также сохраняется в `error: CommerceErrorData | null`. Для отображения достаточно `error.value?.message/code/statusCode`. После смены пользователя очищаются данные предыдущего кабинета/корзины/заказа; другой SSR request имеет отдельный Nuxt app.
+
+Запросы выполняются только через [BFF, API №104](api.md#104-commerce-bff--текущая-сессия-покупателя-этап-9). JWT/cart_id хранятся в зашифрованной HttpOnly SameSite=Lax cookie H3 (24 часа), не в localStorage, URL или payload. Требуется `NUXT_SESSION_PASSWORD` (генератор секретов); при HTTPS cookie Secure. Мутации требуют JSON и точный Origin `NUXT_PUBLIC_SITE_URL`. Приватный SSR пробрасывает Set-Cookie и помечает ответ `private, no-store`, `Vary: Cookie`. Страницы с кабинетом нельзя добавлять в общий CDN-кеш/пререндер.
+
+Действия упорядочиваются в пределах одного Nuxt app штатными Promise; повторный одновременный complete разделяет один Promise. Между вкладками/процессами собственной блокировки нет: окончательные права, остатки, суммы и конкурентный complete проверяет существующий backend. Автоматического retry мутаций нет. Поддерживаемые ошибки: 400 валидация, 401 сессия, 403 Origin, 404 нет права/ресурса, 409 конфликт, 415 content-type, 422 identity уже существует, 429 лимит, 503/504 backend/таймаут. SDK 2.23 не предоставляет точный Retry-After upstream; повтор решает интерфейс. Не передавайте произвольные browser headers в Medusa.
+
+### useAuth
+
+`useAuth()` → `UseAuthReturn`: data/customer (`CustomerView|null`), loggedIn, общие состояния; `login(email,password)`, `register({email,password,first_name?,last_name?,phone?})`, `logout()`, `refreshToken()` возвращают покупателя либо null. `refresh()` перечитывает текущую сессию; `requestPasswordReset(email)` и `resetPassword(token,password)` возвращают `{success}`. Регистрация использует штатные identity/customer/login, resume существующей identity проверяет пароль. Logout удаляет cookie и последний гостевой proof; JWT Medusa stateless, глобальный отзыв токена этим не создается. API: [auth.md](auth.md), BFF №104.
+
+```ts
+const auth = useAuth()
+const signIn = (email: string, password: string) => auth.login(email, password)
+const signOut = () => auth.logout()
+const name = computed(() => auth.customer.value?.first_name ?? 'Гость')
+// Отдельный обработчик страницы сброса: await auth.resetPassword(token, newPassword)
+```
+
+### useCustomer
+
+`useCustomer()` → `UseCustomerReturn`: data `CustomerView|null`; `me()/refresh()` читают профиль; `update({first_name?,last_name?,phone?})`. `addresses.data` — computed адресов; `list()/create(StoreCreateCustomerAddress)/update(id,StoreUpdateCustomerAddress)/remove(id)` используют официальные типы HttpTypes. Мутации возвращают обновленного покупателя и обновляют общую auth-сессию. Чужой адрес не раскрывается. API: [auth.md](auth.md), BFF №104.
+
+```ts
+const customer = useCustomer()
+const saveName = (first_name: string) => customer.update({ first_name })
+const saveAddress = () => customer.addresses.create({ first_name: 'Иван', address_1: 'Ленина, 1', city: 'Москва', country_code: 'ru' })
+```
+
+### useCart
+
+`useCart()` → `UseCartReturn`: data `CartView|null`, revision, общие состояния. GET пустой сессии не создает корзину. `getOrCreate()` использует регион useStore; `update(StoreUpdateCart)` разрешает только поля BFF (регион, email, адреса, locale), `updateContact(email,shipping_address?,billing_address?)`, `addItem(variant_id,quantity=1)`, `updateItem(lineId,quantity)`, `removeItem(lineId)`, `promotions.apply(codes)/remove(codes)`, `claim()`, `recalculateTaxes()`. Результат — актуальная CartView, суммы вычисляет Medusa. `clear()` очищает только отображаемый снимок (используется checkout), не удаляет серверную корзину. Нельзя передать cart_id/клиентскую сумму. API: [checkout.md](checkout.md), BFF №104.
+
+```ts
+const cart = useCart()
+const add = (variantId: string) => cart.addItem(variantId, 1)
+const applyPromo = (code: string) => cart.promotions.apply([code])
+const total = computed(() => cart.data.value?.total ?? 0)
+```
+
+### useShipping
+
+`useShipping()` → `UseShippingReturn`: data — StoreShippingOption[], selectedOption, shippingTotal; `options()/refresh()` перечитывают варианты текущей корзины; `select(optionId,data?)` возвращает CartView и обновляет корзину. `calculate(optionId,data?)` → StoreShippingOptionResponse для штатного calculated provider. Встроенный manual provider не умеет calculate: вернет штатную ошибку, его flat rate читается из options. Смена корзины инвалидирует чтение по revision. API: [shipping.md](shipping.md), BFF №104.
+
+```ts
+const shipping = useShipping()
+const chooseShipping = (id: string) => shipping.select(id)
+const delivery = computed(() => shipping.shippingTotal.value)
+```
+
+### usePayment
+
+`usePayment(region?)` → `UsePaymentReturn`: реактивный region, иначе регион корзины/useStore; data — StorePaymentProvider[], status, общие состояния; `providers()/refresh()`, `select(provider_id,data?)`, `updateClientData(client_data)` возвращают CartView. Collection/session выбираются сервером из текущей корзины; приватные payment IDs/data не выдаются. V1 — существующие demo/COD провайдеры; подключения эквайринга этим не создаются. API: [payments.md](payments.md), BFF №104.
+
+```ts
+const payment = usePayment()
+const payOnDelivery = () => payment.select('pp_cod_cash') // используйте id из payment.data
+const status = computed(() => payment.status.value)
+```
+
+### useCheckout
+
+`useCheckout()` → `UseCheckoutReturn`: data — OrderView|null, общие состояния; `complete()` возвращает OrderView, требует email, использует штатный complete и обновляет cart. `refresh()` читает последний заказ по proof. Сохраняется только последний гостевой proof, до logout/истечения cookie; старая история доступна владельцу после входа/transfer. Повтор complete без новой корзины возвращает последний заказ. API: [checkout.md](checkout.md), BFF №104.
+
+```ts
+const cart = useCart()
+const checkout = useCheckout()
+const submit = async (email: string) => {
+  await cart.updateContact(email)
+  // До complete выбрать адрес, доставку и provider через useShipping/usePayment.
+  return await checkout.complete()
+}
+```
+
+### useOrders
+
+`useOrders(params={})` → `UseOrdersReturn`; params реактивны `{limit?,offset?}`; data — `{orders:OrderView[],count,limit,offset}`, selectedOrder — OrderView|null; `list()/refresh()`, `get(id)` возвращает заказ; `transfer(id, operation, input={})` → `{success}`. Operation request/cancel/accept/decline; input token?/description?/update_order_email?. Список требует входа; get также принимает последний гостевой заказ текущей cookie. API: [auth.md](auth.md), BFF №104.
+
+```ts
+const offset = ref(0)
+const orders = useOrders(() => ({ limit: 10, offset: offset.value }))
+const openOrder = (id: string) => orders.get(id)
+const acceptTransfer = (id: string, token: string) => orders.transfer(id, 'accept', { token })
+```
+
+### useOrderTracking
+
+`useOrderTracking(orderId='')` → `UseOrderTrackingReturn`: orderId реактивен; data — OrderTracking|null (fulfillments/items/labels/status), общие состояния; `tracking(id)` выбирает заказ и обновляет состояние, `refresh()` перечитывает текущий. Пустой ID не вызывает backend. Метки/статусы приходят из существующего API №64, не выводятся из UI-логики. API: [№64](api.md#64-отслеживание-отгрузок-покупателем-store), BFF №104.
+
+```ts
+const route = useRoute()
+const tracking = useOrderTracking(() => String(route.params.id ?? ''))
+const shipments = computed(() => tracking.data.value?.fulfillments ?? [])
+```
+
+## Контент и SEO (9.7)
+
+Контентные загрузки возвращают исходный thenable AsyncData: data/pending/error/refresh/status/execute/clear, `CommerceQueryOptions` и реактивные аргументы как в публичном SDK. `useContent/useNews` — синхронные фабрики методов, каждый метод возвращает AsyncData. Тип каждого экспортируется как Use…Return. Обработчики вызывают существующий **ContentSource** server-only; source local/medusa не попадает в браузер. Ошибка `error.value?.data?.kind` сохраняет ContentErrorKind, code/statusCode/message; 400 invalid_request, 503 source/degraded. Отсутствующий detail — успешный конверт с null. Render Markdown и sanitization выполняются только Nitro. API: [№105](api.md#105-content-bff--чтение-contentsource) и [content.md](content.md).
+
+**useContent()**: `getPage(slug, options?)` → ContentPageResponse `{page,bodyHtml}`, `listPages({limit?,offset?},options?)` → PaginatedContent<ContentPage>.
+
+```ts
+const content = useContent()
+const page = await content.getPage('about')
+const pages = await content.listPages({ limit: 10, offset: 0 })
+// В шаблоне допустим v-html только page.data.value?.bodyHtml (серверный sanitizer).
+```
+
+**useNews()**: `getArticle(slug,options?)` → ContentArticleResponse `{article,bodyHtml}`; `list({limit?,offset?,category?},options?)` → PaginatedContent<NewsArticle>; `categories(options?)` → `{categories:NewsCategory[]}`.
+
+```ts
+const news = useNews()
+const categories = await news.categories()
+const articles = await news.list({ limit: 10 })
+const article = await news.getArticle('otkrytie-magazina') // отсутствующий slug дает article:null
+```
+
+**useBanners(params={},options?)**: реактивный `{placement?}` → `{banners:Banner[]}`.
+
+```ts
+const banners = await useBanners({ placement: 'home' })
+```
+
+**useHomeContent(options?)** → `{home:HomeContent|null}`.
+
+```ts
+const home = await useHomeContent()
+```
+
+**useNavigation(location='header',options?)**: реактивный header/footer → `{navigation:SiteNavigation|null}`.
+
+```ts
+const navigation = await useNavigation('footer')
+```
+
+**useSiteSettings(options?)** → `{settings:SiteSettings|null}`.
+
+```ts
+const settings = await useSiteSettings()
+const contacts = computed(() => settings.data.value?.settings?.contacts)
+```
+
+**useStoreSeo(entity,handle,options?)**: реактивные entity product/category/collection и handle; data — `{seo:CommerceSeo|null,notFound:boolean,seoTextHtml:string}`. Использует существующие Store SEO API через разрешенный Nitro-мост с sanitizer, API [№106](api.md#106-commerce-seo-bff). 404 ресурса → notFound:true, пустой handle — локальный конверт. Другие ошибки сохраняются.
+
+```ts
+const route = useRoute()
+const seo = await useStoreSeo('product', () => String(route.params.handle ?? ''))
+const seoHtml = computed(() => seo.data.value?.seoTextHtml ?? '')
+```
+
+**useSeoContent()**: `compose(input)` → computed метаданных SeoContentInput (реактивные title?/description?/seo?/global?/path?). Объединяет индивидуальное SEO с глобальными настройками, уважает явный robotsIndex:false, применяет titleTemplate `%s`, canonical привязывает к настроенному siteUrl, блокирует javascript/protocol-relative URL. Регистрирует реактивный useHead: title, description, robots, canonical, OpenGraph image/title/description. Собственных сетевых pending/error нет; глобальные settings используют общий useSiteSettings. Ошибку settings при необходимости отображайте через него. JSON-LD/компонент отображения SEO-текста — этап 10.
+
+```ts
+const page = await useContent().getPage('about')
+const metadata = useSeoContent().compose(() => ({
+  title: page.data.value?.page?.title,
+  seo: page.data.value?.page?.seo,
+}))
+```
+
+## Нереализованные зависимости и ограничения
+
+Формы/отзывы подключены после функциональной приемки backend 8.9/8.10. `useProductSeo/useCategorySeo/useCollectionSeo` из прежней дорожной карты заменены одним параметризованным useStoreSeo (без трех одинаковых оберток). Всего доступны 32 composables (31 из исходного запроса и отдельная отправка отзыва), включая сохраненные useCommerce/useStore. Окончательный дизайн и пользовательские правки catalog.vue не изменялись.
+
+Сессия cookie выдерживает перезапуск Nitro при неизменном секрете, но отдельного session store/глобального logout/межвкладочного lock нет. Ротация NUXT_SESSION_PASSWORD завершает текущие сессии. До production следует настроить HTTPS, точный siteUrl и доверенный proxy/IP rate limiting; upstream Retry-After недоступен через SDK2.23. Изменяющие данные интеграционные проверки выполняются **только** через `make test` / `make test-sdk` (новый Compose-проект на каждый запуск), в изолированных БД/Redis/Meilisearch/Mailpit/файловых volumes; рабочий `make test` для этого этапа не запускался. Результат актуальной полной регрессии — в PROGRESS.md.
+
+Изоляция всех integration усилена 02.12.2026: общий guard, новый чистый demo-store на каждый прогон, readiness Nuxt/API, выбор demo ID по handle. Прямые команды vitest на основном магазине теперь отклоняются. Актуальный запуск — [testing.md](testing.md).
+
+
+## Формы и отзывы: публичные интерфейсы и примеры
+
+Типы: `shared/types/forms.ts`, `shared/types/product-reviews.ts`; каждый composable экспортирует именованный `Use…Return`. Публичные загрузки возвращают штатный thenable AsyncData с `data/pending/error/refresh/status/execute/clear`. Реактивные ключи, SSR payload и AbortSignal использует существующий `usePublicCommerceQuery`. Рейтинг и подтверждение покупки вычисляются исключительно backend.
+
+**`useForm(slug: MaybeRefOrGetter<string>, options?: CommerceQueryOptions)`** — `data: {form: StoreForm | null}`. Пустой slug, выключенная/отсутствующая форма → null без ошибки; остальные ошибки в общем Nuxt error. Поля `StoreForm` — slug/title/description/success_message/fields/consent. Получателей email и ответов здесь нет. API: GET `/store/forms/:slug` (№107).
+
+```ts
+const route = useRoute()
+const form = await useForm(() => String(route.params.slug ?? 'contact'))
+const fields = computed(() => form.data.value?.form?.fields ?? [])
+// Каждый field содержит key/type/label/required/order и необязательные ограничения.
+```
+
+**`useFormSubmission(slug: MaybeRefOrGetter<string>)`** — локальные `data: Ref<FormSubmissionResult | null>`, `error: Ref<CommerceError | null>`, computed pending; `submit(input, idempotencyKey?)`, `reset()`, `refresh()` определения формы. `FormSubmissionInput = {values: Record<string,string|number|boolean>, consent?: boolean, honeypot?: string}`. Результат `{success: boolean, message: string}`. submit отклоняет Promise при ошибке; error сохраняет типизированный CommerceError. 400 — валидация, 404 — форма скрыта, 409 — ключ уже использован для другого ответа, 429 — лимит. Ключ попытки генерируется один раз на экземпляр; повтор после сетевой ошибки использует его снова. Для нового ответа сначала reset. Не вызывать reset после неизвестного результата сети. Значения копируются в момент submit, не попадают в Nuxt payload или localStorage.
+
+```ts
+const sender = useFormSubmission('contact')
+async function send() {
+  try {
+    await sender.submit({ values: { email: 'buyer@example.test', message: 'Вопрос о доставке' }, consent: true })
+  } catch { /* показать sender.error.value?.message */ }
+}
+// Имена email/message и необходимость consent должны соответствовать реальной форме.
+// sender.refresh() перечитывает определение, НЕ повторяет отправку.
+// sender.reset() начинает новую попытку с новым ключом.
+```
+
+Параметр `idempotencyKey` позволяет явно передать ранее сохраненный неприватный ключ попытки (16–100 латинских букв/цифр/_/-). Автоматического сохранения ключа или персональных данных нет; после перезагрузки приложения без такого ключа невозможно распознать повтор гостевой отправки. Запись ключа и уникальность сохраняются PostgreSQL при перезапуске backend. Поля формы/согласие при повторе проверяются по первоначальному snapshot.
+
+**`useProductReviews(productId: MaybeRefOrGetter<string | null | undefined>, params?: MaybeRefOrGetter<{limit?: number; offset?: number}>, options?: CommerceQueryOptions)`** — `data: ProductReviewsResponse`: reviews/count/limit/offset/stats. stats — count/average/distribution (ключи 1–5); только опубликованные отзывы. Пустой ID дает локальный пустой результат; неизвестный/недоступный товар → 404 в error. Пределы limit 1–100, offset>=0 проверяет backend. API: GET `/store/products/:id/reviews` (№108). Это ID товара, не handle.
+
+```ts
+const product = await useProduct('hudi-polyarnoe')
+const offset = ref(0)
+const reviews = await useProductReviews(() => product.data.value?.product?.id, () => ({ limit: 10, offset: offset.value }))
+const average = computed(() => reviews.data.value?.stats.average ?? 0)
+```
+
+**`useProductReviewSubmission(productId: MaybeRefOrGetter<string | null | undefined>)`** — data с receipt `{id,status}` либо null, pending/error, `submit({rating,title,body})`, `reset()`, `refresh()` публичных отзывов. Только BFF и HttpOnly customer session. API №109 → POST `/store/products/:id/reviews` (№108). 401 — нет покупателя, 403 — нет подтвержденной покупки, 409 — другой отзыв этой пары уже существует, 400 — валидация, 429 — лимит. Первоначальный статус pending, публикация выполняется менеджером; отправка не меняет публичный рейтинг. Точный повтор возвращает прежний receipt, включая после перезапуска процесса.
+
+```ts
+const product = await useProduct('hudi-polyarnoe')
+const auth = useAuth()
+const sender = useProductReviewSubmission(() => product.data.value?.product?.id)
+async function sendReview() {
+  if (!auth.loggedIn.value) return // страница может предложить вход
+  try { await sender.submit({ rating: 5, title: 'Отличный товар', body: 'Размер подошел.' }) }
+  catch { /* показать sender.error.value?.message */ }
+}
+```
+
+Обе mutation-обертки используют существующий сериализованный BFF action, но собственные локальные data/error; форма и отзыв не делят ошибку. При смене slug/товара/покупателя результаты очищаются; запоздалый результат не записывается в новый контекст (`409 context_changed`). Такой отказ не отменяет уже подтвержденную сервером запись. refresh только перечитывает публичные данные; submit выполняется явным действием пользователя, не при SSR. Для форм/отзывов не добавлены UI-компоненты и JSON-LD: это этап 10.

@@ -61,6 +61,7 @@ export interface CommerceSeo extends ContentSeo {
 
 /** Информационная страница (например, «О компании», «Доставка»). */
 export interface ContentPage {
+  formSlugs?: string[]
   /** Уникальный slug kebab-case; адрес страницы витрины строится из него (этапы 9–10). */
   slug: string
   title: string
@@ -89,6 +90,7 @@ export interface NewsCategory {
 
 /** Новость/статья. */
 export interface NewsArticle {
+  formSlugs?: string[]
   slug: string
   title: string
   /** Краткий анонс для списков; если отсутствует, витрина использует начало `body` (этап 9). */
@@ -241,3 +243,8 @@ export interface PaginatedContent<T> {
   limit: number
   offset: number
 }
+
+/** Browser-safe ContentSource failures, preserved by the Nitro bridge. */
+export type ContentErrorKind = "unavailable" | "timeout" | "invalid_response" | "invalid_request" | "configuration"
+export interface ContentPageResponse { page: ContentPage | null; bodyHtml: string | null }
+export interface ContentArticleResponse { article: NewsArticle | null; bodyHtml: string | null }

@@ -1,3 +1,7 @@
+import type { StoreForm } from "./forms"
+import type { ProductReviewsResponse } from "./product-reviews"
+import type { CommerceSeo } from "./content"
+import type { CatalogQuery, CatalogResponse, SearchSuggestionsResponse } from "./catalog"
 import type { FindParams, HttpTypes, SelectParams } from "@medusajs/types"
 
 /**
@@ -133,10 +137,18 @@ export interface CommerceRegionsApi {
 
 /** Типизированный клиент Commerce API. Расширяется новыми группами (cart, auth, …) поэтапно. */
 export interface CommerceClient {
+  forms: { get(slug: string, options?: CommerceRequestOptions): Promise<{ form: StoreForm }> }
+  reviews: { list(productId: string, params?: { limit?: number; offset?: number } & CommerceRequestOptions): Promise<ProductReviewsResponse> }
+  seo: { get(entity: "product" | "category" | "collection", handle: string, options?: CommerceRequestOptions): Promise<{ seo: CommerceSeo | null }> }
   products: CommerceProductsApi
   categories: CommerceCategoriesApi
   collections: CommerceCollectionsApi
   regions: CommerceRegionsApi
+  catalog: { list(params?: CatalogQuery & CommerceRequestOptions): Promise<CatalogResponse> }
+  search: {
+    list(params: CatalogQuery & { q: string } & CommerceRequestOptions): Promise<CatalogResponse>
+    suggestions(params: { q: string; region_id?: string } & CommerceRequestOptions): Promise<SearchSuggestionsResponse>
+  }
 }
 
 // ── Опции создания клиента ──────────────────────────────────────────────────

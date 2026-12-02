@@ -32,6 +32,7 @@ export const STATUS_LABELS: Record<ContentPublicationStatus, string> = {
 import type { SeoJson } from "./content-form-utils"
 
 export interface ContentPageRow {
+  form_slugs?: string[] | null
   id: string
   slug: string
   title: string
@@ -46,6 +47,7 @@ export interface ContentPageRow {
 }
 
 export interface ContentNewsRow {
+  form_slugs?: string[] | null
   id: string
   slug: string
   title: string

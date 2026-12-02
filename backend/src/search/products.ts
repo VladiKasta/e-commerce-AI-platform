@@ -1,5 +1,5 @@
 import type { Event, SearchTypes } from "@medusajs/framework/types"
-import { defineSearchIndex, search } from "@medusajs/framework/utils"
+import { defineSearchIndex, search, ProductWorkflowEvents } from "@medusajs/framework/utils"
 import type { RemoteQueryFunction } from "@medusajs/framework/types"
 
 /**
@@ -416,7 +416,7 @@ async function resolveAffectedProducts(
     ids.length > 0 && ids.every((id) => id.startsWith(prefix))
 
   // События товара.
-  if (name.startsWith("product.product.")) {
+  if (name === ProductWorkflowEvents.UPDATED || name.startsWith("product.product.")) {
     if (startsWith("prod_")) {
       return ids
     }
@@ -608,7 +608,7 @@ function parseJsonEnv<T>(name: string, fallback: T): T {
 const DEFAULT_STOP_WORDS = ["и", "в", "с", "для", "на"]
 
 const productFields = search.define({
-  id: search.keyword(),
+  id: search.keyword().filterable(),
   product_id: search.keyword().filterable(),
   variant_id: search.keyword(),
   status: search.keyword().filterable(),
@@ -664,6 +664,8 @@ export default defineSearchIndex({
     },
   },
   events: [
+    // Relation-only updates can omit the module-level product.updated event.
+    ProductWorkflowEvents.UPDATED,
     "product.product.created",
     "product.product.updated",
     "product.product.deleted",

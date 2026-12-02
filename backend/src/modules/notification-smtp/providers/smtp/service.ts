@@ -116,10 +116,12 @@ class SmtpNotificationService extends AbstractNotificationProviderService {
       return { id: info.messageId }
     } catch (error) {
       // Токены/получатели не логируются: только шаблон и ошибка транспорта.
-      const message = error instanceof Error ? error.message : String(error)
+      const isForm = notification.template?.startsWith("form-submission-") === true
+      const message = isForm ? "delivery_error" : error instanceof Error ? error.message : String(error)
       this.logger_.error(
         `SMTP: ошибка отправки уведомления (шаблон ${notification.template}): ${message}`
       )
+      if (isForm) throw new Error("SMTP form notification delivery failed")
       throw error
     }
   }

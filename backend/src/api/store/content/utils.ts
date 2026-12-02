@@ -187,6 +187,7 @@ export async function projectPage(
     publishedAt: iso(row.published_at),
     updatedAt: iso(row.updated_at),
   }
+  if (Array.isArray(row.form_slugs) && row.form_slugs.length) page.formSlugs = row.form_slugs.filter((v): v is string => typeof v === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v))
   const seo = await projectSeo(fileModule, row.seo)
   assign(page, "seo", seo)
   return page
@@ -204,6 +205,7 @@ export async function projectNews(
     publishedAt: iso(row.published_at),
     updatedAt: iso(row.updated_at),
   }
+  if (Array.isArray(row.form_slugs) && row.form_slugs.length) news.formSlugs = row.form_slugs.filter((v): v is string => typeof v === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v))
   assign(news, "excerpt", text(row.excerpt))
   const cover = await resolveMedia(fileModule, row.cover_file_id, row.cover_alt)
   if (cover !== null) {

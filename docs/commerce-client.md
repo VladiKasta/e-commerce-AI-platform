@@ -171,3 +171,10 @@ await commerce.products.list({ signal: controller.signal, timeoutMs: 5_000 })
 - Поиск, фасетная фильтрация, Meilisearch — этап 3.
 - Корзина/checkout/авторизация — этапы 6–7; соответствующих методов в клиенте **нет** (нет и заглушек).
 - Клиентский инстанс не содержит пользовательского состояния: на сервере он кэшируется на один запрос (nuxtApp), в браузере — один на приложение.
+
+
+## Расширение этапа 9
+
+Публичные группы дополнены `catalog.list(CatalogQuery)`, `search.list(SearchQuery)`, `search.suggestions({q,region_id?})`, `seo.get(entity,handle,requestOptions?)`; все используют существующие backend API. Каталог кодирует filter[code]=a,b, counts/facets/наличие не пересчитываются клиентом. Типы — shared/types/catalog.ts, совместимость проверяется unit TS contract. Прежние products/categories/collections/regions и GET transport совместимы.
+
+MedusaRequestTransport расширяет GET интерфейс серверным request(method/body), сохраняет timeout/signal/CommerceError. JWT SDK storage отключен (nostore). Браузерные composables приватных операций обращаются к явному Nitro BFF; сервер использует тот же SDK transport с токеном из HttpOnly-сессии. Приватные группы прямого HTTP клиента в browser не добавлены. [Контракты и примеры](composables.md), [API №104–106](api.md#104-commerce-bff--текущая-сессия-покупателя-этап-9).

@@ -25,6 +25,7 @@ const ContentPage = model
     title: model.text(),
     /** Тело страницы в Markdown. Сырой HTML валидацией отвергается. */
     body: model.text(),
+    form_slugs: model.json().nullable(),
     status: model.enum([...ContentPublicationStatuses] as string[]).default("draft"),
     /**
      * Время первой публикации; не сбрасывается снятием с публикации.

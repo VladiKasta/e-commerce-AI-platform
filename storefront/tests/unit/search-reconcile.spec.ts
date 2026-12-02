@@ -83,6 +83,7 @@ type ResolveFn = (
   indexName: string
 ) => Promise<string | null>
 
+let resolveFacetDistinct: (index: { primary_key: string; definition_hash: string }, activeHash?: string) => string
 let resolveActivePhysicalNameFromModule: ResolveFn
 
 beforeAll(async () => {
@@ -97,7 +98,9 @@ beforeAll(async () => {
     `${backendRoot}/services/catalog-search`
   )) as unknown as {
     resolveActivePhysicalNameFromModule: ResolveFn
+    resolveFacetDistinct: typeof resolveFacetDistinct
   }
+  resolveFacetDistinct = service.resolveFacetDistinct
   resolveActivePhysicalNameFromModule = service.resolveActivePhysicalNameFromModule
 })
 
@@ -168,5 +171,19 @@ describe("Резолвер активной ready-версии индекса", 
     await expect(
       resolveActivePhysicalNameFromModule(container, "products")
     ).resolves.toBeNull()
+  })
+})
+
+
+describe("Facet schema activation compatibility", () => {
+  const definition = { primary_key: "id", definition_hash: "new-filterable-id-schema" }
+  it("enumerates every variant only after the matching schema is ready", () => {
+    expect(resolveFacetDistinct(definition, definition.definition_hash)).toBe("id")
+  })
+  it("keeps the existing grouped query usable before an approved reindex", () => {
+    expect(resolveFacetDistinct(definition, "previous-schema")).toBe("product_id")
+  })
+  it("does not assume capabilities if a ready version hash is unavailable", () => {
+    expect(resolveFacetDistinct(definition)).toBe("product_id")
   })
 })

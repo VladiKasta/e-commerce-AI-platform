@@ -4,7 +4,7 @@
 
 Перечислены только маршруты, которые **реально используются или проверены** на текущем этапе. Документ расширяется после реализации каждого модуля — актуальная документация API является критерием приемки этапа.
 
-Машиночитаемая OpenAPI-спецификация собственных маршрутов поиска, характеристик, отслеживания отгрузок, контента и защищенного скачивания файлов (69 операций) — [docs/openapi.yaml](openapi.yaml).
+Машиночитаемая OpenAPI-спецификация собственных маршрутов поиска, характеристик, отслеживания отгрузок, контента, форм, отзывов и защищенного скачивания файлов — [docs/openapi.yaml](openapi.yaml).
 
 Базовый URL в примерах: `http://localhost:9000` (переменная `MEDUSA_PUBLIC_URL`).
 
@@ -1686,7 +1686,49 @@ HTTP 200
 
 ## Nuxt Server API
 
-Единственный серверный маршрут витрины. Stage 2 не добавляет новых: Commerce Client работает с Medusa напрямую (серверная сторона — по внутренней Docker-сети, браузер — по публичному URL), а серверные proxy-маршруты не требуются (KISS, см. [docs/commerce-client.md](commerce-client.md)).
+Публичный Commerce Client обращается к Medusa напрямую. Этап 9 добавляет ограниченный Nitro BFF для операций текущей пользовательской сессии; произвольного HTTP proxy нет. `/api/health` сохранен.
+
+### 104. Commerce BFF — текущая сессия покупателя (этап 9)
+
+Реализация: `storefront/server/api/commerce/[...path].ts`. Ниже перечислены разрешенные операции, а не wildcard-проксирование пути. JWT/cart_id/payment collection/session ID сервер получает из sealed HttpOnly cookie `starter_session`; клиент не задает их. Секрет — приватный `NUXT_SESSION_PASSWORD` в корневом `.env`. Cookie: HttpOnly, SameSite=Lax, Secure при HTTPS siteUrl, TTL 24 ч; заголовок сессии H3 отключен. Новые cookies SSR BFF-клиент переносит в внешний ответ, credentials в SSR payload не сериализуются. Необходим перезапуск storefront с новым env после генерации секрета.
+
+Все ответы: `Cache-Control: private, no-store`, `Vary: Cookie`. Мутации — JSON и Origin, точно совпадающий с origin `NUXT_PUBLIC_SITE_URL`; неверный origin → 403, не-JSON → 415. Неизвестные поля тела → 400; неизвестная операция → 404. Ошибки Medusa нормализованы в безопасный `CommerceErrorData` внутри `data`; cart/payment IDs удаляются и из текста ошибок. Отсутствие секрета сессии → 503. Backend guards сохраняются; BFF не заменяет проверку владельца.
+
+| Метод и путь `/api/commerce/…` | JSON/query | Ответ / существующий upstream |
+|---|---|---|
+| GET `session` | — | `{customer: CustomerView|null}`, `/store/customers/me` для вошедшего |
+| POST `auth/login` | email, password | `{customer}`; `/auth/customer/emailpass`; JWT остается в cookie |
+| POST `auth/register` | email, password, first_name?, last_name?, phone? | Два штатных шага регистрации + login; повтор после незавершенного profile-step разрешается через проверку пароля, не через доверие к email |
+| POST `auth/logout` | `{}` | `{customer:null}`, очищает BFF-сессию; stateless JWT Medusa не отзывается |
+| POST `auth/refresh` | `{}` | `/auth/token/refresh`, обновляет JWT server-side, `{customer}` |
+| POST `auth/password-reset` | email | `/auth/customer/emailpass/reset-password`, `{success:true}` |
+| POST `auth/password-update` | token, password | `/auth/customer/emailpass/update` с reset Bearer server-side, `{success:true}` |
+| GET/POST `customer` | POST: first_name?, last_name?, phone? | `/store/customers/me`, `{customer}`; требуется вход |
+| GET `customer/addresses[/:id]` | — | `{addresses}` текущего покупателя; публичная проекция |
+| POST `customer/addresses[/:id]` | Штатные поля адреса/дефолтов | create/update через `/store/customers/me/addresses*`, `{customer}` |
+| DELETE `customer/addresses/:id` | `{}` | Штатное удаление своего адреса, `{customer}` |
+| GET `cart` | — | `{cart:CartView|null}`; GET не создает корзину |
+| POST `cart/create` | region_id?, email? | Создает при отсутствии, иначе возвращает текущую корзину; `{cart}` |
+| POST `cart` | region_id?, email?, shipping_address?, billing_address?, locale? | Штатное обновление текущей корзины, `{cart}` |
+| POST `cart/items` | variant_id, quantity, metadata? | Штатное добавление позиции, `{cart}` |
+| POST/DELETE `cart/items/:id` | POST quantity, metadata?; DELETE `{}` | Обновление/удаление позиции текущей корзины, `{cart}` |
+| POST/DELETE `cart/promotions` | promo_codes: string[] | Штатное применение/удаление кодов, `{cart}` |
+| POST `cart/claim` / `cart/taxes` | `{}` | Штатный claim (вход обязателен) / пересчет налогов, `{cart}` |
+| GET `shipping` | — | Доступные `/store/shipping-options` с server-side cart_id; без корзины — пустой список |
+| POST `shipping/calculate/:optionId` | data? | Штатный расчет тарифа для текущей корзины; StoreShippingOptionResponse. Manual provider не поддерживает calculate |
+| POST `shipping/select` | option_id, data? | `/store/carts/:id/shipping-methods`, `{cart}`; сумму клиент не задает |
+| GET `payment/providers` | region_id? | `/store/payment-providers`, иначе регион текущей корзины |
+| POST `payment/select` | provider_id, data? | Создание/использование collection текущей корзины и штатной сессии; `{cart}` без платежных секретов |
+| POST `payment/update` | client_data | Обновление первой сессии collection текущей корзины; `{cart}` |
+| POST `checkout/complete` | `{}` | Проверка обязательного email + штатный complete; `{order:OrderView}`. Текущая корзина очищается, только один последний гостевой proof сохраняется в cookie; повтор возвращает последний заказ |
+| GET `orders` | limit?, offset? | `/store/orders`, только вошедший; `{orders:OrderView[],count,limit,offset}` |
+| GET `orders/:id` | — | Штатное чтение с JWT владельца или proof только последнего гостевого заказа сессии; `{order}` |
+| GET `orders/:id/tracking` | — | Allowlist tracking API №64, без новых вычислений статусов |
+| POST `orders/:id/transfer/:operation` | request: description?, update_order_email?; cancel: `{}`; accept/decline: token | operation только request/cancel/accept/decline; штатный transfer №53; `{success:true}` |
+
+`CartView/OrderView/CustomerView` — явные allowlist-проекции в `shared/types/private-commerce.ts`: серверные суммы, безопасные позиции/адреса/статусы; без cart proof, raw metadata и payment session data. Это транспортная граница безопасности, не новая коммерческая логика. История гостевых proof ограничена **последним** завершенным заказом; после logout proof теряется. Доступ к старым заказам — штатная авторизованная история/transfer.
+
+SDK Medusa 2.23 `FetchError` не сохраняет upstream headers; статус 429 передается, точный upstream `Retry-After` пока недоступен через этот SDK transport. BFF не выдумывает время ожидания и не повторяет мутацию автоматически. Для production также учитывать, что upstream IP-rate-limit по умолчанию видит Nitro как один IP; настройка доверенного reverse proxy относится к deployment, а не к передаче произвольных browser headers.
 
 > Маршрут `/api/products` (proxy этапа 1) **удален** — его роль полностью выполняет `useCommerce().products.list()`.
 
@@ -2535,3 +2577,71 @@ order.payment_status (агрегируется при чтении из колл
 - Событие workflow `payment.captured` / `payment.refunded` — payload `{id}` (id платежа); эмиссия подтверждена живой шиной 29.11.2026: `payment.captured` эмитируется на **каждый** запрос capture (включая no-op повтор после полного), `payment.refunded` — только на новые refund (replay не эмитируется). Письма «оплата получена»/«возврат средств» (этап 6.4) построены на этих событиях с идемпотентностью по id конкретной операции — [docs/notifications.md](notifications.md).
 - Гонка «два заказа с одной корзины» закрыта middleware 4.5; авторизация платежа — последний шаг `completeCartWorkflow` (компенсация отменяет платеж при провале дальнейших шагов).
 - `pp_system_default` (системный провайдер): всегда `authorized` (отказа/ожидания не бывает), capture/refund/cancel — no-op, webhook — `not_supported`; служебный механизм mark-as-paid и временный провайдер checkout до 6.2.
+
+
+### 105. Content BFF — чтение ContentSource
+
+Только GET, без приватных credentials. Nitro вызывает существующий server-only ContentSource (`CONTENT_SOURCE=local|medusa`), без нового TTL-кеша. Query параметры численно валидируются источником; отмена клиента передается Medusa-адаптеру. Неизвестный маршрут 404, ContentSourceError invalid_request 400, прочие source/degraded 503; error.data содержит безопасные kind/code/statusCode/message.
+
+| URL | Query | Ответ |
+|---|---|---|
+| `/api/content/pages` | limit?,offset? | PaginatedContent<ContentPage> |
+| `/api/content/pages/:slug` | — | `{page:ContentPage|null,bodyHtml:string|null}` |
+| `/api/content/news` | limit?,offset?,category? | PaginatedContent<NewsArticle> |
+| `/api/content/news/:slug` | — | `{article:NewsArticle|null,bodyHtml:string|null}` |
+| `/api/content/news-categories` | — | `{categories:NewsCategory[]}` |
+| `/api/content/banners` | placement? | `{banners:Banner[]}` |
+| `/api/content/home` | — | `{home:HomeContent|null}` |
+| `/api/content/navigation/:location` | location только header/footer | `{navigation:SiteNavigation|null}` |
+| `/api/content/site-settings` | — | `{settings:SiteSettings|null}` |
+
+Типы: storefront/shared/types/content.ts. Detail null — 200, bodyHtml формируется существующим Markdown sanitizer сервером. Контракт источника и Store API: [content.md](content.md). Использование: [composables.md](composables.md).
+
+### 106. Commerce SEO BFF
+
+`GET /api/commerce-seo/:entity/:handle`, entity только product/category/collection. Вызывает существующий CommerceClient.seo → соответствующий Store SEO endpoint, возвращает `{seo:CommerceSeo|null,notFound:boolean,seoTextHtml:string}`. 404 upstream преобразуется в 200 `{seo:null,notFound:true,seoTextHtml:""}`; прочие CommerceError сохраняют статус/безопасный code/message. Неизвестная entity 404. SEO-текст проходит существующий серверный sanitizer, отмена передается транспорту. Коммерческие правила/публикация остаются в Medusa. Контракт: [seo.md](seo.md); composable: useStoreSeo.
+
+### 107. Forms & Submissions (8.9)
+
+Полный контракт и ограничения: [forms.md](forms.md). Admin routes требуют штатный Admin JWT/session, Store routes — publishable key. POST Store ограничен 64KB и 10 запросами/IP/60с через существующий Cache+Locking limiter. Значения/PII не логируются и не выдаются Store API.
+
+| Метод/маршрут | Вход | Ответ |
+|---|---|---|
+| GET /admin/forms | q?,active?,limit=20,offset=0 | forms[] с counters submissions.total/new, count/limit/offset |
+| POST /admin/forms | slug,title,description?,active?,success_message?,fields[],consent?,notification_recipients?,confirmation_email_field? | 201 {form} |
+| GET/POST/DELETE /admin/forms/:id | POST: patch того же контракта | {form} / {id,deleted:true}; удаление формы не удаляет исторические ответы |
+| GET /admin/forms/:id/submissions | q?,status?,date_from/date_to? ISO datetime,order=created_at|-created_at,limit/offset | submissions[],count,limit,offset |
+| GET /admin/forms/:id/submissions/export | те же фильтры, все совпавшие строки | CSV attachment UTF-8 BOM, long format field/value, нейтрализация formula injection |
+| GET /admin/forms/:id/stats | те же фильтры | ratings по rating-полям snapshot: count,average,distribution |
+| GET/POST/DELETE /admin/form-submissions/:id | POST: status?,manager_comment? | {submission} / {id,deleted:true} |
+| GET /store/forms/:slug | — | {form} active-only, без notification/admin data |
+| POST /store/forms/:slug/submissions | Idempotency-Key 16–100 ASCII alphanumeric/_/-, {values,consent?,honeypot?} | 202 {success:true,message}; нет ID/values/PII |
+
+Ошибки: 400 схема/ограничения/неизвестные поля/согласие, 401 Admin auth, 404 hidden/missing, 409 slug/idempotency conflict, 429 rate limit + Retry-After. Типы полей: text/textarea/email/tel/number/select/radio/checkbox/rating/date. Полное определение — forms.md. Snapshot фиксирует публичную структуру и согласие; повтор того же ключа проверяется по исходному snapshot. Honeypot возвращает нейтральное подтверждение без записи.
+
+Аддитивное расширение CMS 8.9: Admin create/update страниц и новостей принимают `form_slugs?: string[]` (до 10 уникальных зарегистрированных slug). Неизвестная ссылка → 400. Public ContentSource DTO page/article получает `formSlugs?: string[]`, только если есть ссылки; notification recipients/настройки форм не передаются. Local Markdown frontmatter поддерживает тот же `formSlugs` с проверкой синтаксиса; активность/регистрация проверяется GET формы при отображении. RichText/Markdown не исполняет эти ссылки как HTML/JS/iframe. Компонент отображения — этап 10.
+
+### 108. Product Reviews (8.10)
+
+Контракт: [product-reviews.md](product-reviews.md). Отзывы — отдельный модуль, не ответы форм. Store чтение/отправка проверяют publication/sales channel тем же helper, что Store SEO. Рейтинг и поиск каталога не меняются.
+
+| Метод/маршрут | Вход | Ответ |
+|---|---|---|
+| GET /admin/product-reviews | product_id?,rating1–5?,status?,q?,date_from/date_to? ISO datetime,limit20/offset0 | reviews[],count,limit,offset |
+| GET/POST/DELETE /admin/product-reviews/:id | POST: status pending/published/unpublished/rejected?,store_reply string|null? | {review} / {id,deleted:true} |
+| GET /admin/products/:id/review-stats | — | {stats:{count,average,distribution,pending_count,total_count}} |
+| GET /store/products/:id/reviews | limit1–100(default20),offset>=0 | {reviews[],count,limit,offset,stats:{count,average,distribution}} published-only |
+| POST /store/products/:id/reviews | customer JWT/session + publishable key, {rating:int1–5,title1–150,body1–5000} | 202 {review:{id,status}} |
+
+Публичный review DTO: id/rating/title/body/store_reply/published_at/verified_purchase:true. Нет customer_id/email/order IDs/metadata/pending_count. Pending/rejected/unpublished не читаются публично и не входят в рейтинг. Отправка 16KB, IP30/60с и customer10/24ч через существующий HMAC Cache+Locking limiter; превышение 429 + Retry-After. Одно customer/product pair: идентичный повтор возвращает прежнюю квитанцию, другой payload 409. Персональные и служебные ID из body отвергаются.
+
+Покупка проверяется сервером через собственные заказы и штатный getOrderDetailWorkflow: не draft/canceled, нужный product_id с положительным количеством, native payment_status captured/partially_refunded/refunded либо fulfillment_status delivered. Отсутствие такой покупки → 403 без раскрытия чужих заказов. Admin auth 401; draft/outside channel/missing product → одинаковый 404; схема/пагинация 400. Store reply plain text, публикация только Admin. Повторная публикация сохраняет дату первой публикации.
+
+### 109. Nitro BFF отправки форм и отзывов
+
+Новые разрешенные операции существующего `/api/commerce/[...path]` (№104), без универсального proxy. JSON + точный Origin siteUrl, HttpOnly cookie, private/no-store/Vary Cookie; native backend выполняет бизнес-валидацию.
+
+- POST `/api/commerce/forms/:slug/submissions`: `{values,consent?,honeypot?,idempotency_key}`. Гостевой доступ; BFF переносит idempotency_key в `Idempotency-Key` Medusa и удаляет из body. Ответ `{success,message}`, без ID/ответов/PII. Не передаются browser Authorization/произвольные headers.
+- POST `/api/commerce/reviews/:productId`: `{rating,title,body}`. Обязательная сессия покупателя, иначе 401; JWT берется только из HttpOnly cookie. Ответ `{review:{id,status}}`. Нельзя передать customer_id/order_id/status/verified_purchase. Окончательная проверка покупки — backend №108.
+
+Публичные GET остаются прямыми Store API через Commerce Client (forms.get/reviews.list); Nitro не дублирует чтение/рейтинг. Полные типы и примеры — composables.md.

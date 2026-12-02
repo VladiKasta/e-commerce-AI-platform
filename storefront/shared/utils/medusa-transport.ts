@@ -44,14 +44,24 @@ export interface MedusaTransportGetOptions {
   headers?: Record<string, string>
 }
 
+export interface MedusaTransportRequestOptions extends MedusaTransportGetOptions {
+  method?: "GET" | "POST" | "DELETE"
+  body?: FetchArgs["body"]
+}
+
 export interface MedusaTransport {
   /** GET-запрос к Medusa; ошибки нормализованы в `CommerceError`. */
   get<T>(path: string, options?: MedusaTransportGetOptions): Promise<T>
 }
 
-export function createMedusaTransport(options: MedusaTransportOptions): MedusaTransport {
+export interface MedusaRequestTransport extends MedusaTransport {
+  request<T>(path: string, options?: MedusaTransportRequestOptions): Promise<T>
+}
+
+export function createMedusaTransport(options: MedusaTransportOptions): MedusaRequestTransport {
   const sdk = new Medusa({
     baseUrl: options.baseUrl,
+    auth: { type: "jwt", jwtTokenStorageMethod: "nostore", fetchCredentials: "omit" },
     publishableKey: options.publishableKey,
     globalHeaders: options.defaultHeaders,
     debug: options.debug ?? false,
@@ -59,7 +69,7 @@ export function createMedusaTransport(options: MedusaTransportOptions): MedusaTr
 
   const defaultTimeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
-  async function get<T>(path: string, requestOptions: MedusaTransportGetOptions = {}): Promise<T> {
+  async function request<T>(path: string, requestOptions: MedusaTransportRequestOptions = {}): Promise<T> {
     const signals: AbortSignal[] = []
     if (requestOptions.signal) {
       signals.push(requestOptions.signal)
@@ -79,6 +89,8 @@ export function createMedusaTransport(options: MedusaTransportOptions): MedusaTr
 
     try {
       return await sdk.client.fetch<T>(path, {
+        method: requestOptions.method ?? "GET",
+        body: requestOptions.body,
         query: requestOptions.query,
         headers: requestOptions.headers,
         ...(signal ? { signal } : {}),
@@ -88,7 +100,7 @@ export function createMedusaTransport(options: MedusaTransportOptions): MedusaTr
     }
   }
 
-  return { get }
+  return { request, get: <T>(path: string, requestOptions?: MedusaTransportGetOptions) => request<T>(path, requestOptions) }
 }
 
 /** Транспортные опции, извлекаемые из параметров фасадных методов. */

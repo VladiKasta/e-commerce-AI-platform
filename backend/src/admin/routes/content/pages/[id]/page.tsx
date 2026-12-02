@@ -42,6 +42,7 @@ const rowToForm = (
     title: string
     slug: string
     body: string
+    form_slugs?: string[] | null
     template: string
     published_at: string | null
     seo: Parameters<typeof seoToForm>[0]
@@ -51,6 +52,7 @@ const rowToForm = (
   title: page.title,
   slug: page.slug,
   body: page.body,
+  formSlugs: page.form_slugs ?? [],
   template: page.template,
   publishedAt: utcToLocalInput(page.published_at),
   seo: seoToForm(page.seo, ogUrl),

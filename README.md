@@ -79,7 +79,7 @@ make migrate   # применить миграции Medusa
 make seed      # повторно выполнить seed (идемпотентен)
 make lint      # линтинг backend (medusa lint) и storefront (eslint)
 make typecheck  # проверка типов backend (tsc) и storefront (vue-tsc)
-make test      # автотесты storefront: unit + интеграционные на живой Medusa
+make test      # unit + integration в новом изолированном demo-магазине
 make search-init      # инициализация поиска: индексы, настройки, первичная индексация
 make search-reindex   # полная переиндексация (новая версия индекса + атомарное переключение)
 make search-status    # здоровье поиска, версии индекса, счетчики документов
@@ -155,3 +155,21 @@ make search-reconcile # сверка индекса с PostgreSQL, точечн�
 - ~~**Маршруты платежных коллекций не проверяют владельца корзины (upstream Medusa 2.23, зафиксировано этапом 5.3):** `POST /store/payment-collections` и payment-sessions принимают любой `cart_id` без проверки принадлежности (guard корзин 5.2.1 стоит только на `/store/carts/:id*`). Знающий `cart_id` чужой авторизованной корзины видит её сумму; суммы пересчитываются ядром, checkout владельца не ломается.~~ — **устранено этапом 5.3.1**: право на платежную коллекцию наследуется от права на её корзину (middleware `payment-access.ts` на штатных маршрутах, link `cart_payment_collection`); гостевая модель Medusa сохранена, авторизованные корзины — только владелец, отказы — 404 без раскрытия суммы ([docs/api.md](docs/api.md), маршрут 37).
 - Демо-данные (товары, изображения) предназначены только для тестирования.
 - Русские названия в seed-данных чувствительны к кодировке UTF-8 (убедитесь, что терминал и git настроены корректно).
+
+
+### Frontend SDK (этап 9)
+
+Доступны 28 composables: публичный каталог/поиск/URL-пагинация, корзина/checkout/доставка/оплата, auth/customer/orders/tracking и ContentSource/SEO. Интерфейсы, ошибки и рабочие примеры каждого — [docs/composables.md](docs/composables.md). Формы/отзывы ожидают backend 8.9/8.10.
+
+Приватные операции выполняются через Nitro BFF (`/api/commerce/*`), JWT/cart proof — только HttpOnly cookie; требуется корневой `NUXT_SESSION_PASSWORD` (добавляется генератором секретов). Контент/санитизированное SEO доступны через `/api/content/*` и `/api/commerce-seo/*`. Полные контракты — [API №104–106](docs/api.md#104-commerce-bff--текущая-сессия-покупателя-этап-9). Новые параметры — [configuration.md](docs/configuration.md).
+
+`make test` (полный набор) и `make test-sdk` (три SDK-файла) каждый раз создают новый изолированный demo-магазин с отдельными PostgreSQL/Redis/Meilisearch/Mailpit/файлами. По завершении останавливают свои контейнеры, сохраняют volumes; рабочий магазин не изменяется. `make test-unit` не требует backend. Для одного integration-файла используйте `bash infrastructure/scripts/test-isolated.sh <file>`. Прямой запуск integration на основном магазине блокируется. Подробнее — [testing.md](docs/testing.md).
+
+
+## Формы и отзывы V1
+
+Forms Module хранит динамические определения и исторические ответы в PostgreSQL, предоставляет Admin CRUD/фильтры/CSV/статистику и публичную безопасную отправку с идемпотентностью. CMS ссылается на зарегистрированные формы по slug. Product Reviews — отдельный модуль с подтверждением покупки через штатные данные Medusa, модерацией/ответом магазина, Admin widget и публичным рейтингом только опубликованных отзывов.
+
+Контракты: [forms.md](docs/forms.md), [product-reviews.md](docs/product-reviews.md), [API №107–109](docs/api.md#107-forms--submissions-89). SDK: `useForm`, `useFormSubmission`, `useProductReviews`, `useProductReviewSubmission` — [примеры и ошибки](docs/composables.md#формы-и-отзывы-публичные-интерфейсы-и-примеры). Отправка через защищенный Nitro BFF, без JWT/PII в localStorage. Дизайн форм/отзывов и JSON-LD относятся к этапу 10.
+
+Для активации новых схем после отдельного подтверждения используйте [проверенную ограниченную процедуру](docs/forms.md#активация-forms--reviews-в-основном-окружении--только-после-подтверждения), включая переиндексацию после исправления фасетов. При разработке этого изменения миграции и изменяющие тесты выполнялись только в изолированном окружении; основной магазин не мигрировался. Фактическая приемка и оставшиеся ограничения — [PROGRESS.md](docs/PROGRESS.md).

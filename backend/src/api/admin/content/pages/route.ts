@@ -5,6 +5,7 @@ import type {
 } from "../validators"
 import {
   assertFilesExist,
+  assertRegisteredForms,
   pageFileIds,
   resolveContentService,
   unwrapRecord,
@@ -71,6 +72,7 @@ export async function POST(
   const service = resolveContentService(req.scope)
   const body = req.validatedBody
 
+  await assertRegisteredForms(req.scope, (body as Record<string, unknown>).form_slugs)
   await assertFilesExist(req.scope, pageFileIds(body as Record<string, unknown>), "Страница")
 
   const page = unwrapRecord<ContentPageRow>(

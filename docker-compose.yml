@@ -245,6 +245,7 @@ services:
       # medusa — Store API Content Module (рекомендуется готовому магазину).
       NUXT_CONTENT_SOURCE: ${CONTENT_SOURCE:-local}
       # Внутренний адрес Medusa — только для серверной стороны (SSR).
+      NUXT_SESSION_PASSWORD: ${NUXT_SESSION_PASSWORD:-}
       NUXT_MEDUSA_URL: ${MEDUSA_INTERNAL_URL:?MEDUSA_INTERNAL_URL не задан в .env}
       # Публичный адрес Medusa — для запросов из браузера (Commerce Client).
       # Публичен по определению (тот же адрес, что в документации и curl).

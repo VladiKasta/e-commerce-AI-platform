@@ -5,6 +5,7 @@ import type {
 } from "../validators"
 import {
   assertFilesExist,
+  assertRegisteredForms,
   newsCategoryLockKey,
   newsFileIds,
   resolveContentService,
@@ -74,6 +75,7 @@ export async function POST(
   const service = resolveContentService(req.scope)
   const body = req.validatedBody as Record<string, unknown>
 
+  await assertRegisteredForms(req.scope, (body as Record<string, unknown>).form_slugs)
   await assertFilesExist(req.scope, newsFileIds(body), "Новость")
 
   const create = async (): Promise<unknown> =>

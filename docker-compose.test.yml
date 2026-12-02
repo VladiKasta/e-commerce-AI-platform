@@ -1,0 +1,123 @@
+# Launched only through infrastructure/scripts/test-isolated.sh (fresh project per run).
+# Separate named volumes/network; no published ports and no writes to the working .env/storage.
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: starter_integration
+  mailpit:
+    ports: !reset []
+  init:
+    environment:
+      NODE_ENV: test
+      INTEGRATION_TEST_PROJECT: ${INTEGRATION_TEST_PROJECT:?Use infrastructure/scripts/test-isolated.sh}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/starter_integration
+      REDIS_URL: redis://redis:6379
+      MEILISEARCH_HOST: http://meilisearch:7700
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_SECURE: 'false'
+      SMTP_USER: ''
+      SMTP_PASSWORD: ''
+      SMTP_FROM_EMAIL: shop@example.test
+      NOTIFICATION_ENABLED: 'true'
+      AUTH_RATE_LIMIT_TRUST_PROXY: 'false'
+      FILE_PRIVATE_DIR: /server/backend/private
+      MEDUSA_PUBLIC_URL: http://medusa:9000
+      MEILISEARCH_INDEX_PREFIX: store
+      STORE_CURRENCY: rub
+      STORE_LOCALE: ru-RU
+      SEARCH_RECONCILE_CRON: '0 0 1 1 *'
+    volumes: !override
+      - type: volume
+        source: sdk_test_workspace
+        target: /server/test-config
+        volume:
+          nocopy: true
+      - ./backend:/server/backend:ro
+      - /server/backend/node_modules
+      - sdk_test_medusa:/server/backend/.medusa
+      - type: volume
+        source: sdk_test_static
+        target: /server/backend/static
+        volume:
+          nocopy: true
+      - type: volume
+        source: sdk_test_private
+        target: /server/backend/private
+        volume:
+          nocopy: true
+    command: ['sh', '-ec', 'touch /server/test-config/.env && ln -s /server/test-config/.env /server/.env && pnpm migrate && SEED_DEMO_DATA=true pnpm seed && pnpm create-admin && printf "%s\n" "$$INTEGRATION_TEST_PROJECT" > /server/test-config/.integration-project']
+  medusa:
+    ports: !reset []
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O - http://127.0.0.1:9000/health || exit 1']
+    environment:
+      PORT: 9000
+      NUXT_PUBLIC_SITE_URL: http://localhost:3000
+      NODE_ENV: test
+      INTEGRATION_TEST_PROJECT: ${INTEGRATION_TEST_PROJECT:?Use infrastructure/scripts/test-isolated.sh}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/starter_integration
+      REDIS_URL: redis://redis:6379
+      MEILISEARCH_HOST: http://meilisearch:7700
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_SECURE: 'false'
+      SMTP_USER: ''
+      SMTP_PASSWORD: ''
+      SMTP_FROM_EMAIL: shop@example.test
+      NOTIFICATION_ENABLED: 'true'
+      AUTH_RATE_LIMIT_TRUST_PROXY: 'false'
+      FILE_PRIVATE_DIR: /server/backend/private
+      MEDUSA_PUBLIC_URL: http://medusa:9000
+      MEILISEARCH_INDEX_PREFIX: store
+      STORE_CURRENCY: rub
+      STORE_LOCALE: ru-RU
+      SEARCH_RECONCILE_CRON: '0 0 1 1 *'
+    volumes: !override
+      - ./backend:/server/backend:ro
+      - /server/backend/node_modules
+      - sdk_test_medusa:/server/backend/.medusa
+      - type: volume
+        source: sdk_test_static
+        target: /server/backend/static
+        volume:
+          nocopy: true
+      - type: volume
+        source: sdk_test_private
+        target: /server/backend/private
+        volume:
+          nocopy: true
+  storefront:
+    ports: !reset []
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O - http://127.0.0.1:3000/api/health || exit 1']
+    environment:
+      NODE_ENV: test
+      INTEGRATION_TEST_PROJECT: ${INTEGRATION_TEST_PROJECT:?Use infrastructure/scripts/test-isolated.sh}
+      SDK_TEST_ENV: isolated
+      TEST_STOREFRONT_URL: http://localhost:3000
+      MEILISEARCH_HOST: http://meilisearch:7700
+      MAILPIT_HOST: http://mailpit:8025
+      NUXT_CONTENT_SOURCE: local
+      NUXT_PUBLIC_STORE_CURRENCY: rub
+      NUXT_PUBLIC_STORE_LOCALE: ru-RU
+      NUXT_MEDUSA_URL: http://medusa:9000
+      NUXT_PUBLIC_MEDUSA_URL: http://medusa:9000
+      NUXT_PUBLIC_SITE_URL: http://localhost:3000
+    volumes: !override
+      - ./storefront:/server/storefront
+      # Unit tests need backend source/dependencies, not the working repository .env/storage.
+      - ./backend:/server/repo/backend:ro
+      - ./node_modules:/server/repo/node_modules:ro
+      - sdk_test_medusa:/server/repo/backend/.medusa:ro
+      - sdk_test_static:/server/repo/backend/static:ro
+      - sdk_test_private:/server/repo/backend/private:ro
+      - /server/storefront/node_modules
+      - /server/storefront/.output
+      - sdk_test_workspace:/server/test-config:ro
+    command: ['sh', '-ec', '. /server/test-config/.env; export NUXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY="$$MEDUSA_PUBLISHABLE_KEY"; exec pnpm dev --host 0.0.0.0']
+volumes:
+  sdk_test_workspace:
+  sdk_test_medusa:
+  sdk_test_static:
+  sdk_test_private:

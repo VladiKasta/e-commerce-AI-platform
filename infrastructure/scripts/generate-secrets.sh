@@ -62,6 +62,7 @@ ensure_secret() {
 ensure_secret POSTGRES_PASSWORD 16
 ensure_secret JWT_SECRET 32
 ensure_secret COOKIE_SECRET 32
+ensure_secret NUXT_SESSION_PASSWORD 32
 ensure_secret ADMIN_PASSWORD 8
 ensure_secret MEILISEARCH_MASTER_KEY 16
 ensure_secret PAYMENT_DEMO_WEBHOOK_SECRET 32

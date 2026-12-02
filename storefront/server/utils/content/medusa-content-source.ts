@@ -50,6 +50,7 @@ import {
 import { isValidSlug, normalizeListParams } from "./validate"
 
 export interface MedusaContentSourceOptions {
+  signal?: AbortSignal
   /** Внутренний адрес Medusa для серверных запросов (`runtimeConfig.medusaUrl`). */
   baseUrl: string
   /** Publishable API key Store API (публичен по определению). */
@@ -116,6 +117,7 @@ function asPage(value: unknown): ContentPage {
     publishedAt: expectString(record, "publishedAt", "страница"),
     updatedAt: expectString(record, "updatedAt", "страница"),
   }
+  if (record.formSlugs !== undefined) page.formSlugs = expectArray(record.formSlugs, "формы страницы").map(v => { if (typeof v !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v)) throw new ContentSourceError("invalid_response", "Некорректная ссылка формы"); return v })
   if (record.seo !== undefined) page.seo = record.seo as ContentPage["seo"]
   return page
 }
@@ -129,6 +131,7 @@ function asNewsArticle(value: unknown): NewsArticle {
     publishedAt: expectString(record, "publishedAt", "новость"),
     updatedAt: expectString(record, "updatedAt", "новость"),
   }
+  if (record.formSlugs !== undefined) article.formSlugs = expectArray(record.formSlugs, "формы новости").map(v => { if (typeof v !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v)) throw new ContentSourceError("invalid_response", "Некорректная ссылка формы"); return v })
   if (record.excerpt !== undefined) article.excerpt = record.excerpt as string
   if (record.cover !== undefined) article.cover = record.cover as NewsArticle["cover"]
   if (record.category !== undefined) article.category = record.category as NewsArticle["category"]
@@ -192,7 +195,7 @@ export function createMedusaContentSource(options: MedusaContentSourceOptions): 
   /** GET, ожидающий успешный ответ; любые сбои — ContentSourceError. */
   async function getJson<T>(path: string, query?: Record<string, unknown>): Promise<T> {
     try {
-      return await transport.get<T>(path, { query })
+      return await transport.get<T>(path, { query, signal: options.signal })
     } catch (error) {
       throw toSourceError(error)
     }
@@ -201,7 +204,7 @@ export function createMedusaContentSource(options: MedusaContentSourceOptions): 
   /** GET, отображающий 404 в null (семантика «материала нет»). */
   async function getJsonOrNull<T>(path: string, query?: Record<string, unknown>): Promise<T | null> {
     try {
-      return await transport.get<T>(path, { query })
+      return await transport.get<T>(path, { query, signal: options.signal })
     } catch (error) {
       if (isNotFound(error)) return null
       throw toSourceError(error)

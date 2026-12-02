@@ -189,3 +189,13 @@ export const newsCategoryLockKey = (categoryId: string): string =>
   `content:news-category:${categoryId}`
 
 export const NAVIGATION_LOCK_KEY = "content:navigation-structure"
+
+/** References only; rendering is a storefront concern, never executable CMS markup. */
+export async function assertRegisteredForms(scope: { resolve<T>(key: string): T }, slugs: unknown): Promise<void> {
+  if (slugs === undefined) return
+  const requested = slugs as string[]
+  if (!requested.length) return
+  const forms = scope.resolve<import("../../../modules/forms/service").default>("forms")
+  const rows = await forms.listStoreForms({ slug: requested }, { take: 100, select: ["id", "slug"] })
+  if (rows.length !== requested.length) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Можно вставлять только зарегистрированные формы")
+}

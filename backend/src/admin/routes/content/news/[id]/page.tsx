@@ -73,6 +73,7 @@ const EditContentNewsPage = () => {
         title: item.title,
         slug: item.slug,
         body: item.body,
+        formSlugs: item.form_slugs ?? [],
         publishedAt: utcToLocalInput(item.published_at),
         seo: seoToForm(item.seo, ogMedia?.url ?? ""),
         excerpt: item.excerpt ?? "",

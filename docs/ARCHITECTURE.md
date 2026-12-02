@@ -71,7 +71,7 @@ Vue Components / Pages → Composables (useCommerce, useStore)
 ## Назначение PostgreSQL, Redis и Meilisearch
 
 - **PostgreSQL** — источник истины. Все коммерческие данные создаются только через штатные workflows Medusa (никакой прямой записи в таблицы). Persistent volume `postgres_data` переживает перезапуски.
-- **Redis** — транзитное состояние: сессии, кэш, события, оркестрация workflows. Medusa настроена на три штатных Redis-модуля (см. `backend/medusa-config.ts`) — окружение разработки максимально близко к production-конфигурации Medusa. Volume не используется намеренно: потеря этих данных при рестарте не критична.
+- **Redis** — транзитное состояние: сессии, кэш, события, оркестрация workflows. Medusa настроена на три штатных Redis-модуля (см. `backend/medusa-config.ts`) — окружение разработки максимально близко к production-конфигурации Medusa. В текущем dev-compose постоянный Redis volume отсутствует. Потеря Redis может затронуть доставку событий/workflows, а не только кеш: не очищать и не пересоздавать Redis для исправления тестов. Production durability/recovery — открытый пункт 8.5/10.
 - **Meilisearch** — поисковая инфраструктура (этап 3): производная проекция каталога. Индексами владеет официальный Search Module Medusa (версии `store_products_vN`, атомарное переключение, seeding, event-ingestion); Medusa/PostgreSQL остается единственным источником достоверных коммерческих данных — окончательные цены и наличие при оформлении всегда читаются из Medusa, не из индекса.
 
 ### Выбор активного поискового индекса (этап 3)
@@ -262,3 +262,22 @@ Search Module Medusa хранит версии физического индек
 - Bind-mount исходников означает, что образы содержат копию кода, которая всегда перекрывается монтированием. Плюс: образ самодостаточен. Минус: пересборка после изменения lockfile — учтено в `make build` / `--renew-anon-volumes`.
 - Русскоязычные демо-данные и `pnpm`-специфичные `allowBuilds` в `pnpm-workspace.yaml` привязаны к актуальным версиям инструментов; при их обновлении файлы нужно обновлять.
 - **Этап 6 (платежи, доставка, транзакционные уведомления) завершен приемкой 6.6 (29.11.2026)**: сверка реализации и документации, контракты composables этапа 9 ([docs/composables.md](composables.md)) и **единый реестр техдолга этапов 4–6** (изоляция тестового окружения, конкурентность/нагрузка, безопасность auth-токенов, SMTP retry/дубли, ограничения demo-online, production-политика платежей) — закрытие реестра распределено между приемкой 8.5 и production-проверками этапа 10 — [PROGRESS.md](PROGRESS.md), раздел «Реестр техдолга этапов 4–6».
+
+
+## Frontend SDK — реализация этапа 9
+
+Pages/Components → domain composables → Commerce Client → MedusaTransport → Medusa JS SDK → Medusa API для публичной коммерции. Приватные composables → разрешенные `/api/commerce/*` Nitro handlers → тот же SDK transport; HttpOnly H3 sealed cookie хранит JWT/cart proof, в SSR payload только allowlist DTO. Приватные ответы/SSR private,no-store/Vary Cookie. Состояние изолировано Nuxt app/useState, отдельной очереди/сервиса/бизнес-логики цен и остатков нет.
+
+Content composables → `/api/content/*` → существующий server-only ContentSource local/medusa. SEO → `/api/commerce-seo/*` → Commerce Client SEO; Markdown sanitizer остается на сервере. Реестр 32 реализованных composables, ограничения и примеры — [composables.md](composables.md); Forms/Reviews используют отдельные backend-модули и существующий BFF. Изменяющие данные SDK integration выполняются в отдельном Compose-проекте, не рабочем dev.
+
+
+### Forms / Product Reviews (8.9–8.10)
+
+Forms Module: StoreForm с валидируемыми JSON-полями и отдельный FormSubmission с историческим snapshot, PostgreSQL unique/idempotency и штатным workflow/locking. Сохранение не зависит от SMTP; native Event Bus subscriber вызывает существующий Notification Module. CMS хранит проверенные ссылки form_slugs, без исполняемого HTML.
+
+Product Reviews Module: отдельный ProductReview, unique(customer_id,product_id), серверная проверка собственного оплаченного/доставленного заказа через getOrderDetailWorkflow, публикация только Admin. Публичный рейтинг вычисляется по published PostgreSQL, без синхронизации с Meilisearch. Admin Routes/Widget — стандартные точки расширения. Схемы применяются обычными миграциями; рабочая БД в рамках реализации не изменялась. См. [forms.md](forms.md), [product-reviews.md](product-reviews.md).
+
+
+Исправление facet enumeration02.12.2026: значения и диапазоны читаются facet-only запросами с distinct=primary_key по всем вариантам, id filterable. Неактивные фасеты имеют общий запрос. Основная выдача и точные count сохраняют distinct=product_id. Так предотвращается потеря S/M других вариантов представителя товара, без новой поисковой инфраструктуры. Нужна штатная переиндексация перед активацией обновления.
+
+Совместимость активной схемы: тот же resolver ready-версии возвращает native definition_hash. Новый facet distinct применяется только при совпадении с getIndex().definition_hash; до согласованного reindex сохраняется предыдущий режим. Публичный resolver physical_name для reconcile не изменил контракт. Новых запросов к настройкам Meilisearch или собственных schema hashes нет.

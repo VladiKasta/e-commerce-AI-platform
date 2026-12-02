@@ -2,6 +2,7 @@ import tailwindcss from "@tailwindcss/vite"
 
 export default defineNuxtConfig({
   compatibilityDate: "2026-11-01",
+  buildDir: process.env.SDK_TEST_ENV === "isolated" ? "/tmp/starter-sdk-test-nuxt" : ".nuxt",
   devtools: { enabled: true },
 
   modules: ["@nuxt/eslint"],
@@ -23,6 +24,7 @@ export default defineNuxtConfig({
     // Источник информационного контента (этап 7.8): local | medusa.
     // Docker: NUXT_CONTENT_SOURCE ← CONTENT_SOURCE из корневого .env.
     contentSource: "local",
+    sessionPassword: "",
     public: {
       // Публичная часть — доступна и на сервере, и в браузере.
       // Адрес Medusa для клиентских запросов (публичен по определению).

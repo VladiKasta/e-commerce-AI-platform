@@ -20,7 +20,7 @@ async function docs(): Promise<Doc[]> {
 }
 async function eventually(predicate: (rows: Doc[]) => boolean): Promise<Doc[]> {
   const deadline = Date.now() + 4000
-  let rows: Doc[] = []
+  let rows: Doc[]
   do {
     rows = await docs()
     if (predicate(rows)) return rows
@@ -76,6 +76,8 @@ describe("Штатная автоматическая индексация оп�
     const created = await api<{ product_category: { id: string } }>("/admin/product-categories", { name: stamp, handle: stamp, is_active: true })
     categoryId = created.product_category.id
     await api(`/admin/products/${productId}`, { categories: [{ id: categoryId }] })
+    const stored = await api<{ product: { categories: Array<{ id: string }> } }>(`/admin/products/${productId}?fields=id,*categories`)
+    expect(stored.product.categories.map(category => category.id)).toContain(categoryId)
     await eventually(rows => rows.length === 3 && rows.every(row => (row.category_handles as string[]).includes(stamp)))
     await api(`/admin/product-categories/${categoryId}`, { handle: `${stamp}-changed` })
     await eventually(rows => rows.length === 3 && rows.every(row => (row.category_handles as string[]).includes(`${stamp}-changed`)))

@@ -17,7 +17,7 @@
 | 1 | **Конфигурация** — переменные `.env`, опции модулей в `medusa-config.ts`, cron-расписания, лимиты | `SMTP_*`, `SEARCH_RECONCILE_CRON`, `webhook_delay` |
 | 2 | **Штатная точка расширения Medusa** — workflow hook, middleware на штатном маршруте, подписчик на штатное событие, штатные workflows/core-flows | guard-ы 5.2.x, подписчики 6.4 |
 | 3 | **Собственный модуль или provider** — когда данных/логики нет в ядре | `catalog-attributes`, `content`, `notification-smtp`, демо-платежи |
-| 4 | **Собственный workflow** — многошаговый процесс с компенсациями | не требуется в V1; сценарий E описывает, когда нужен |
+| 4 | **Собственный workflow** — доменная операция на штатном движке | Forms/Reviews: проверка и сохранение в одном шаге; сценарий E — многошаговая операция |
 | 5 | **Контролируемый patch** — исключение: фиксируется в [PROGRESS.md](PROGRESS.md) с обоснованием и стратегией обновления | не применялся |
 | 6 | **Fork ядра** — крайняя мера, выходящая за рамки поддержки Starter Kit | запрещен в V1 |
 
@@ -802,3 +802,12 @@ backend/src/admin/
 - [ ] Секреты — `.env`; ПД и токены не логируются, в `metadata` не кладутся.
 - [ ] `make lint`, `make typecheck`, `make test` — чисто; API-маршруты — в api.md/openapi.yaml; события — events.md; PROGRESS.md обновлен.
 - [ ] Ничего из будущих этапов не реализовано (ROADMAP).
+
+
+## Forms / Reviews: новые примеры V1
+
+После аудита штатного Medusa 2.23.0 и опубликованных плагинов реализованы два независимых доменных Module/DML + MedusaService: `backend/src/modules/forms` (StoreForm, FormSubmission), `backend/src/modules/product-reviews` (ProductReview). Причины выбора и точные ограничения плагинов: [forms.md](forms.md), [product-reviews.md](product-reviews.md). Зависимости не добавлялись; ядро и поисковые индексы не менялись ради рейтинга.
+
+Workflows `submitFormWorkflow` / `createProductReviewWorkflow` используют штатный createWorkflow/createStep. Сериализация — существующий PostgreSQL Locking Module.execute (освобождение при смерти соединения), окончательные unique-инварианты — PostgreSQL. Отправка формы сначала сохраняет snapshot; независимый native subscriber создает Notifications. Отзыв получает customer_id из auth_context, а подтвержденную покупку — Query graph + штатный getOrderDetailWorkflow; цены/оплата/доставка не вычисляются вторым алгоритмом. Междоменные product/customer/order IDs — проверенные сервером ссылки без собственного commerce-сервиса.
+
+API Routes и существующий rate limiter расширены allowlist/валидацией новых операций. Admin Routes `forms`, `product-reviews`; widget `product.details.after`; штатные Medusa UI и React Query. CMS хранит проверенные ссылки form_slugs, без исполняемого HTML/shortcode. Frontend SDK использует прежний Commerce Client, usePublicCommerceQuery и Nitro BFF с HttpOnly сессией. Новых очередей, event bus, scheduler или механизмов авторизации нет. Миграции применяются штатным `make migrate`; файлы содержат только схемы новых моделей и nullable JSON ссылок CMS.

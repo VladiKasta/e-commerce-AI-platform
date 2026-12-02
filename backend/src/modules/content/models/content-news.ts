@@ -22,6 +22,7 @@ const ContentNews = model
     excerpt: model.text().nullable(),
     /** Тело новости в Markdown. Сырой HTML валидацией отвергается. */
     body: model.text(),
+    form_slugs: model.json().nullable(),
     /** Обложка: ссылка на файл штатного File Module (id) + alt. */
     cover_file_id: model.text().nullable(),
     cover_alt: model.text().nullable(),

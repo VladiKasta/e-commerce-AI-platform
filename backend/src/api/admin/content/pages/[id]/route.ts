@@ -2,6 +2,7 @@ import type { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/frame
 import type { AdminUpdateContentPageType } from "../../validators"
 import {
   assertFilesExist,
+  assertRegisteredForms,
   pageFileIds,
   resolveContentService,
   unwrapRecord,
@@ -41,6 +42,7 @@ export async function POST(
   const body = req.validatedBody
 
   await service.retrieveContentPage(req.params.id)
+  await assertRegisteredForms(req.scope, (body as Record<string, unknown>).form_slugs)
   await assertFilesExist(req.scope, pageFileIds(body as Record<string, unknown>), "Страница")
 
   const page = unwrapRecord<ContentPageRow>(

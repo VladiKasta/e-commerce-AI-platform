@@ -30,7 +30,7 @@ const publishableKey =
   process.env.NUXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY ??
   process.env.MEDUSA_PUBLISHABLE_KEY
 
-const HOODIE_ID = "prod_01M87JXH5R6WX9T1HH0G6DG3EA"
+let HOODIE_ID: string
 
 type ApiResult<T> = { status: number; body: T | null }
 
@@ -156,6 +156,9 @@ beforeAll(async () => {
     throw new Error(`Не удалось аутентифицировать администратора: HTTP ${auth.status}`)
   }
   token = auth.body.token
+  const fixture = await adminFetch<{ products: Array<{ id: string }> }>("/admin/products?handle=hudi-polyarnoe", { token })
+  if (fixture.status !== 200 || fixture.body?.products.length !== 1) throw new Error("Expected exactly one demo hoodie by handle")
+  HOODIE_ID = fixture.body.products[0]!.id
 
   const summary = await reconcileCompleted()
   if (!summary.physicalName) {

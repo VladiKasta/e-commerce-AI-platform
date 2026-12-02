@@ -192,7 +192,7 @@ type RateLimitMiddleware = (
  * Guard: два независимых бакета — по IP и по идентификатору (если
  * извлекается). Идентификатор никогда не попадает в логи.
  */
-function makeRateLimit(
+export function makeRateLimit(
   route: string,
   rules: { ip: Rule; id?: Rule },
   identifierOf?: (req: MedusaRequest) => string | undefined
@@ -251,3 +251,9 @@ export const limitTransferRequest = makeRateLimit(
   RULES.transfer,
   (req) => (req as AccessRequest).auth_context?.actor_id ?? bodyIdentifier(req, "email")
 )
+
+/** Public form traffic uses the same distributed Cache/Locking limiter. */
+export const limitFormSubmission = makeRateLimit("form-submission", { ip: { max: 10, windowSeconds: 60 } })
+
+/** Authenticated review submissions: bounded IP traffic and per-customer attempts. */
+export const limitReviewSubmission = makeRateLimit("product-review", { ip: { max: 30, windowSeconds: 60 }, id: { max: 10, windowSeconds: 86400 } }, req => (req as MedusaRequest & { auth_context?: AuthContext }).auth_context?.actor_id)

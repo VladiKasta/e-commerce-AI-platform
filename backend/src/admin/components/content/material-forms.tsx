@@ -71,6 +71,9 @@ const BodyAndSeoFields = ({
 
   return (
     <>
+      <Label>Зарегистрированные формы (slug через запятую)
+        <Input disabled={disabled} value={(form.formSlugs ?? []).join(", ")} onChange={e => onPatch({ formSlugs: e.target.value.split(",").map(v => v.trim()).filter(Boolean) })} />
+      </Label>
       <div className="flex flex-col gap-y-2">
         <div className="flex items-center justify-between">
           <Label size="small" weight="plus">

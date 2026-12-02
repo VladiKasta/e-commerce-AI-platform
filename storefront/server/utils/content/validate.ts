@@ -200,6 +200,7 @@ function optionalSeo(record: Record<string, unknown>, where: string): ContentSeo
 // ── Коллекции ───────────────────────────────────────────────────────────────
 
 const PAGE_KEYS = [
+  "formSlugs",
   "slug",
   "title",
   "template",
@@ -241,6 +242,13 @@ function optionalTemplate(
 }
 
 /** Информационная страница: Markdown + frontmatter. */
+function optionalFormSlugs(data: Record<string, unknown>, path: string): string[] | undefined {
+  const value = data.formSlugs
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > 10 || value.some(v => typeof v !== "string" || v.length > 100 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v)) || new Set(value).size !== value.length) throw new ContentFileError(`${path}: некорректные ссылки форм`)
+  return value as string[]
+}
+
 export function validatePage(
   frontmatter: Record<string, unknown>,
   body: string,
@@ -261,12 +269,15 @@ export function validatePage(
     publishedAt,
     updatedAt: optionalDate(frontmatter, "updatedAt", relPath) ?? publishedAt,
   }
+  const formSlugs = optionalFormSlugs(frontmatter, relPath)
+  if (formSlugs !== undefined) page.formSlugs = formSlugs
   const seo = optionalSeo(frontmatter, relPath)
   if (seo !== undefined) page.seo = seo
   return { record: page, slug, draft: optionalBoolean(frontmatter, "draft", relPath) ?? false }
 }
 
 const NEWS_KEYS = [
+  "formSlugs",
   "slug",
   "title",
   "excerpt",
@@ -299,6 +310,8 @@ export function validateNewsArticle(
     publishedAt,
     updatedAt: optionalDate(frontmatter, "updatedAt", relPath) ?? publishedAt,
   }
+  const formSlugs = optionalFormSlugs(frontmatter, relPath)
+  if (formSlugs !== undefined) article.formSlugs = formSlugs
   const excerpt = optionalString(frontmatter, "excerpt", relPath)
   if (excerpt !== undefined) article.excerpt = excerpt
   const cover = optionalMedia(frontmatter, "cover", relPath)

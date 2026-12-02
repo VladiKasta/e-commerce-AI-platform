@@ -1,5 +1,5 @@
 import type { MedusaResponse, MedusaStoreRequest } from "@medusajs/framework/http"
-import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
+import { visibleProduct } from "../../visible-product"
 
 import { projectCommerceSeo, resolveFileModule } from "../../../content/utils"
 import type {
@@ -31,47 +31,8 @@ import type {
  * Query-параметры фильтром не являются и на выборку не влияют.
  */
 
-interface QueryGraphLike {
-  graph: (input: {
-    entity: string
-    fields: string[]
-    filters?: Record<string, unknown>
-  }) => Promise<{ data: Array<Record<string, unknown>> }>
-}
-
-export async function GET(
-  req: MedusaStoreRequest,
-  res: MedusaResponse<StoreCommerceSeoResponse>
-): Promise<void> {
-  const salesChannelIds = req.publishable_key_context.sales_channel_ids
-  if (salesChannelIds.length === 0) {
-    // Штатный ответ /store/products для publishable key без каналов
-    // (filterByValidSalesChannels ядра) — не изобретаем свой.
-    throw new MedusaError(
-      MedusaError.Types.INVALID_DATA,
-      "Publishable key needs to have a sales channel configured"
-    )
-  }
-
-  const query = req.scope.resolve<QueryGraphLike>(ContainerRegistrationKeys.QUERY)
-  const { data } = await query.graph({
-    entity: "product",
-    fields: ["id", "metadata"],
-    filters: {
-      handle: req.params.handle,
-      status: "published",
-      sales_channels: { id: salesChannelIds },
-    },
-  })
-
-  const product = data[0]
-  if (product === undefined) {
-    throw new MedusaError(
-      MedusaError.Types.NOT_FOUND,
-      `Product with handle: ${req.params.handle} was not found`
-    )
-  }
-
+export async function GET(req: MedusaStoreRequest, res: MedusaResponse<StoreCommerceSeoResponse>): Promise<void> {
+  const product = await visibleProduct(req, { handle: req.params.handle }, ["id", "metadata"], `Product with handle: ${req.params.handle} was not found`)
   const fileModule = resolveFileModule(req.scope)
   res.json({ seo: await projectCommerceSeo(fileModule, product.metadata) })
 }

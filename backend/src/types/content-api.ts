@@ -141,6 +141,7 @@ export type StoreCommerceSeoResponse = {
 }
 
 export type StoreContentPage = {
+  formSlugs?: string[]
   slug: string
   title: string
   body: string
@@ -162,6 +163,7 @@ export type StoreNewsCategory = {
 }
 
 export type StoreNewsArticle = {
+  formSlugs?: string[]
   slug: string
   title: string
   excerpt?: string

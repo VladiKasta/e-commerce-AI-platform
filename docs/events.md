@@ -339,3 +339,22 @@ Payload всех событий — идентификаторы. Схема о�
 - любые новые подписчики/модули собственного кода — в группу соответствующего модуля с меткой [Live] после проверки.
 
 Правила неизменны: только подтвержденные имена, payload — фактический, идемпотентность указывается.
+
+
+### 02.12.2026 — связь категории и workflow-событие товара
+
+Изолированный regression test подтвердил: изменение только categories через штатный update-products workflow сохраняет связь в PostgreSQL, но не гарантирует внутреннее `product.product.updated`; прежний список ingestion оставлял category_handles пустым. Существующее определение Search Index дополнено штатным `ProductWorkflowEvents.UPDATED` (`product.updated`, payload `{id}`), который обрабатывается тем же resolveAffectedProducts → upsertProducts. Внутренние подписки сохранены для прямых module-операций; дополнительный workflow event может повторять обновление, повтор корректен. Новый subscriber/очередь/доставка не создаются. Проверка не использует ручной reconcile после изменения категории и дополнительно подтверждает сохраненную связь Admin API. Нагрузочный этап 8.7.6 не возобновлялся.
+
+
+## Модули Forms и Product Reviews (8.9–8.10)
+
+Штатные события MedusaService, payload `{id: string}`; значения полей, email, customer/order IDs и снимки не передаются в Event Bus.
+
+| Событие | Эмитент | Обработчик / подтверждение |
+|---|---|---|
+| `forms.store-form.created/updated/deleted` | Forms Module, StoreForm | [Исх] стандартный MedusaService |
+| `forms.form-submission.created` | Forms Module, FormSubmission | [Live] `form-submission-created.ts`: manager/confirmation Notifications; три конкурентных одинаковых запроса → одна запись и два письма в изолированном Mailpit |
+| `forms.form-submission.updated/deleted` | Forms Module | [Исх] стандартный MedusaService, дополнительного обработчика нет |
+| `product_reviews.product-review.created/updated/deleted` | Product Reviews Module | [Исх] стандартный MedusaService; рейтинг читается из PostgreSQL, отдельный subscriber/кеш не нужен |
+
+Уведомления форм используют существующие `createNotification`, SMTP и `notification-retry`. Идемпотентность — submission + назначение/получатель. HTTP-успех зависит от сохранения ответа, а не от доставки письма. Как и у других подписчиков, сбой до создания строки Notification или потерянное событие не восстанавливаются retry-job, который читает только уже созданные failure-уведомления; отдельного outbox в V1 нет. Сам ответ остается доступен менеджеру. Обработчик не логирует answers/email и не рассылает введенные values.

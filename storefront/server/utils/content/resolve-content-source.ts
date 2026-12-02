@@ -28,6 +28,8 @@ export type ContentSourceKind = "local" | "medusa"
 export const CONTENT_SOURCE_KINDS: readonly ContentSourceKind[] = ["local", "medusa"]
 
 export interface ContentSourceConfig {
+  /** Per-request cancellation: never attached to the process-cached source. */
+  signal?: AbortSignal
   /** Значение CONTENT_SOURCE; пустое — `local` (по умолчанию). */
   contentSource?: string
   /** Внутренний адрес Medusa (server-only, `runtimeConfig.medusaUrl`). */
@@ -71,6 +73,7 @@ export function createContentSource(config: ContentSourceConfig): ContentSource 
     baseUrl: config.medusaUrl ?? "http://localhost:9000",
     publishableKey: config.publishableKey,
     timeoutMs: config.timeoutMs,
+    signal: config.signal,
   })
 }
 
@@ -82,8 +85,8 @@ let cachedSource: ContentSource | null = null
  * читает `runtimeConfig`; вне его (unit-тесты) передайте конфигурацию
  * в `createContentSource` напрямую.
  */
-export function getContentSource(): ContentSource {
-  if (cachedSource !== null) {
+export function getContentSource(request?: { signal?: AbortSignal }): ContentSource {
+  if (cachedSource !== null && !request?.signal) {
     return cachedSource
   }
 
@@ -93,8 +96,9 @@ export function getContentSource(): ContentSource {
     medusaUrl: config.medusaUrl as string | undefined,
     publishableKey: config.public.medusaPublishableKey as string | undefined,
     timeoutMs: config.public.medusaTimeoutMs as number | undefined,
+    signal: request?.signal,
   })
 
-  cachedSource = source
+  if (!request?.signal) cachedSource = source
   return source
 }

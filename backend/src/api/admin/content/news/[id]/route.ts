@@ -2,6 +2,7 @@ import type { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/frame
 import type { AdminUpdateContentNewsType } from "../../validators"
 import {
   assertFilesExist,
+  assertRegisteredForms,
   newsCategoryLockKey,
   newsFileIds,
   resolveContentService,
@@ -41,6 +42,7 @@ export async function POST(
   const body = req.validatedBody as Record<string, unknown>
 
   await service.retrieveContentNews(id)
+  await assertRegisteredForms(req.scope, (body as Record<string, unknown>).form_slugs)
   await assertFilesExist(req.scope, newsFileIds(body), "Новость")
 
   const update = async (): Promise<unknown> => service.updateNews(id, body)

@@ -179,3 +179,60 @@ describe("Commerce Client: нормализация HTTP-ошибок Medusa", (
     })
   })
 })
+
+describe("Commerce Client: публичный поиск", () => {
+  it("передает фасеты в поддерживаемом backend формате, включая false/zero и transport options", async () => {
+    const response = { products: [], facets: [], sortOptions: [], pagination: { total: 0, limit: 6, offset: 0, hasMore: false } }
+    const fetchMock = vi.fn(() => Promise.resolve(ok(response)))
+    vi.stubGlobal("fetch", fetchMock)
+    const commerce = createCommerceClient({ baseUrl: "http://medusa.test", publishableKey: PUBLISHABLE_KEY })
+    await expect(commerce.catalog.list({ region_id: "region", filter: { brand: ["a", "b"], empty: [] }, in_stock: false, price_min: 0, limit: 6 })).resolves.toEqual(response)
+    const [url, init] = fetchMock.mock.calls[0]!
+    const query = new URL(String(url)).searchParams
+    expect(query.get("filter[brand]")).toBe("a,b")
+    expect(query.has("filter[empty]")).toBe(false)
+    expect(query.get("region_id")).toBe("region")
+    expect(query.get("in_stock")).toBe("false")
+    expect(query.get("price_min")).toBe("0")
+    expect(new Headers(init!.headers).get("x-publishable-api-key")).toBe(PUBLISHABLE_KEY)
+  })
+  it("поиск и подсказки используют реальные отдельные маршруты", async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(ok({ suggestions: [] })))
+    vi.stubGlobal("fetch", fetchMock)
+    const commerce = createCommerceClient({ baseUrl: "http://medusa.test", publishableKey: PUBLISHABLE_KEY })
+    await commerce.search.list({ q: "футболка", filter: { size: ["M"] } })
+    await commerce.search.suggestions({ q: "фут", region_id: "region" })
+    const urls = fetchMock.mock.calls.map(([url]) => new URL(String(url)))
+    expect(urls[0]!.pathname).toBe("/store/search")
+    expect(urls[0]!.searchParams.get("q")).toBe("футболка")
+    expect(urls[1]!.pathname).toBe("/store/search/suggestions")
+    expect(urls[1]!.searchParams.get("region_id")).toBe("region")
+  })
+  it("отмена каталога до завершения не превращается в успешный пустой ответ", async () => {
+    vi.stubGlobal("fetch", vi.fn((_url: unknown, init?: RequestInit) => new Promise((_resolve, reject) => {
+      if (init?.signal?.aborted) reject(new DOMException("aborted", "AbortError"))
+      else init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
+    })))
+    const commerce = createCommerceClient({ baseUrl: "http://medusa.test" })
+    const controller = new AbortController()
+    const promise = commerce.catalog.list({ signal: controller.signal })
+    controller.abort()
+    await expect(promise).rejects.toMatchObject({ statusCode: 499, code: "aborted" })
+  })
+})
+
+
+describe("Forms/Reviews public Commerce Client methods", () => {
+  it("uses existing backend endpoints and serializes only public query parameters", async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(ok({})))
+    vi.stubGlobal("fetch", fetchMock)
+    const commerce = createCommerceClient({ baseUrl: "https://medusa.test", publishableKey: PUBLISHABLE_KEY })
+    await commerce.forms.get("contact-form")
+    expect(String(fetchMock.mock.calls[0]![0])).toBe("https://medusa.test/store/forms/contact-form")
+    await commerce.reviews.list("prod_one", { limit: 5, offset: 10 })
+    const url = new URL(String(fetchMock.mock.calls[1]![0]))
+    expect(url.pathname).toBe("/store/products/prod_one/reviews")
+    expect(url.searchParams.get("limit")).toBe("5")
+    expect(url.searchParams.get("offset")).toBe("10")
+  })
+})

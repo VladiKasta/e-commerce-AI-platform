@@ -505,10 +505,21 @@ function num(data: TemplateData, key: string): number {
   return value
 }
 
+function renderFormManager(data: TemplateData): RenderedEmail {
+  const text = `Новый ответ формы «${str(data, "title")}». Номер: ${str(data, "submission_id")}. Откройте раздел «Формы» в Medusa Admin.`
+  return { subject: "Новый ответ формы", text, html: `<p>${escapeHtml(text)}</p>` }
+}
+function renderFormConfirmation(data: TemplateData): RenderedEmail {
+  const text = str(data, "message")
+  return { subject: "Ответ формы сохранен", text, html: `<p>${escapeHtml(text)}</p>` }
+}
+
 const TEMPLATES: Record<
   string,
   (data: TemplateData, ctx: TemplateRenderContext) => RenderedEmail
 > = {
+  "form-submission-manager": renderFormManager,
+  "form-submission-confirmation": renderFormConfirmation,
   "customer-password-reset": renderPasswordReset,
   "order-transfer-request": renderOrderTransfer,
   "order-placed": renderOrderPlaced,

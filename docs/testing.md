@@ -25,15 +25,15 @@
 | Компонент | Версия | Назначение |
 |---|---|---|
 | **Vitest** | 5.1.2 (devDependency `storefront`) | Единственный test runner проекта; unit- и интеграционные тесты в одном конфиге |
-| TypeScript strict | 5.9.3 | Спеки типизируются как остальной код |
-| Живая Medusa | 2.23.0 (dev-стек Docker Compose) | Интеграционные тесты ходят реальным HTTP в Store/Admin API |
+| TypeScript strict | 6.0.3 | Спеки типизируются как остальной код |
+| Живая Medusa | 2.23.0 (отдельный demo-стек Docker Compose на прогон) | Интеграционные тесты ходят реальным HTTP в Store/Admin API |
 | Mailpit | profile `mailpit` | Чтение фактически отправленных писем через REST API (`/api/v1/messages`) |
 
 Тесты живут в пакете `storefront` (запуск всегда через контейнер — Node.js на хосте не нужен). Конфигурация — [storefront/vitest.config.ts](../storefront/vitest.config.ts):
 
 - `environment: "node"`, `include: ["tests/**/*.spec.ts"]`;
 - `fileParallelism: false` — файлы выполняются **последовательно**: интеграционные сценарии делят один живой индекс Meilisearch (сверка намеренно повреждает и ремонтирует его), а auth-файлы — общие IP-бакеты rate limiting;
-- `sequence.sortTestsFiles` — фиксированный порядок auth-спеков: `store-auth-notifications` первым (сценарии писем требуют свободных бакетов), `store-auth-ratelimit` ПОСЛЕДНИМ (он сознательно исчерпывает IP-бакеты). Прочие файлы эти маршруты не расходуют, их взаимный порядок значения не имеет.
+- `sequence.sequencer` — штатный BaseSequencer Vitest5: точные demo catalog/reconcile проверки перед мутациями, auth notifications перед остальными auth-потребителями, rate-limit exhaustion последним. Не поддерживаемый sortTestsFiles больше не используется.
 
 Helpers и fixtures централизованно НЕ вынесены: каждый спек самодостаточен (локальные `rawFetch/storeFetch/adminFetch`, типы только используемых полей, уникальные данные прогона). Это осознанно — спеки разных этапов независимы и читаются как документация сценария.
 
@@ -130,57 +130,43 @@ storefront/tests/
 
 ## Запуск тестов
 
-Все команды — из корня репозитория (Node.js на хосте не требуется):
+Все команды — из корня репозитория, Docker Compose; Node.js на хосте не требуется:
 
 ```bash
-make test          # все тесты: unit + интеграционные (нужен запущенный стек: make up)
-make typecheck      # типы backend (tsc) + storefront (vue-tsc) — обязателен к прогону
-make lint           # medusa lint (backend) + eslint (storefront)
+make test       # unit + все integration, новый чистый demo-магазин на каждый вызов
+make test-sdk   # три SDK integration-файла, такой же новый чистый магазин
+make test-unit  # только unit, без backend/мутаций
+make lint
+make typecheck
+
+# Один или несколько файлов (также свежий изолированный стек):
+bash infrastructure/scripts/test-isolated.sh tests/integration/catalog-search.spec.ts tests/integration/search-reconcile.spec.ts tests/integration/content-sdk.spec.ts
+# Один сценарий:
+bash infrastructure/scripts/test-isolated.sh tests/integration/store-payment-providers.spec.ts -t "неверная подпись"
 ```
 
-Только unit (живая Medusa не нужна, но стек все равно должен быть поднят для `nuxt prepare`):
+Прямой `vitest` integration внутри основного контейнера **запрещен общим setup guard до исполнения тестового файла**. Тестовый runner создает новый Compose-проект `ecommerce-integration-<UTC timestamp>-<random>` с собственной БД `starter_integration`, Redis, Meilisearch, Mailpit и файловыми volumes. Миграция → штатный demo seed → admin → фиксированные даты двух поколений demo-каталога → штатный search reindex swap → Medusa/Nuxt healthy → read-only preflight (12 товаров в Store API и каталоге, Content/SEO endpoints) → Vitest.
 
-```bash
-docker compose run --rm --no-deps storefront pnpm test:unit
-```
+Каждый новый прогон получает исходные остатки/контент/покупателей, не завися от импортов и прошлых тестов. Исходные 10 товаров имеют fixture created_at 01.01.2026, longsliv-meduza/sumka-shopper-eko — 02.01.2026: это воспроизводит исходную проверку newest, не меняет production seed/бизнес-логику и не ослабляет assertions. Реальные идентификаторы выбираются по стабильному handle; старые ID dev-базы не используются.
 
-Один файл (пример):
-
-```bash
-docker compose run --rm --no-deps \
-  -e ADMIN_EMAIL -e ADMIN_PASSWORD -e PAYMENT_DEMO_WEBHOOK_SECRET \
-  -e MAILPIT_HOST=http://mailpit:8025 \
-  storefront pnpm vitest run tests/integration/store-payment-providers.spec.ts
-```
-
-Один сценарий внутри файла — фильтр по имени (`-t`):
-
-```bash
-docker compose run --rm --no-deps storefront pnpm vitest run \
-  tests/integration/store-payment-providers.spec.ts \
-  -t "неверная подпись"
-```
-
-`make test` автоматически поднимает Mailpit (при `MAILPIT_ENABLED=true`) и передает в контейнер: `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `MAILPIT_HOST`, `PAYMENT_DEMO_WEBHOOK_SECRET`, `MEILISEARCH_HOST`, `MEILISEARCH_MASTER_KEY`. При ручном запуске интеграционного файла передайте их сами (см. пример выше) — спеки честно падают в `beforeAll`, если переменной нет.
+Runner останавливает/удаляет **только свои контейнеры и сеть** при завершении, в том числе при ошибке; volumes сохраняются. Имя проекта печатается в начале лога. Старый SDK-проект и рабочий магазин не трогаются. Повторный запуск всегда новый; сохраненные volumes не переиспользуются как baseline. Не запускайте вручную down -v/volume prune. Сохраненные тестовые volumes расходуют место; удаление — отдельная явная операция владельца, runner этого не делает.
 
 ## Подготовка окружения
 
-1. Стек запущен и здоров: `make up` → `make status` (postgres/redis/meilisearch/medusa/storefront/mailpit healthy).
-2. Seed актуален (регион, dems-товары, способы оплаты/доставки): `make init` или `make seed` идемпотентны.
-3. Mailpit включен (`MAILPIT_ENABLED=true`) — письма читаются тестами уведомлений; без него эти спеки **пропускаются** (`describe.skipIf`), а не падают.
-4. `PAYMENT_DEMO_WEBHOOK_SECRET` в корневом `.env` (генерируется `make init`).
-5. Остатки демо-вариантов **STICKER-PACK** и **TEE-BASIC-OS** достаточны для прогона: спеки отгрузок восстанавливают списываемые единицы STICKER-PACK в `afterAll`, но нулевой остаток до прогона сам прогон не восстановит; `store-shipping.spec.ts` в рамках одного прогона держит до **7 одновременных резервирований TEE-BASIC-OS** (резервирования не списывают остаток — списывает только shipment — но проверка наличия считает `stocked − reserved`), поэтому остаток TEE-BASIC-OS должен быть не ниже этого числа (seed-10). При необходимости пополните штатным Admin API (`POST /admin/inventory-items/:id/location-levels/:location_id` — второй параметр — **id склада** `sloc_…`, не уровня; поле `stocked_quantity`); seed остатки не перезаписывает.
+Нужны рабочий Docker/Compose и валидный корневой .env для сборки/credentials. Основной магазин может работать одновременно или быть остановлен. Новые секреты не дублируются в файлах: test init пишет **свой** publishable key и marker проекта в отдельный test-config volume; рабочий .env не монтируется для записи. Runner экспортирует полученный ключ Nuxt и Vitest из этого volume. Основные сервисные адреса/порты фиксированы override: Medusa `http://medusa:9000`, Meilisearch `http://meilisearch:7700`, Mailpit `http://mailpit:8025`, Nuxt `http://localhost:3000` (Vitest выполняется через exec **в работающем Nuxt контейнере**, а не в пустом one-off). SMTP — только локальный Mailpit, внешние SMTP credentials пусты.
+
+Setup проверяет NODE_ENV=test, SDK_TEST_ENV=isolated, формат имени проекта, адреса, marker и соответствие publishable key тестовому bootstrap. Нет marker/key/правильного адреса — отказ, включая прямой запуск одного изменяющего файла. Это защита от случайной ошибки конфигурации, не sandbox против намеренного обхода test runner. Files выполняются последовательно, порядок задан штатным Vitest 5 sequence.sequencer: точные demo-проверки сначала, auth-notifications перед остальными auth-потребителями, auth-rate-limit последним; прочие файлы в стабильном лексическом порядке. Прежняя sequence.sortTestsFiles игнорировалась установленным Vitest. Таймауты тестов не увеличивались.
 
 ## Fixtures и очистка данных
 
-Интеграционные тесты работают на общем dev-окружении. Изоляция прогона строится на уникальных данных, а не на очистке чужих:
+Все интеграционные тесты работают в новом изолированном demo-магазине на каждый запуск. Дополнительно внутри прогона сценарии используют уникальные данные:
 
 - **Уникальные идентификаторы на прогон**: email-ы вида `spec-<этап>-<Date.now()>-…@example.com`, номера треков с временным штампом. Письма фильтруются по адресу получателя — накопление ящика Mailpit между прогонами не ломает подсчеты.
 - **Резервирования инвентаря** тестовых заказов удаляются в `afterAll` через Admin API (`DELETE /admin/reservations/:id`) — только свои (по `line_item_id` своих заказов).
 - **Отгружаемые остатки**: shipment необратимо списывает `stocked_quantity`; спеки, отгружающие единицы (`store-shipping`, `store-order-notifications`, `store-order-tracking`), фиксируют остаток STICKER-PACK в `beforeAll` и восстанавливают его в `afterAll` тем же Admin API. Тесты воспроизводимы неограниченно.
 - **Побочный эффект, не влияющий на воспроизводимость**: тестовые заказы и строки `notification` остаются навсегда (API удаления заказов в Medusa 2.23 нет); seed-данные и пользовательские заказы не затрагиваются.
 - **Аварийное завершение прогона** (Ctrl+C, падение контейнера) оставляет активные резервирования тестовых корзин — следующий прогон не зависит от них (остатки списывает только shipment), но при необходимости зачистите вручную (см. «Диагностика»).
-- **Порядок файлов фиксирован** для auth-области (`sortTestsFiles`); остальные спеки независимы: каждый тест создает свои корзины/заказы и не читает данные чужих прогонов.
+- **Порядок файлов фиксирован** через sequence.sequencer; каждый сценарий создает собственные корзины/заказы и не читает данные предыдущих прогонов.
 
 ## Написание unit-теста
 
@@ -279,12 +265,24 @@ afterAll(async () => {
 4. **429 на auth-маршрутах**: исчерпаны IP-бакеты rate limiting — окно скользящее (60 с), подождите; `store-auth-ratelimit` всегда выполняется последним именно поэтому.
 5. **Письма не находятся**: Mailpit не поднят (`make test` поднимает сам) либо письмо осталось в `failure` (SMTP недоступен) — смотрите `docker compose logs medusa` (job `notification-retry` доставляет в свое окно).
 6. **Логи backend**: `docker compose logs medusa --since 10m`; подписчики ошибок не бросают — их сбои видны в логе (`payment.captured(...)` / «Не удалось создать уведомление»).
-7. **Прерывистые (flaky) проверки**: почти всегда гонки с асинхронными событиями — замените фиксированные паузы полингом, увеличьте таймаут теста, проверьте уникальность данных прогона.
+7. **Прерывистые (flaky) проверки**: сначала проверьте изоляцию, readiness и состояние очереди. Для событий используйте ограниченный polling; не увеличивайте таймаут для маскировки ошибки окружения или регрессии.
 
 ## Правила безопасного запуска
 
-1. **`make test` запрещен при `NODE_ENV=production`** (guard в Makefile): интеграционные тесты создают заказы и письма, списывают/восстанавливают остатки и исчерпывают rate-бакеты того магазина, на который указывает корневой `.env`.
-2. **Не очищайте общую рабочую БД, Redis, поисковые индексы или пользовательские данные** для «стабильности тестов» — изоляция строится на уникальных данных прогона (см. [Fixtures](#fixtures-и-очистка-данных)); восстановление общего seed-остатка не является механизмом изоляции.
+1. **Все integration разрешены только в новом тестовом проекте runner**; одного NODE_ENV!=production недостаточно. Рабочий development-магазин тоже содержит пользовательские данные.
+2. **Не очищайте общую рабочую БД, Redis, поисковые индексы или пользовательские данные** для «стабильности тестов» — изоляция строится на отдельном чистом Compose-проекте, уникальные fixture нужны для разделения сценариев внутри прогона (см. [Fixtures](#fixtures-и-очистка-данных)); восстановление общего seed-остатка не является механизмом изоляции.
 3. **Не правьте исходники backend во время прогона** — `medusa develop` перезапускается на каждом изменении, интеграционные запросы падают.
-4. **Полная аппаратная изоляция тестов** (отдельные postgres/redis/meilisearch/medusa) — принятое решение, вынесено в отдельный подэтап ([PROGRESS.md](PROGRESS.md), этап 6.5): до её реализации тесты гоняются только на dev-окружении.
+4. **Полная изоляция реализована:** изменяющие integration запускаются только через make test / make test-sdk, новый demo-магазин на каждый запуск. Рабочий dev для таких тестов запрещен и блокируется guard.
 5. Каждый новый сценарий: уникальные данные на прогон + очистка своих резервирований/восстановление остатков в `afterAll` + никаких зависимостей от данных предыдущих прогонов и порядка файлов.
+
+
+## Изолированные проверки Frontend SDK
+
+`make test-sdk` использует тот же runner, что make test: private-sdk.spec.ts, public-sdk.spec.ts, content-sdk.spec.ts. Предварительные test-sdk-up/status/down больше не нужны и удалены, чтобы сохраненный измененный магазин не становился baseline следующего прогона. Собственный unmanaged product удаляется afterAll; тестовые заказы/identity/уведомления остаются только в сохраненной тестовой БД.
+
+Backend source монтируется read-only. `.medusa`, static и private имеют свои project-scoped volumes; static/private/test-config — nocopy, рабочие файлы из образа туда не копируются. Сгенерированный Nuxt buildDir — внутри контейнера `/tmp/starter-sdk-test-nuxt`, основная `.nuxt` не перезаписывается тестовым приложением. Корневой .env/рабочие volumes/индексы не очищаются. Реальный browser SSR/hydration SDK — отдельная fixture, команда в composables.md.
+
+
+### ERR_EMPTY_RESPONSE и OOM в dev-окружении
+
+Проверять docker inspect: OOMKilled/Health и наличие дочернего Medusa-процесса. medusa develop может оставить родительский процесс живым после OOM ребенка: контейнер Up, но API не слушает, curl дает Empty reply, браузер — ERR_EMPTY_RESPONSE. Это фактически подтверждено 02.12.2026. Не запускать одновременно полный набор тестов, сборку и холодную загрузку Admin нескольких стеков в ограниченной Docker VM. Последовательные проверки прошли без увеличения таймаутов. HTTP200 HTML не заменяет вход/действия/JS-приемку Admin. HMR ws://localhost:5173 в test overlay не опубликован; его предупреждение не является причиной смерти API.

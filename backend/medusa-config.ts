@@ -46,6 +46,8 @@ module.exports = defineConfig({
     },
   },
   modules: [
+    { resolve: "./src/modules/forms" },
+    { resolve: "./src/modules/product-reviews" },
     // Штатные Redis-провайдеры инфраструктурных модулей Medusa:
     // кэш, шина событий и движок workflows хранят состояние в Redis,
     // чтобы окружение разработки было максимально близко к production.

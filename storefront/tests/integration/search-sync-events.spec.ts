@@ -28,7 +28,7 @@ const publishableKey =
   process.env.NUXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY ??
   process.env.MEDUSA_PUBLISHABLE_KEY
 
-const HOODIE_ID = "prod_01M87JXH5R6WX9T1HH0G6DG3EA"
+let HOODIE_ID: string
 
 // ── HTTP-хелперы ──────────────────────────────────────────────────────────
 
@@ -138,6 +138,9 @@ beforeAll(async () => {
     throw new Error(`Не удалось аутентифицировать администратора: HTTP ${auth.status}`)
   }
   token = auth.body.token
+  const fixture = await adminFetch<{ products: Array<{ id: string }> }>("/admin/products?handle=hudi-polyarnoe", { token })
+  if (fixture.status !== 200 || fixture.body?.products.length !== 1) throw new Error("Expected exactly one demo hoodie by handle")
+  HOODIE_ID = fixture.body.products[0]!.id
 
   // Активный физический индекс — из подтверждения сверкой (БД приложения).
   const summary = await reconcile()
@@ -163,7 +166,8 @@ afterAll(async () => {
 describe("Событийная синхронизация значений характеристик", () => {
   const code = `test-sync-${Date.now()}`
   let attributeId = ""
-  const product = HOODIE_ID
+  let product: string
+  beforeAll(() => { product = HOODIE_ID })
 
   it("назначение: значение появляется в документах по событию created", async () => {
     const created = await adminFetch<{ attribute?: { id?: string } }>(

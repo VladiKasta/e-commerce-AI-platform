@@ -37,13 +37,13 @@ import {
  * docs/ARCHITECTURE.md):
  *
  *  1. Основной запрос: distinct=product_id + page-пагинация → ТОЧНЫЙ totalHits
- *     (число уникальных товаров) и сгруппированная выдача. В этом же запросе
- *     запрашиваются facetDistribution/facetStats всех фасетов БЕЗ активного
- *     собственного фильтра (для них disjunctive-режим совпадает с базовым).
+ *     (число уникальных товаров) и сгруппированная выдача. Отдельный facet-only
+ *     запрос перечисляет значения неактивных фасетов по всем вариантам.
  *  2. Disjunctive faceting: отдельные подзапросы — только для фасетов С
  *     активным собственным фильтром (исключаем его, чтобы пересчитать фасет).
- *     facetDistribution Meilisearch считает ПРЕДСТАВИТЕЛЕЙ distinct
- *     (проверено на живом индексе), поэтому точные счетчики уникальных
+ *     Для перечисления значений distinct=primary_key сохраняет все варианты;
+ *     distinct=product_id здесь терял бы значения других вариантов товара.
+ *     Точные счетчики уникальных
  *     товаров считаются отдельными count-запросами на каждое значение
  *     (hitsPerPage=0, точный totalHits) в ОДНОМ multi-search вызове.
  *     Count-запросы НЕ выполняются, когда distribution фасета пуста —
@@ -128,7 +128,8 @@ function getMeilisearchProvider(
  * Свежий кэш (TTL 30 с) ускоряет запросы без обращения к БД.
  */
 const ACTIVE_INDEX_CACHE_TTL_MS = 30_000
-let activeIndexCache: { physicalName: string; expiresAt: number } | null = null
+type ActiveIndexVersion = { physicalName: string; definitionHash?: string }
+let activeIndexCache: (ActiveIndexVersion & { expiresAt: number }) | null = null
 
 type PgConnection = {
   raw: (sql: string, bindings?: unknown[]) => Promise<unknown>
@@ -151,15 +152,15 @@ class SearchIndexUnavailableError extends Error {
 async function resolveActivePhysicalIndex(
   container: MedusaContainer,
   indexName: string
-): Promise<string> {
+): Promise<ActiveIndexVersion> {
   if (activeIndexCache && Date.now() < activeIndexCache.expiresAt) {
-    return activeIndexCache.physicalName
+    return activeIndexCache
   }
 
-  const fresh = await resolveActivePhysicalNameFromModule(container, indexName)
+  const fresh = await resolveActiveIndexVersionFromModule(container, indexName)
   if (fresh) {
     activeIndexCache = {
-      physicalName: fresh,
+      ...fresh,
       expiresAt: Date.now() + ACTIVE_INDEX_CACHE_TTL_MS,
     }
     return fresh
@@ -168,7 +169,7 @@ async function resolveActivePhysicalIndex(
   // Ошибка определения активной версии: деградация к последней
   // подтвержденной ready-версии (она была атомарно активирована модулем).
   if (activeIndexCache) {
-    return activeIndexCache.physicalName
+    return activeIndexCache
   }
 
   // Подтвержденной версии нет — честный отказ вместо угадывания индекса.
@@ -185,6 +186,10 @@ export async function resolveActivePhysicalNameFromModule(
   container: MedusaContainer,
   indexName: string
 ): Promise<string | null> {
+  return (await resolveActiveIndexVersionFromModule(container, indexName))?.physicalName ?? null
+}
+
+async function resolveActiveIndexVersionFromModule(container: MedusaContainer, indexName: string): Promise<ActiveIndexVersion | null> {
   let connection: PgConnection | null = null
   try {
     connection = container.resolve(
@@ -196,7 +201,7 @@ export async function resolveActivePhysicalNameFromModule(
 
   try {
     const result = (await connection.raw(
-      `SELECT siv.physical_name AS physical_name
+      `SELECT siv.physical_name AS physical_name, siv.definition_hash AS definition_hash
          FROM search_index si
          JOIN search_index_version siv
            ON siv.search_index_id = si.id AND siv.version = si.active_version
@@ -206,13 +211,13 @@ export async function resolveActivePhysicalNameFromModule(
           AND siv.status = 'ready'
         LIMIT 1`,
       [indexName]
-    )) as { rows?: Array<{ physical_name: string }> }
+    )) as { rows?: Array<{ physical_name: string; definition_hash?: string }> }
 
     const rows = Array.isArray(result)
-      ? (result[0] as Array<{ physical_name: string }>)
+      ? (result[0] as Array<{ physical_name: string; definition_hash?: string }>)
       : (result?.rows ?? [])
 
-    return rows[0]?.physical_name ?? null
+    return rows[0] ? { physicalName: rows[0].physical_name, definitionHash: rows[0].definition_hash } : null
   } catch {
     // Недоступность служебного запроса не должна ломать поиск:
     // деградация к последней подтвержденной ready-версии.
@@ -242,6 +247,11 @@ function toNumber(value: string, field: string): number {
   return parsed
 }
 
+/** Keep the existing active schema usable until an explicitly approved reindex. */
+export function resolveFacetDistinct(index: Pick<SearchTypes.ResolvedSearchIndexDefinition, "primary_key" | "definition_hash">, activeDefinitionHash?: string): string {
+  return activeDefinitionHash === index.definition_hash ? index.primary_key : "product_id"
+}
+
 export class CatalogSearchService {
   private readonly container: MedusaContainer
 
@@ -251,6 +261,7 @@ export class CatalogSearchService {
   private async resolveProvider(): Promise<{
     provider: SearchTypes.ISearchProvider
     index: SearchTypes.ResolvedSearchIndexDefinition
+    facetDistinct: string
   }> {
     const searchService = this.container.resolve(Modules.SEARCH)
     // Публичный getIndex() возвращает определение с КОРНЕВЫМ physical_name
@@ -260,12 +271,12 @@ export class CatalogSearchService {
     // обслуживать корректные данные, брошенные версии вычищает сам модуль.
     const definition = searchService.getIndex(INDEX_NAME)
     const provider = getMeilisearchProvider(this.container)
-    const physicalName = await resolveActivePhysicalIndex(
+    const active = await resolveActivePhysicalIndex(
       this.container,
       INDEX_NAME
     )
 
-    return { provider, index: { ...definition, physical_name: physicalName } }
+    return { provider, index: { ...definition, physical_name: active.physicalName }, facetDistinct: resolveFacetDistinct(definition, active.definitionHash) }
   }
 
   private async listAttributeMeta(): Promise<AttributeMeta[]> {
@@ -631,7 +642,7 @@ export class CatalogSearchService {
       }
     }
 
-    const { provider, index } = await this.resolveProvider()
+    const { provider, index, facetDistinct } = await this.resolveProvider()
 
     const providerQuery = (filters: SearchTypes.SearchFilters, extra: {
       pagination?: SearchTypes.SearchPagination
@@ -710,10 +721,9 @@ export class CatalogSearchService {
     }
 
     // ── Раунд 1: основная выдача + перечисление значений фасетов ─────────
-    // Оптимизация: у фасета БЕЗ активного собственного фильтра disjunctive-
-    // режим совпадает с базовым, поэтому его distribution/stats запрашиваются
-    // в основном запросе. Отдельный подзапрос остается только у фасетов
-    // С активным собственным фильтром (его нужно исключить).
+    // У неактивных фасетов одинаковые фильтры: один общий facet-only запрос.
+    // Основная выдача группирует товары, перечисление фасетов — документы.
+    // Активный собственный фильтр исключается отдельным подзапросом.
     const selectedValues = new Map(Object.entries(query.filter ?? {}))
 
     const facetHasActiveFilter = (facet: (typeof facetPlan)[number]): boolean => {
@@ -751,10 +761,17 @@ export class CatalogSearchService {
           pagination: { skip: query.offset, take: query.limit },
           distinct: "product_id",
           count: "exact",
-          ...(baseFacetRequests.length ? { facets: baseFacetRequests } : {}),
         }
       ),
     ]
+
+    // Override the index-level product grouping with the unique document key:
+    // enumerating representatives can lose values belonging to other variants.
+    if (baseFacetRequests.length) {
+      round1.push(providerQuery(this.buildFilters({ currencyCode, channelIds, query, attributes: attributeIndex }), {
+        pagination: { skip: 0, take: 0 }, count: "none", distinct: facetDistinct, facets: baseFacetRequests,
+      }))
+    }
 
     for (const facet of activeFacets) {
       round1.push(
@@ -769,7 +786,7 @@ export class CatalogSearchService {
           {
             pagination: { skip: 0, take: 0 },
             count: "none",
-            distinct: "product_id",
+            distinct: facetDistinct,
             facets:
               facet.kind === "range"
                 ? [{ field: facet.field, type: "stats" }]
@@ -794,12 +811,11 @@ export class CatalogSearchService {
     const round1Results = await provider.searchMany(round1)
     const main = round1Results[0]
 
-    // Источник distribution/stats каждого фасета: основной запрос для
-    // фасетов без собственного фильтра, disjunctive-подзапрос — для активных.
+    // Общий facet-only результат для неактивных, отдельные — для активных.
     const facetSources = new Map<string, (typeof round1Results)[number]>()
-    inactiveFacets.forEach((facet) => facetSources.set(facet.code, main))
+    inactiveFacets.forEach((facet) => facetSources.set(facet.code, round1Results[1]))
     activeFacets.forEach((facet, position) =>
-      facetSources.set(facet.code, round1Results[position + 1])
+      facetSources.set(facet.code, round1Results[position + 1 + (baseFacetRequests.length ? 1 : 0)])
     )
 
     // ── Раунд 2: точные счетчики уникальных товаров на значение ─────────

@@ -47,6 +47,7 @@
 | `MEDUSA_PUBLISHABLE_KEY` | — | нет | [seed] | public | Publishable API key Store API. Создается seed-скриптом и записывается в `.env`; не секрет. Пустое значение допустимо только до первой инициализации. Seed привязывает ключ витрины **только** к каналу «Веб-витрина» (штатный `linkSalesChannelsToApiKeyWorkflow`, add/remove) — без этого Medusa требует явный `sales_channel_id` при создании корзины. Повторные запуски идемпотентны; новые ключи не создаются, publishable-ключи без привязки к витрине не изменяются. |
 | `JWT_SECRET` | — | да | [auto] | private | Секрет JWT Medusa (hex, 64 символа). Значение `supersecret` отклоняется валидатором. |
 | `COOKIE_SECRET` | — | да | [auto] | private | Секрет cookies Medusa (hex, 64 символа). |
+| `NUXT_SESSION_PASSWORD` | — | для приватного BFF | [auto] | private | Отдельный секрет sealed HttpOnly-сессии Nitro (64 hex). Генерируется generate-secrets.sh; передается как приватный runtimeConfig.sessionPassword, никогда не в public. Отсутствие — 503 приватных маршрутов; смена сбрасывает сессии. |
 | `STORE_CORS` | `http://localhost:3000` | да | вручную | private | Разрешенные origins для Store API (через запятую, без слэша в конце). |
 | `ADMIN_CORS` | `http://localhost:9000,http://localhost:5173` | да | вручную | private | Разрешенные origins для Admin API. |
 | `AUTH_CORS` | `http://localhost:3000,http://localhost:9000,http://localhost:5173` | да | вручную | private | Разрешенные origins для `/auth/*` (объединение store и admin origins). |
@@ -183,3 +184,8 @@ Production: доступный покупателю способ — тольк�
 2. В браузер попадают только `NUXT_PUBLIC_*` и publishable API key — серверные секреты (`JWT_SECRET`, `COOKIE_SECRET`, `ADMIN_PASSWORD`, пароли БД) в клиентский код не передаются.
 3. Compose-конфигурация использует синтаксис `${VAR:?error}` — запуск с незаполненной обязательной переменной падает с понятным сообщением до старта контейнеров.
 4. При добавлении новой переменной: обновите `.env.example`, этот файл и при необходимости `validate-env.mjs` и `docker-compose.yml`.
+
+
+### Переменные изолированного test runner (02.12.2026)
+
+Оператор не добавляет их в рабочий .env: runner/Compose задают только в тестовых контейнерах `INTEGRATION_TEST_PROJECT=ecommerce-integration-<timestamp>-<random>`, `SDK_TEST_ENV=isolated`, `TEST_STOREFRONT_URL=http://localhost:3000`, NODE_ENV=test. Имя проекта сверяется с bootstrap marker в test-config volume, publishable key читается оттуда же. DB — starter_integration в собственной PostgreSQL; сервисные URL фиксированы тестовым override, внешняя SMTP-авторизация выключена. NUXT_CONTENT_SOURCE=local для детерминированных Nitro Content SDK checks; Medusa ContentSource adapter проверяется отдельными integration-файлами. Корневые адреса основного магазина и ключ не переписываются. Команды — [testing.md](testing.md).

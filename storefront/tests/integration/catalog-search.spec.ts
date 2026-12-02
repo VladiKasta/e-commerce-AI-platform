@@ -282,6 +282,9 @@ describe("Store API каталога: пересчет фасетов", () => {
     expect(sizeM?.count).toBe(2)
     expect(sizeS?.count).toBe(2)
 
+    const unselected = await catalog(`?filter[color]=${enc("Чёрный")}&limit=1`)
+    expect(optionsOf(facet(unselected.body, "size")).find(option => option.value === "S")?.count).toBe(2)
+
     // Фасет color: выбранное значение доступно для снятия фильтра.
     const colorOptions = optionsOf(facet(body, "color"))
     expect(
