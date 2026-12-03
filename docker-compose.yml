@@ -3,6 +3,10 @@ name: ecommerce-starter
 # Общие переменные окружения для всех процессов Medusa (init и medusa).
 # Каждый контейнер получает только необходимые ему переменные.
 x-medusa-env: &medusa-env
+  BACKUP_ADMIN_ENABLED: ${BACKUP_ADMIN_ENABLED:-false}
+  BACKUP_ADMIN_USER_IDS: ${BACKUP_ADMIN_USER_IDS:-}
+  BACKUP_RUNNER_URL: ${BACKUP_RUNNER_URL:-}
+  BACKUP_RUNNER_TOKEN: ${BACKUP_RUNNER_TOKEN:-}
   URL_REDIRECTS_ENABLED: ${URL_REDIRECTS_ENABLED:-false}
   NODE_ENV: ${NODE_ENV:-development}
   DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST:?POSTGRES_HOST не задан в .env}/${POSTGRES_DB}

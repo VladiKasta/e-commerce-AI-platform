@@ -14,6 +14,7 @@
 export type AdminFetchOptions = {
   method?: string
   body?: unknown
+  headers?: Record<string, string>
 }
 
 /** fetch к Admin API с session-аутентификацией; ошибка — Error с message API. */
@@ -25,7 +26,7 @@ export async function adminFetch<T>(
   const res = await fetch(path, {
     credentials: "include",
     method: options.method ?? "GET",
-    headers: hasBody ? { "Content-Type": "application/json" } : undefined,
+    headers: { ...(hasBody ? { "Content-Type": "application/json" } : {}), ...options.headers },
     ...(hasBody ? { body: JSON.stringify(options.body) } : {}),
   })
 

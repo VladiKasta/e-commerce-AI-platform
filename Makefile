@@ -125,3 +125,6 @@ test-unit: ## Unit-тесты без backend и интеграционных м�
 
 test-sdk: ## SDK integration в новом изолированном demo-магазине
 	@bash $(SCRIPTS)/test-isolated.sh tests/integration/private-sdk.spec.ts tests/integration/public-sdk.spec.ts tests/integration/content-sdk.spec.ts
+
+backup-admin: ## Запустить узкий host executor существующего backup CLI
+	@node $(SCRIPTS)/backup-admin.mjs

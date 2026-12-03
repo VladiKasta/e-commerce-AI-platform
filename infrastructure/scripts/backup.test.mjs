@@ -69,7 +69,7 @@ if(process.argv.includes('--version')) console.log('mock age');
 else if(process.env.TEST_MODE==='encrypt') {process.stdin.resume();process.stdin.on('end',()=>{process.exitCode=2;});}
 else process.stdin.pipe(process.stdout);`;
 async function setup(t, mode='ok') {
-  const base=await fs.mkdtemp(path.join(os.tmpdir(),'backup-test-'));
+  const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'backup-test-')));
   t.after(()=>fs.rm(base,{recursive:true,force:true}));
   const root=path.join(base,'project'), out=path.join(base,'backups'), bin=path.join(base,'bin');
   await fs.mkdir(path.join(root,'infrastructure/scripts'),{recursive:true});
