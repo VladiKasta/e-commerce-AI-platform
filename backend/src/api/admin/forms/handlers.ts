@@ -1,3 +1,4 @@
+import { isFormFile } from "../../../modules/forms/utils/files"
 import type { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { z } from "@medusajs/framework/zod"
 import { MedusaError, Modules } from "@medusajs/framework/utils"
@@ -99,4 +100,13 @@ export async function updateSubmission(req: AuthenticatedMedusaRequest, res: Med
   if (!result.success) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Некорректный статус или комментарий")
   res.json({ submission: await service(req).updateFormSubmissions({ id: req.params.id, ...result.data }) })
 }
-export async function deleteSubmission(req: AuthenticatedMedusaRequest, res: MedusaResponse) { await service(req).deleteFormSubmissions(req.params.id); res.json({ id: req.params.id, deleted: true }) }
+export async function deleteSubmission(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
+  const row = await service(req).retrieveFormSubmission(req.params.id)
+  await locked(req, row.form_id, async () => {
+    const current = await service(req).retrieveFormSubmission(row.id)
+    const ids = Object.values(current.values).filter(isFormFile).flatMap(value => value.file_id ? [value.file_id] : [])
+    if (ids.length) await req.scope.resolve(Modules.FILE).deleteFiles(ids)
+    await service(req).deleteFormSubmissions(row.id)
+  })
+  res.json({ id: row.id, deleted: true })
+}

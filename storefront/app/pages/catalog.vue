@@ -43,6 +43,7 @@ const errorData = computed<CommerceErrorData | null>(() => {
 	if (!error.value) return null
 	return {
 		message: error.value.message,
+
 		statusCode: 'statusCode' in error.value ? error.value.statusCode : undefined,
 	}
 })

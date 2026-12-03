@@ -1,5 +1,7 @@
 # Установка
 
+Объединенная инструкция по чистой машине и подготовке production: [deployment.md](deployment.md), [PDF](deployment-guide.pdf). Текущий Compose запускает dev-серверы; production требует отдельного принятого runtime.
+
 Пошаговая инструкция установки eCommerce Starter Kit с нуля, повторного запуска и диагностики ошибок.
 
 ## 1. Системные требования

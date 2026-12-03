@@ -30,6 +30,17 @@ afterEach(() => {
 })
 
 describe("Commerce Client: publishable key и query", () => {
+  it("resolves URL history through the shared typed transport", async () => {
+    const result = { redirect: { from_path: '/old', location: '/new', status_code: 301 } }
+    const fetchMock = vi.fn(() => Promise.resolve(ok(result)))
+    vi.stubGlobal('fetch', fetchMock)
+    const commerce = createCommerceClient({ baseUrl: 'http://medusa.test', publishableKey: PUBLISHABLE_KEY })
+    expect(await commerce.redirects.resolve('/old')).toEqual(result)
+    const [url] = fetchMock.mock.calls[0]!
+    expect(new URL(String(url)).pathname).toBe('/store/url-redirects/resolve')
+    expect(new URL(String(url)).searchParams.get('path')).toBe('/old')
+  })
+
   it("передает publishable API key во все запросы", async () => {
     const fetchMock = vi.fn(() => Promise.resolve(ok({ products: [], count: 0, limit: 50, offset: 0 })))
     vi.stubGlobal("fetch", fetchMock)

@@ -98,6 +98,10 @@ export function createCommerceClient(options: CommerceClientOptions): CommerceCl
 	}
 
 	return {
+    redirects: { resolve: (path, options = {}) => {
+      const { init, timeoutMs } = splitTransportOptions(options)
+      return request('/store/url-redirects/resolve', { ...init, query: { path } }, timeoutMs)
+    } },
 		forms: { get: (slug, params = {}) => {
 			const { init, timeoutMs } = splitTransportOptions(params)
 			return request<{ form: StoreForm }>(`/store/forms/${encodeURIComponent(slug)}`, init, timeoutMs)

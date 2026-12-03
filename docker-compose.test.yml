@@ -8,6 +8,7 @@ services:
     ports: !reset []
   init:
     environment:
+      URL_REDIRECTS_ENABLED: 'true'
       NODE_ENV: test
       INTEGRATION_TEST_PROJECT: ${INTEGRATION_TEST_PROJECT:?Use infrastructure/scripts/test-isolated.sh}
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/starter_integration
@@ -46,7 +47,7 @@ services:
         target: /server/backend/private
         volume:
           nocopy: true
-    command: ['sh', '-ec', 'touch /server/test-config/.env && ln -s /server/test-config/.env /server/.env && pnpm migrate && SEED_DEMO_DATA=true pnpm seed && pnpm create-admin && printf "%s\n" "$$INTEGRATION_TEST_PROJECT" > /server/test-config/.integration-project']
+    command: ['sh', '-ec', 'touch /server/test-config/.env && ln -s /server/test-config/.env /server/.env && pnpm migrate && SEED_DEMO_DATA=true pnpm seed && pnpm create-admin && pnpm url-redirects:init && printf "%s\n" "$$INTEGRATION_TEST_PROJECT" > /server/test-config/.integration-project']
   medusa:
     ports: !reset []
     healthcheck:
@@ -54,6 +55,7 @@ services:
     environment:
       PORT: 9000
       NUXT_PUBLIC_SITE_URL: http://localhost:3000
+      URL_REDIRECTS_ENABLED: 'true'
       NODE_ENV: test
       INTEGRATION_TEST_PROJECT: ${INTEGRATION_TEST_PROJECT:?Use infrastructure/scripts/test-isolated.sh}
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/starter_integration
@@ -98,7 +100,8 @@ services:
       TEST_STOREFRONT_URL: http://localhost:3000
       MEILISEARCH_HOST: http://meilisearch:7700
       MAILPIT_HOST: http://mailpit:8025
-      NUXT_CONTENT_SOURCE: local
+      NUXT_URL_REDIRECTS_ENABLED: 'true'
+      NUXT_CONTENT_SOURCE: medusa
       NUXT_PUBLIC_STORE_CURRENCY: rub
       NUXT_PUBLIC_STORE_LOCALE: ru-RU
       NUXT_MEDUSA_URL: http://medusa:9000

@@ -1,3 +1,4 @@
+import { encodeFormFiles } from "#shared/utils/form-files"
 import { computed, ref, toValue, watch, type MaybeRefOrGetter } from "vue"
 import type { FormSubmissionInput, FormSubmissionResult } from "#shared/types/forms"
 import { CommerceError } from "#shared/utils/commerce-error"
@@ -13,12 +14,14 @@ export function useFormSubmission(slug: MaybeRefOrGetter<string>) {
   watch([() => toValue(slug), identity], reset, { flush: "sync" })
   function submit(input: FormSubmissionInput, idempotencyKey?: string): Promise<FormSubmissionResult> {
     const target = toValue(slug), revision = identity.value
-    const submission = { ...input, values: { ...input.values } }
+    const submission = { ...input, values: Object.fromEntries(Object.entries(input.values).map(([field, value]) => [field, value && typeof value === "object" && !(typeof File !== "undefined" && value instanceof File) ? { ...value } : value])) }
     attemptKey = idempotencyKey ?? attemptKey ?? crypto.randomUUID()
     const key = attemptKey
     return action.run(async () => {
       if (revision !== identity.value || target !== toValue(slug)) throw new CommerceError("Контекст формы изменился", { statusCode: 409, code: "context_changed" })
-      const result = await api.request<FormSubmissionResult>(`forms/${encodeURIComponent(target)}/submissions`, { method: "POST", body: { ...submission, idempotency_key: key } })
+      const encoded = await encodeFormFiles(submission, form.data.value?.form)
+      if (revision !== identity.value || target !== toValue(slug)) throw new CommerceError("Контекст формы изменился", { statusCode: 409, code: "context_changed" })
+      const result = await api.request<FormSubmissionResult>(`forms/${encodeURIComponent(target)}/submissions`, { method: "POST", body: { ...encoded, idempotency_key: key } })
       if (revision !== identity.value || target !== toValue(slug) || key !== attemptKey) throw new CommerceError("Контекст формы изменился", { statusCode: 409, code: "context_changed" })
       data.value = result
       return result

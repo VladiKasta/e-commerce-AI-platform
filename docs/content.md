@@ -420,3 +420,36 @@ try {
 - Редактирование контента: `CONTENT_SOURCE=medusa` — Medusa Admin ([docs/content-admin.md](content-admin.md)); `CONTENT_SOURCE=local` — файлы репозитория (`storefront/content/`), черновики — `draft: true`, публикация — коммит/PR. Автосинхронизации источников нет (решение №47).
 - Единый конвейер рендера Markdown → HTML с обязательной санитизацией **реализован этапом 7.6** (marked 17 + sanitize-html — общий с этапом 8; [docs/rich-text.md](rich-text.md)); витрина подключает его на этапах 9–10, Medusa-адаптер — использует с 7.8.
 - Коммерческие данные (товары, цены, остатки, заказы) в контентной подсистеме не создаются и не синхронизируются — принцип решений №45/№46/№47.
+
+## Интеграция CMS с Nuxt (этап10, 03.12.2026 — реализация/приемка)
+
+Добавляются SSR-маршруты /news (рубрика category, page/limit), /news/:slug и /:slug. Статические маршруты магазина имеют приоритет, зарезервированные slug не отдаются как CMS. Страницы работают только через существующие useContent/useNews и ContentSource, без нового API-клиента/кеша. HTML тела формируется только серверным renderMarkdown; формы — ContentForms → существующий StoreForm по formSlugs. Шаблоны default/sidebar/full-width/landing выбирают нейтральное представление, неизвестный шаблон fallback default. Изменения файлов local читаются сервером; в production content/ должен быть доступен runtime. Материалы medusa публикуются/меняются через Admin без пересборки Nuxt. Дизайн существующих страниц не изменяется.
+
+SEO использует useSeoContent/useSiteSettings, overrides titleTemplate=null для индивидуального title и материализованного глобального шаблона, SSR canonical/robots/OG. Markdown CMS body — основной индексируемый текст; отдельного seoText у CMS DTO нет (поле коммерческих сущностей остается в useStoreSeo). JSON-LD Article/BreadcrumbList сериализуется с экранированием '<'. Новости с рубриками/пагинацией/измененным limit получают noindex,follow и self-canonical; основная /news — index,follow. Ненайденный/неопубликованный материал — HTTP404, ошибка источника —503. Backend и его публикационные правила остаются источником истины.
+
+В редакторах опубликованных pages/news добавляется «Открыть на сайте»: используется штатный admin.storefrontUrl Medusa (NUXT_PUBLIC_SITE_URL), без fallback localhost. Compose передает существующую переменную в backend; после смены URL Admin необходимо пересобрать. Если URL не настроен, кнопка disabled. Статус реализации редиректов/приемки — PROGRESS.md; до подтвержденного прогона этап10 целиком не завершен.
+
+Пример: в Admin → «Информационные страницы» создайте материал со slug `delivery`, заполните Markdown, выберите зарегистрированную форму и опубликуйте. Он появится на `/delivery`; редактирование опубликованного материала обновит страницу при следующем запросе. Статический Vue-маршрут с тем же путем имеет приоритет — зарезервированные пути магазина нельзя использовать как информационные slug. Для новости задайте slug `new-collection` и рубрику, опубликуйте: `/news/new-collection`, список `/news?category=<slug-рубрики>&page=2`. Номер страницы начинается с1, размер по умолчанию10, максимальный100.
+
+Минимальная собственная CMS-страница в Nuxt может переиспользовать те же блоки:
+
+```vue
+<script setup lang="ts">
+const content = await useContent().getPage('delivery')
+</script>
+<template>
+  <ContentLayout v-if="content.data.value?.page">
+    <ContentHeading :title="content.data.value.page.title" />
+    <ContentMarkdown :html="content.data.value.bodyHtml ?? ''" />
+    <ContentForms :slugs="content.data.value.page.formSlugs" />
+  </ContentLayout>
+</template>
+```
+
+Для полноценной страницы учитывайте 404/ошибку источника и подключите useSeoContent, как в `app/pages/[slug].vue`. ContentPagination принимает `path`, `page`, `pages` и текущий `query`, сохраняет фильтры в ссылках. ContentMarkdown принимает только `bodyHtml` существующего ContentSource API, никогда не передавайте ему сырой пользовательский HTML.
+
+Браузерная приемка на изолированном окружении (03.12.2026):
+
+![Опубликованная новость](screenshots/cms-integration/news.jpg)
+
+![CMS-страница с зарегистрированной формой и динамическим title](screenshots/cms-integration/page-form.jpg)

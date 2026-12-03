@@ -136,7 +136,11 @@ export interface CommerceRegionsApi {
 }
 
 /** Типизированный клиент Commerce API. Расширяется новыми группами (cart, auth, …) поэтапно. */
+export interface UrlRedirectResolution {
+  redirect: null | { from_path: string; location: string; status_code: 301 }
+}
 export interface CommerceClient {
+  redirects: { resolve(path: string, options?: CommerceRequestOptions): Promise<UrlRedirectResolution> }
   forms: { get(slug: string, options?: CommerceRequestOptions): Promise<{ form: StoreForm }> }
   reviews: { list(productId: string, params?: { limit?: number; offset?: number } & CommerceRequestOptions): Promise<ProductReviewsResponse> }
   seo: { get(entity: "product" | "category" | "collection", handle: string, options?: CommerceRequestOptions): Promise<{ seo: CommerceSeo | null }> }

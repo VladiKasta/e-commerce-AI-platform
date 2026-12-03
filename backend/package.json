@@ -12,6 +12,7 @@
     "migrate": "medusa db:migrate",
     "seed": "medusa exec ./src/scripts/seed.ts",
     "create-admin": "medusa exec ./src/scripts/create-admin.ts",
+    "url-redirects:init": "medusa exec ./src/scripts/url-redirects-init.ts",
     "search:init": "medusa exec ./src/scripts/search-init.ts",
     "search:reindex": "medusa exec ./src/scripts/search-reindex.ts",
     "search:status": "medusa exec ./src/scripts/search-status.ts"

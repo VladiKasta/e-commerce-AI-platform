@@ -1,3 +1,4 @@
+import { readFormSubmissionBody } from "../../utils/commerce/form-body"
 import type { FormSubmissionResult } from '#shared/types/forms'
 import type { ProductReviewSubmissionResult } from '#shared/types/product-reviews'
 import type { OrderTracking } from '#shared/types/private-commerce'
@@ -14,7 +15,8 @@ export default defineEventHandler(async event => {
 	const route = path.join('/')
 	const session = await commerceSession(event)
 	let transport = commerceTransport(event, session.data.token)
-	const body: Record<string, unknown> = method === 'GET' ? {} : await readBody(event)
+	const fileSubmission = method === 'POST' && path[0] === 'forms' && path.length === 3 && path[2] === 'submissions'
+	const body: Record<string, unknown> = method === 'GET' ? {} : fileSubmission ? await readFormSubmissionBody(event) : await readBody(event)
 	if (!body || typeof body !== 'object' || Array.isArray(body))
 		throw createError({ statusCode: 400, statusMessage: 'invalid_body' })
 	function input(allowed: string[]): Record<string, unknown> {

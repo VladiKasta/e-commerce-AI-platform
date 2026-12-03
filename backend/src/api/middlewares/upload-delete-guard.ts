@@ -191,6 +191,14 @@ export async function guardUploadDelete(
   }
 
   const scope = req.scope
+  if (fileId.startsWith("private-") && fileId.includes("-form-")) {
+    const connection = scope.resolve<PgConnectionLike>(ContainerRegistrationKeys.PG_CONNECTION)
+    const result = await connection.raw(`select s.id from form_submission s, lateral jsonb_each(s."values") f where s.deleted_at is null and f.value->>'file_id' = ? limit 1`, [fileId])
+    if (rawRows<{ id: string }>(result).length) {
+      res.status(409).json({ type: "conflict", message: "Файл используется ответом формы. Удалите ответ для удаления вложений." })
+      return
+    }
+  }
   const fileModule = scope.resolve<FileModuleLike>(Modules.FILE)
 
   let url: string | undefined

@@ -225,3 +225,11 @@ describe("useProductVariants", () => {
     expect(one.inStock.value).toBeNull()
   })
 })
+
+it('pagination can cap a URL limit for content listings without changing its default contract', () => {
+  route.query = { page: '2', limit: '1000' }
+  const pagination = scope.run(() => usePagination(500, { syncUrl: true, limit: 10, maxLimit: 100 }))!
+  expect(pagination.limit.value).toBe(100)
+  expect(pagination.offset.value).toBe(100)
+  expect(pagination.totalPages.value).toBe(5)
+})

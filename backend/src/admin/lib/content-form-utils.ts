@@ -803,3 +803,14 @@ export function siteSettingsBody(form: SiteSettingsFormState): Record<string, un
 
   return body
 }
+
+export function storefrontContentUrl(base: string | undefined, type: 'page' | 'news', slug: string): string | null {
+  if (!base) return null
+  try {
+    const url = new URL(base)
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null
+    url.pathname = `${url.pathname.replace(/\/$/, '')}/${type === 'news' ? 'news/' : ''}${encodeURIComponent(slug)}`
+    url.search = ''; url.hash = ''
+    return url.href
+  } catch { return null }
+}

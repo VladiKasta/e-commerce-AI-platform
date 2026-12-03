@@ -86,3 +86,93 @@ SDK и примеры: [useForm/useFormSubmission](composables.md#формы-и-
 Job повторяет созданные failure-уведомления, но не восстанавливает событие, потерянное до создания Notification; ответ остается источником истины. Фактическая изолированная проба отключения Mailpit: Store POST 202, PostgreSQL count=1, Notification status=failure. Оператор задает адреса, текст согласия и срок хранения. Новых env-переменных нет. Основной магазин не мигрировался: активация схем — по ограниченной процедуре в разделе активации после отдельного подтверждения.
 
 Контекст отправки V1 — форма/исторический snapshot/согласие/дата. Владелец подтвердил достаточность 02.12.2026; отдельный URL страницы не хранится.
+
+## Расширение 03.12.2026: файловые поля (согласовано владельцем)
+
+Владелец расширил прежнюю границу V1 без вложений: поле `file`, 5 MiB по умолчанию, настройка `max_file_size_mb` 1–20 для каждого поля. Один файл на поле, до пяти файлов и 20 MiB исходных байтов суммарно на ответ. Ограничения проверяются сервером, Content-Type браузера не считается доказательством формата. Поддерживаемые семейства: текстовые документы, фото и аудио; точный allowlist расширений/сигнатур фиксируется в коде и API. Скрипты/архивы/активные HTML/SVG не включаются в обещание «все форматы».
+
+Минимальный поток переиспользует существующий JSON submit, Nitro BFF, штатный File Module и file-protected: File в SDK кодируется в base64 только на время отправки; в form_submission.values остаются метаданные/ссылка на приватный файл, не base64. Публичный ответ не содержит file IDs/URL. Вложения сохраняются вместе с ответом, повтор с прежним ключом не создает новые файлы. Скачивание — через существующий авторизованный Admin download с attachment/no-store/nosniff. Email получает уведомление, а не вложения. SQL-модель ответов не меняется (существующий JSON values).
+
+Размещение: любой Nuxt page/component может вызвать useForm(slug) и useFormSubmission(slug) и отрисовать поля. CMS pages/news уже сохраняют form_slugs и возвращают formSlugs, но это ссылки на зарегистрированные формы, не автоматический рендер. StoreForm.vue добавлен 03.12.2026; произвольного CMS page route в текущей витрине нет; их отсутствие не подменяется изменением пользовательского catalog.vue. Рабочий пример размещения приведен ниже.
+
+### Разместить форму на собственной Nuxt-странице
+
+Да, composables доступны в любом app/pages/*.vue или компоненте. Ниже пример страницы для **заранее зарегистрированной активной формы** contact с полями email (email), message (textarea) и attachment (file, необязательное). Эти коды надо создать в Admin либо заменить на свои. Настройки согласия берутся с backend. Это пример, не добавленный маршрут/изменение catalog.vue:
+
+```vue
+<script setup lang="ts">
+const definition = await useForm('contact')
+const sender = useFormSubmission('contact')
+const email = ref(''), message = ref(''), consent = ref(false)
+const attachment = shallowRef<File>()
+const form = computed(() => definition.data.value?.form)
+const fileField = computed(() => form.value?.fields.find(f => f.key === 'attachment'))
+const accept = computed(() => fileField.value?.accepted_extensions?.map(e => `.${e}`).join(','))
+function chooseFile(event: Event) {
+  attachment.value = (event.target as HTMLInputElement).files?.[0]
+}
+async function send() {
+  try {
+    await sender.submit({ values: {
+      email: email.value, message: message.value,
+      ...(attachment.value ? { attachment: attachment.value } : {}),
+    }, consent: consent.value })
+  } catch { /* sender.error содержит нормализованную ошибку */ }
+}
+const pending = sender.pending, error = sender.error, result = sender.data
+</script>
+<template>
+  <p v-if="definition.pending.value">Загрузка формы...</p>
+  <p v-else-if="definition.error.value">Не удалось загрузить форму</p>
+  <form v-else-if="form" @submit.prevent="send">
+    <h1>{{ form.title }}</h1>
+    <label>Email <input v-model="email" type="email" required></label>
+    <label>Сообщение <textarea v-model="message" required /></label>
+    <label v-if="fileField">Вложение
+      <input type="file" :accept="accept" :required="fileField.required" @change="chooseFile">
+      До {{ fileField.max_file_size_mb }} MiB
+    </label>
+    <label v-if="form.consent.required">
+      <input v-model="consent" type="checkbox" required>{{ form.consent.text }}
+    </label>
+    <button :disabled="pending">Отправить</button>
+    <p v-if="error">{{ error.message }}</p>
+    <p v-if="result">{{ result.message }}</p>
+  </form>
+  <p v-else>Форма недоступна</p>
+</template>
+```
+
+Для произвольного набора динамических полей используйте StoreForm.vue (см. раздел ниже) либо собственные контролы по field.type. CMS страницы/новости уже позволяют зарегистрировать slug формы в form_slugs, а публичный DTO возвращает formSlugs. Нужен renderer страницы/компонента, который читает эти slugs и отображает соответствующие формы: одна настройка в Admin сама HTML-форму не вставляет. Файловое поле в Store DTO дополнительно содержит accepted_extensions и эффективный max_file_size_mb.
+
+Точный список: txt/md/csv/tsv/log/json/xml/yaml/yml/ini/cfg/conf (UTF-8), pdf/rtf/doc/docx/odt, jpg/jpeg/png/gif/webp/bmp/tif/tiff/heic/heif/avif, mp3/wav/ogg/opus/flac/m4a/aac/amr/webm/aiff/aif. HTML/SVG, исполняемые расширения и общие архивы не принимаются; все существующие форматы в мире не обещаются. Сигнатуры не являются антивирусом; сервер не открывает/конвертирует содержимое и не распаковывает документы. Download принудительно attachment; менеджер должен обращаться с полученным файлом как с недоверенным.
+
+Границы хранения: в обычной ошибке сохранения новые файлы удаляются; принудительное завершение процесса между записью File Module и PostgreSQL может оставить приватный orphan (распределенной транзакции FS/DB нет). Такая очистка требует отдельной контролируемой проверки; отдельные очереди/GC/антивирусные сервисы этой задачей не создавались. Удаление ответа удаляет его файлы, затем запись; при ошибке можно повторить. Хранилище ограничено размером запроса и действующим rate limit формы, но глобальная дисковая квота/antivirus не добавлены. В reverse proxy нужен соответствующий body limit для JSON/base64 (29 MiB), не глобальное ослабление остальных маршрутов.
+
+## StoreForm: готовый компонент по slug (03.12.2026)
+
+Компонент `storefront/app/components/StoreForm.vue` доступен через Nuxt auto-import на любой странице/в компоненте:
+
+```vue
+<template>
+  <StoreForm slug="contact" submit-label="Отправить заявку" @success="onSaved" />
+</template>
+<script setup lang="ts">
+import type { FormSubmissionResult } from '#shared/types/forms'
+function onSaved(result: FormSubmissionResult) {
+  console.info(result.success) // не логируйте содержимое ответа/персональные данные
+}
+</script>
+```
+
+Сначала создайте активную форму с таким slug в Medusa Admin. `slug: string` обязателен и реактивен; `submitLabel?: string` по умолчанию «Отправить». События: `success(FormSubmissionResult)` после подтвержденной отправки и `error(CommerceErrorData)` при ошибке отправки. Ошибка загрузки показывается внутри с кнопкой повтора; отсутствующая/неактивная форма — «Форма недоступна». Никакой отправки при SSR: useForm обеспечивает серверное чтение/hydration, запись — только submit через существующий защищенный Nitro BFF.
+
+Отображаются все типы backend: text/textarea/email/tel/number/select/radio/checkbox/rating/date/file, порядок, label/placeholder/hint/required и ограничения. Rating — select с целыми значениями min..max (по умолчанию 1..5); checkbox — одно булево значение. Файловое поле — один файл, accept из backend, локальная проверка пустоты/размера, затем существующий SDK/сервер проверяют совокупный лимит и содержимое. Согласие отображается при required или непустом тексте, обязательность задает backend. Текст выводится через Vue interpolation, без HTML.
+
+При отправке поля блокируются, отображаются pending/error/success. После ошибки значения сохраняются для повтора с прежним ключом идемпотентности; редактирование начинает новую попытку. После успеха личные значения/File освобождаются, кнопка «Заполнить еще раз» очищает результат и начинает новый ответ. Смена slug/покупателя очищает локальные значения, включая native file input; запоздалая ошибка старого контекста не показывается в новом. Уже подтвержденную сервером запись это не отменяет. Личные значения не используют useState/localStorage. Несколько экземпляров формы имеют уникальные SSR-совместимые ID/имена radio-групп через Vue useId.
+
+Стили компонента scoped, задают только расположение/отступы, без изменений дизайна существующих страниц. Для CMS используйте зарегистрированные ссылки, например `<StoreForm v-for="slug in page.formSlugs" :key="slug" :slug="slug" />` внутри собственного renderer страницы. Сам CMS renderer/новые страницы задачей не добавлены.
+
+Тестовая Nuxt-layer `tests/fixtures/store-form` не подключается в production: визуальная/функциональная проверка выполняется только с изолированным Medusa и тестовой формой `store-form-component-preview`. Никаких новых production API, миграций, зависимостей или инфраструктуры.
+
+03.12.2026: новые CMS-маршруты Nuxt используют ContentForms → StoreForm по зарегистрированным page/article.formSlugs; произвольные HTML-формы/динамические компоненты из Markdown не исполняются. Контент и форма поступают в SSR, submit остается явным клиентским действием через прежний BFF. Обязательное согласие/файлы/лимиты/идемпотентность не менялись. Пример привязки остается в Medusa Admin form_slugs; новая страница не требует изменения исходников или пересборки. Приемка и зависимость 301 — PROGRESS.md.

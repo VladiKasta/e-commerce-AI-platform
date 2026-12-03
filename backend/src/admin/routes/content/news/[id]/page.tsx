@@ -1,3 +1,4 @@
+import { OpenOnSite } from "../../../../components/content/open-on-site"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
@@ -245,6 +246,7 @@ const EditContentNewsPage = () => {
         </div>
         <div className="flex items-center gap-x-2">
           <PublicationBadge status={item.status} />
+          <OpenOnSite type="news" slug={item.slug} published={item.status === "published"} />
           {item.status === "published" ? (
             <Button
               variant="secondary"

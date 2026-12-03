@@ -1,3 +1,4 @@
+import { writeContentUrl } from "../../../../../utils/url-redirects"
 import type { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import type { AdminUpdateContentNewsType } from "../../validators"
 import {
@@ -45,7 +46,7 @@ export async function POST(
   await assertRegisteredForms(req.scope, (body as Record<string, unknown>).form_slugs)
   await assertFilesExist(req.scope, newsFileIds(body), "Новость")
 
-  const update = async (): Promise<unknown> => service.updateNews(id, body)
+  const update = async () => writeContentUrl(req.scope, "news", body.slug, id, async () => unwrapRecord<ContentNewsRow>(await service.updateNews(id, body)))
 
   const news = unwrapRecord<ContentNewsRow>(
     typeof body.category_id === "string"

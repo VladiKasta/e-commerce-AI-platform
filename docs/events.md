@@ -358,3 +358,12 @@ Payload всех событий — идентификаторы. Схема о�
 | `product_reviews.product-review.created/updated/deleted` | Product Reviews Module | [Исх] стандартный MedusaService; рейтинг читается из PostgreSQL, отдельный subscriber/кеш не нужен |
 
 Уведомления форм используют существующие `createNotification`, SMTP и `notification-retry`. Идемпотентность — submission + назначение/получатель. HTTP-успех зависит от сохранения ответа, а не от доставки письма. Как и у других подписчиков, сбой до создания строки Notification или потерянное событие не восстанавливаются retry-job, который читает только уже созданные failure-уведомления; отдельного outbox в V1 нет. Сам ответ остается доступен менеджеру. Обработчик не логирует answers/email и не рассылает введенные values.
+
+Файловые поля Forms (03.12.2026) не добавляют событий: формы и ответы сохраняют прежние forms.*. Подписчик уведомления отправляет факт ответа без файлов/приватных URL. Физические вложения обслуживает прежний File Module, отдельной доставки/очереди нет.
+
+
+## URL Redirects (8.8)
+
+Native model events `product.product.{created,updated,deleted}`, `product.product-category.{created,updated,deleted}`, `product.product-collection.{created,updated,deleted}`, `content.content-page.{created,updated,deleted}`, `content.content-news.{created,updated,deleted}` feed `src/subscribers/url-redirects.ts` with `{id}`. This subscriber is a safety net for compensation/deletion; durable old-path capture is provided synchronously by native product/category/collection workflow hooks and the existing CMS API write wrappers. Event payload has no old handle; do not rely on event ordering or exactly-once delivery. Repeated events converge to the current source record. Custom writers must use the workflows/wrapper, not direct module mutations for URL changes.
+
+DML emits `url_redirects.url-redirect.{created,updated,deleted}` and `url_redirects.url-snapshot.{created,updated,deleted}` with `{id}`. No notification or search ingestion subscriber consumes these records. Snapshots survive restart in PostgreSQL. Deleting a target removes its automatic aliases via the native event; manual aliases remain editable but resolve to null. No independent bus, queue or job was introduced.

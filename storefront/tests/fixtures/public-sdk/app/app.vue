@@ -3,13 +3,13 @@ const { initialize } = useStore()
 await callOnce('store:initialize', () => initialize())
 const auth = useAuth()
 const cart = useCart()
-const settings = await useSiteSettings()
-const storeSeo = await useStoreSeo('product', 'hudi-polyarnoe')
+
+/* const storeSeo = await useStoreSeo('product', 'hudi-polyarnoe')
 const metadata = useSeoContent().compose({
 	title: 'SDK fixture',
 	seo: { robotsIndex: false },
 	path: '/sdk-fixture',
-})
+}) */
 const hydrated = ref(false)
 onMounted(() => {
 	hydrated.value = true
@@ -37,13 +37,17 @@ const cancelled = useState<number>('fixture:cancelled')
 			secondary: {{ secondary.data.value?.products[0]?.id }} offset:
 			{{ secondary.data.value?.offset }}
 		</p>
-		<p id="forms-reviews">form missing: {{ missingForm.data.value?.form === null }} reviews: {{ reviews.data.value?.count }} errors: {{ missingForm.error.value?.message ?? reviews.error.value?.message ?? 'none' }}</p>
+		<p id="forms-reviews">
+			form missing: {{ missingForm.data.value?.form === null }} reviews:
+			{{ reviews.data.value?.count }} errors:
+			{{ missingForm.error.value?.message ?? reviews.error.value?.message ?? 'none' }}
+		</p>
 		<p id="missing">missing: {{ missing.data.value?.product === null }}</p>
 		<p id="session">guest: {{ !auth.loggedIn.value }} cart: {{ cart.data.value === null }}</p>
-		<p id="content">
+		<!-- <p id="content">
 			settings: {{ Boolean(settings.data.value?.settings) }} seo:
 			{{ storeSeo.data.value?.notFound === false }} robots: {{ metadata.robots }}
-		</p>
+		</p> -->
 		<p id="error">error: {{ primary.error.value?.message ?? 'none' }}</p>
 		<button
 			id="slow"

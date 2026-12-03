@@ -1,5 +1,7 @@
 # Composables витрины
 
+Практический PDF-справочник: [32 composables витрины](storefront-composables-guide.pdf) - кликабельное оглавление, примеры, SSR, BFF и диагностика. Срез 02.12.2026.
+
 ## Реализованная публичная часть 9.2–9.3
 
 Публичный SDK расширен существующими `commerce.catalog.list(query)`, `commerce.search.list({q, ...query})`, `commerce.search.suggestions({q, region_id?})`. Backend endpoints/контракты не менялись. `filter: {brand: ["a", "b"]}` кодируется как `filter[brand]=a,b`, а не как массив вложенных HTTP-параметров. Transport options клиента (`signal`, `timeoutMs`, `headers`) сохранены; `useCommerce/useStore/MedusaTransport/CommerceError` совместимы с прежними вызовами.
@@ -797,4 +799,18 @@ async function sendReview() {
 }
 ```
 
-Обе mutation-обертки используют существующий сериализованный BFF action, но собственные локальные data/error; форма и отзыв не делят ошибку. При смене slug/товара/покупателя результаты очищаются; запоздалый результат не записывается в новый контекст (`409 context_changed`). Такой отказ не отменяет уже подтвержденную сервером запись. refresh только перечитывает публичные данные; submit выполняется явным действием пользователя, не при SSR. Для форм/отзывов не добавлены UI-компоненты и JSON-LD: это этап 10.
+Обе mutation-обертки используют существующий сериализованный BFF action, но собственные локальные data/error; форма и отзыв не делят ошибку. При смене slug/товара/покупателя результаты очищаются; запоздалый результат не записывается в новый контекст (`409 context_changed`). Такой отказ не отменяет уже подтвержденную сервером запись. refresh только перечитывает публичные данные; submit выполняется явным действием пользователя, не при SSR. StoreForm добавлен отдельным запросом 03.12.2026 (см. ниже); UI отзывов и JSON-LD остаются этапом10.
+
+## Файловые формы (расширение 03.12.2026)
+
+useFormSubmission.submit принимает File в values[fieldKey] либо JSON `{filename,content_base64}`. File кодируется только при действии submit, не попадает в Nuxt payload/localStorage. Сервер проверяет байты/формат/размер и сохраняет приватный файл; публичный receipt не содержит ссылки. useForm возвращает type:file, max_file_size_mb (default5,1..20), accepted_extensions для accept. Пример произвольной страницы и реальные границы CMS formSlugs — [forms.md](forms.md#разместить-форму-на-собственной-nuxt-странице). Прежний PDF от02.12 фиксирует срез до файловых полей; актуальное расширение описано здесь. Повтор с прежним ключом не создает новые вложения; refresh не повторяет submit.
+
+### Готовый renderer StoreForm (03.12.2026)
+
+`<StoreForm slug="contact" />` переиспользует useForm/useFormSubmission и поддерживает все типы, File, согласие и состояния. Пропсы, события, правила очистки и пример CMS — [forms.md](forms.md#storeform-готовый-компонент-по-slug-03122026). Это согласованная отдельная часть этапа10; дизайн пользовательских страниц не изменяется.
+
+## CMS storefront (этап10, 03.12.2026)
+
+/news → useNews.list/categories + usePagination(syncUrl,maxLimit=100). /news/:slug → useNews.getArticle; /:slug → useContent.getPage. Обе детальные страницы: useSeoContent/useSiteSettings, ContentForms → StoreForm → useForm/useFormSubmission. useNavigation используется в ContentNavigation в нейтральном CMS layout; существующая шапка/страницы магазина не переписываются. useStoreSeo остается коммерческим SEO (product/category/collection); CMS передает seo из собственного DTO, не делает фиктивных коммерческих запросов. Пример вставки: `<ContentForms :slugs="page.formSlugs" />`. usePagination получил необязательный maxLimit: верхняя граница URL limit, прежнее поведение без опции сохранено. Рендер bodyHtml серверный, не raw Markdown/v-html из стороннего ввода. Полный контракт — content.md; статус приемки — PROGRESS.md.
+
+URL Redirects: `createCommerceClient(...).redirects.resolve(path, options?)` → `Promise<UrlRedirectResolution>` (`redirect:null | {from_path,location,status_code:301}`). Переиспользует общий Medusa transport/CommerceError/signal/timeout; Store API `/store/url-redirects/resolve`, publishable key. Отдельный composable не нужен: серверный Nitro middleware вызывает метод до SSR и отправляет301. Для страницы/новости используйте типизированные useContent/useNews, не клиентский router.replace для исторических URL.

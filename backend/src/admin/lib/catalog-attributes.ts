@@ -291,7 +291,66 @@ export const productAttributeValuesApi = {
 }
 
 /** Категории товара (для вычисления доступных характеристик виджета). */
+// Match the native Medusa 2.23 product detail prefix: useUpdateProduct
+// invalidates ["products", "detail", id] after an organization/category edit.
+// Keep the projection in the key to avoid sharing a partial response with other views.
+const PRODUCT_CATEGORY_FIELDS = "+categories.id,+categories.name,+categories.handle"
+export const productCategoriesQueryKey = (productId: string) =>
+  ["products", "detail", productId, { query: { fields: PRODUCT_CATEGORY_FIELDS } }] as const
+
 export const productCategoriesOf = (productId: string) =>
   adminFetch<ProductWithCategoriesResponse>(
-    `/admin/products/${productId}?fields=+categories.id,+categories.name,+categories.handle`
+    `/admin/products/${productId}?fields=${PRODUCT_CATEGORY_FIELDS}`
   )
+
+/**
+ * Характеристики, доступные товару, по семантике backend:
+ *  - товар без категорий → все характеристики (каталог без категории);
+ *  - категория без привязок → все характеристики;
+ *  - категория с привязками → только привязанный набор;
+ *  - объединение категорий без дубликатов;
+ *  - характеристики с назначенными значениями — всегда (редактирование
+ *    и удаление доступны независимо от категорий).
+ * Характеристики со штатной опцией (option_title) исключены.
+ */
+export function computeAvailableAttributes(
+  allAttributes: AttributeDTO[],
+  productCategories: Array<{ id: string }>,
+  assignedByAttribute: Map<string, Array<string | number | boolean>>
+): AttributeDTO[] {
+  const assignedIds = new Set(assignedByAttribute.keys())
+
+  const scoped = (() => {
+    if (productCategories.length === 0) {
+      return allAttributes
+    }
+
+    const categoriesWithBindings = new Set(
+      allAttributes.flatMap((attribute) =>
+        attribute.categories.map((binding) => binding.category_id)
+      )
+    )
+
+    // Категория без единой привязки открывает все характеристики.
+    if (productCategories.some((category) => !categoriesWithBindings.has(category.id))) {
+      return allAttributes
+    }
+
+    const scope = new Set<string>()
+    const productCategoryIds = new Set(productCategories.map((category) => category.id))
+    for (const attribute of allAttributes) {
+      if (
+        attribute.categories.some((binding) =>
+          productCategoryIds.has(binding.category_id)
+        )
+      ) {
+        scope.add(attribute.id)
+      }
+    }
+    return allAttributes.filter((attribute) => scope.has(attribute.id))
+  })()
+
+  return [...scoped, ...allAttributes.filter((a) => assignedIds.has(a.id) && !scoped.includes(a))]
+    .filter((attribute) => !attribute.option_title)
+    .sort((a, b) => a.position - b.position)
+}

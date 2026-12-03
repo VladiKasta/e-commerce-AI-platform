@@ -46,6 +46,7 @@ module.exports = defineConfig({
     },
   },
   modules: [
+    ...(process.env.URL_REDIRECTS_ENABLED === "true" ? [{ resolve: "./src/modules/url-redirects" }] : []),
     { resolve: "./src/modules/forms" },
     { resolve: "./src/modules/product-reviews" },
     // Штатные Redis-провайдеры инфраструктурных модулей Medusa:

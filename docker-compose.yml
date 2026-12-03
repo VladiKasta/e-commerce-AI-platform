@@ -3,6 +3,7 @@ name: ecommerce-starter
 # Общие переменные окружения для всех процессов Medusa (init и medusa).
 # Каждый контейнер получает только необходимые ему переменные.
 x-medusa-env: &medusa-env
+  URL_REDIRECTS_ENABLED: ${URL_REDIRECTS_ENABLED:-false}
   NODE_ENV: ${NODE_ENV:-development}
   DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST:?POSTGRES_HOST не задан в .env}/${POSTGRES_DB}
   REDIS_URL: ${REDIS_URL:?REDIS_URL не задан в .env}
@@ -11,6 +12,7 @@ x-medusa-env: &medusa-env
   STORE_CORS: ${STORE_CORS:?STORE_CORS не задан в .env}
   ADMIN_CORS: ${ADMIN_CORS:?ADMIN_CORS не задан в .env}
   AUTH_CORS: ${AUTH_CORS:?AUTH_CORS не задан в .env}
+  NUXT_PUBLIC_SITE_URL: ${NUXT_PUBLIC_SITE_URL:?NUXT_PUBLIC_SITE_URL не задан в .env}
   STORE_NAME: ${STORE_NAME:?STORE_NAME не задан в .env}
   STORE_CURRENCY: ${STORE_CURRENCY:?STORE_CURRENCY не задан в .env}
   STORE_LOCALE: ${STORE_LOCALE:?STORE_LOCALE не задан в .env}
@@ -243,6 +245,7 @@ services:
       # Источник информационного контента (этап 7.8): local | medusa.
       # local — Markdown/JSON в storefront/content (работает без Medusa);
       # medusa — Store API Content Module (рекомендуется готовому магазину).
+      NUXT_URL_REDIRECTS_ENABLED: ${URL_REDIRECTS_ENABLED:-false}
       NUXT_CONTENT_SOURCE: ${CONTENT_SOURCE:-local}
       # Внутренний адрес Medusa — только для серверной стороны (SSR).
       NUXT_SESSION_PASSWORD: ${NUXT_SESSION_PASSWORD:-}

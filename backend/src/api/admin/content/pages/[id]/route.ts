@@ -1,3 +1,4 @@
+import { writeContentUrl } from "../../../../../utils/url-redirects"
 import type { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import type { AdminUpdateContentPageType } from "../../validators"
 import {
@@ -45,9 +46,7 @@ export async function POST(
   await assertRegisteredForms(req.scope, (body as Record<string, unknown>).form_slugs)
   await assertFilesExist(req.scope, pageFileIds(body as Record<string, unknown>), "Страница")
 
-  const page = unwrapRecord<ContentPageRow>(
-    await service.updatePage(req.params.id, body as Record<string, unknown>)
-  )
+  const page = await writeContentUrl(req.scope, "page", body.slug, req.params.id, async () => unwrapRecord<ContentPageRow>(await service.updatePage(req.params.id, body as Record<string, unknown>)))
   res.json({ content_page: page })
 }
 

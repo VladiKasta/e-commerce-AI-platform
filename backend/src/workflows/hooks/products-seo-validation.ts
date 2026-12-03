@@ -1,3 +1,4 @@
+import { syncEntityUrls } from "../../utils/url-redirects"
 import {
   createProductsWorkflow,
   updateProductsWorkflow,
@@ -104,11 +105,13 @@ async function assertProductsSeo(
 createProductsWorkflow.hooks.productsCreated(
   async ({ products }, { container }) => {
     await assertProductsSeo(products, container)
+    await syncEntityUrls(container, "product", products)
   }
 )
 
 updateProductsWorkflow.hooks.productsUpdated(
   async ({ products }, { container }) => {
     await assertProductsSeo(products, container)
+    await syncEntityUrls(container, "product", products)
   }
 )

@@ -13,3 +13,10 @@ if (catalog.pagination.total !== 12 || catalog.products.length !== 12) throw new
 await get(process.env.TEST_STOREFRONT_URL, "/api/content/pages/about")
 await get(process.env.TEST_STOREFRONT_URL, "/api/commerce-seo/product/hudi-polyarnoe")
 console.log(`Demo preflight OK: PostgreSQL/API=12, catalog=12; Nuxt=${process.env.TEST_STOREFRONT_URL}, Medusa=${medusa}`)
+
+// Warm actual SSR routes before the test clock starts (Nuxt dev compiles them lazily).
+const news = await get(process.env.TEST_STOREFRONT_URL, "/api/content/news?limit=1")
+for (const path of ["/about", "/news", ...(news.items[0] ? [`/news/${news.items[0].slug}`] : [])]) {
+  const response = await fetch(`${process.env.TEST_STOREFRONT_URL}${path}`, { signal: AbortSignal.timeout(15000) })
+  if (response.status !== 200) throw new Error(`SSR preflight ${path}: HTTP ${response.status}`)
+}

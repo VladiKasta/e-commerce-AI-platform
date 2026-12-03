@@ -11,7 +11,7 @@ export function useSeoContent() {
     useHead(() => ({ title: meta.value.title, titleTemplate: null,
       meta: [
         { name: "description", content: meta.value.description }, { name: "robots", content: meta.value.robots },
-        { property: "og:title", content: meta.value.title }, { property: "og:description", content: meta.value.description },
+        { property: "og:type", content: "website" }, { property: "og:url", content: meta.value.canonicalUrl }, { property: "og:title", content: meta.value.title }, { property: "og:description", content: meta.value.description },
         { property: "og:image", content: meta.value.ogImage?.url }, { property: "og:image:alt", content: meta.value.ogImage?.alt },
       ], link: meta.value.canonicalUrl ? [{ rel: "canonical", href: meta.value.canonicalUrl }] : [],
     }))

@@ -18,6 +18,8 @@ import {
   attributesApi,
   productAttributeValuesApi,
   productCategoriesOf,
+  productCategoriesQueryKey,
+  computeAvailableAttributes,
   readRawValue,
   type AttributeDTO,
 } from "../lib/catalog-attributes"
@@ -56,7 +58,7 @@ const ProductAttributesWidget = ({ data }: { data: WidgetProduct }) => {
   }
 
   const categoriesQuery = useQuery({
-    queryKey: ["product-categories-of", productId],
+    queryKey: productCategoriesQueryKey(productId),
     queryFn: () => productCategoriesOf(productId),
   })
   const attributesQuery = useQuery({
@@ -158,58 +160,6 @@ const ProductAttributesWidget = ({ data }: { data: WidgetProduct }) => {
         ))}
     </Container>
   )
-}
-
-/**
- * Характеристики, доступные товару, по семантике backend:
- *  - товар без категорий → все характеристики (каталог без категории);
- *  - категория без привязок → все характеристики;
- *  - категория с привязками → только привязанный набор;
- *  - объединение категорий без дубликатов;
- *  - характеристики с назначенными значениями — всегда (редактирование
- *    и удаление доступны независимо от категорий).
- * Характеристики со штатной опцией (option_title) исключены.
- */
-function computeAvailableAttributes(
-  allAttributes: AttributeDTO[],
-  productCategories: Array<{ id: string }>,
-  assignedByAttribute: Map<string, Array<string | number | boolean>>
-): AttributeDTO[] {
-  const assignedIds = new Set(assignedByAttribute.keys())
-
-  const scoped = (() => {
-    if (productCategories.length === 0) {
-      return allAttributes
-    }
-
-    const categoriesWithBindings = new Set(
-      allAttributes.flatMap((attribute) =>
-        attribute.categories.map((binding) => binding.category_id)
-      )
-    )
-
-    // Категория без единой привязки открывает все характеристики.
-    if (productCategories.some((category) => !categoriesWithBindings.has(category.id))) {
-      return allAttributes
-    }
-
-    const scope = new Set<string>()
-    const productCategoryIds = new Set(productCategories.map((category) => category.id))
-    for (const attribute of allAttributes) {
-      if (
-        attribute.categories.some((binding) =>
-          productCategoryIds.has(binding.category_id)
-        )
-      ) {
-        scope.add(attribute.id)
-      }
-    }
-    return allAttributes.filter((attribute) => scope.has(attribute.id))
-  })()
-
-  return [...scoped, ...allAttributes.filter((a) => assignedIds.has(a.id) && !scoped.includes(a))]
-    .filter((attribute) => !attribute.option_title)
-    .sort((a, b) => a.position - b.position)
 }
 
 // ── Строка характеристики ─────────────────────────────────────────────────

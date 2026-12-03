@@ -72,7 +72,7 @@ import { validateSeoMetadata } from "./middlewares/seo-metadata"
 export default defineMiddlewares({
   routes: [
     { methods: ["POST"], matcher: "/store/products/:id/reviews", bodyParser: { sizeLimit: "16kb" }, middlewares: [authenticate("customer", ["session", "bearer"]), limitReviewSubmission] },
-    { methods: ["POST"], matcher: "/store/forms/:slug/submissions", bodyParser: { sizeLimit: "64kb" }, middlewares: [limitFormSubmission] },
+    { methods: ["POST"], matcher: "/store/forms/:slug/submissions", bodyParser: { sizeLimit: "29mb" }, middlewares: [limitFormSubmission] },
     // Этап 4.5: сериализация завершения корзины — транзакционный
     // advisory-лок Locking Module (locking-postgres) на весь запрос
     // к ШТАТНОМУ маршруту complete. Два одновременных complete одной
