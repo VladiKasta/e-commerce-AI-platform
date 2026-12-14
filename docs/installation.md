@@ -12,49 +12,13 @@
 | GNU make | Команды управления | `make --version` |
 | openssl | Генерация секретов | `openssl version` |
 | curl | Проверки доступности | `curl --version` |
-| Node.js ≥ 22.23.4 и pnpm | **Опционально**: нативная разработка вне Docker | `node --version` |
+| Node.js ≥ 22.23.4 | Операторские install/admin команды (pnpm на хосте опционален) | `node --version` |
 
 PostgreSQL, Redis, Meilisearch на хосте **не требуются и не используются**.
 
 ## 2. Установка с нуля
 
-```bash
-# 1. Скопировать шаблон окружения
-cp .env.example .env
-
-# 2. Полная инициализация (одна команда)
-make init
-```
-
-`make init` выполняет автоматически:
-
-1. Проверку окружения (`infrastructure/scripts/check-prerequisites.sh`).
-2. Генерацию отсутствующих секретов (POSTGRES_PASSWORD, JWT_SECRET, COOKIE_SECRET, ADMIN_PASSWORD, MEILISEARCH_MASTER_KEY) — существующие значения не перезаписываются.
-3. Валидацию конфигурации (`infrastructure/scripts/validate-env.mjs`).
-4. Запуск PostgreSQL, Redis, Meilisearch (и Mailpit при `MAILPIT_ENABLED=true` — локальный SMTP-ящик для email-уведомлений, этап 5.2.3) с ожиданием health checks.
-5. Сборку Docker-образов backend и storefront.
-6. Одноразовую инициализацию: миграции Medusa → seed → администратор → publishable API key (записывается в `.env`).
-7. Запуск Medusa и storefront с ожиданием готовности.
-8. Проверку доступности всех сервисов и вывод адресов.
-
-После завершения:
-
-- Витрина: <http://localhost:3000>
-- Medusa Admin: <http://localhost:9000/app> (логин — `ADMIN_EMAIL`/`ADMIN_PASSWORD` из `.env`)
-- Mailpit (email-тестирование, только при `MAILPIT_ENABLED=true`): <http://localhost:8025> — письма уведомлений (сброс пароля, перенос заказа; этап 5.2.3)
-
-### Альтернатива без Makefile
-
-```bash
-cp .env.example .env
-bash infrastructure/scripts/check-prerequisites.sh
-bash infrastructure/scripts/generate-secrets.sh
-docker compose up -d postgres redis meilisearch --wait
-docker compose build medusa storefront
-docker compose run --rm init                       # миграции + seed + администратор
-docker compose up -d --no-deps --renew-anon-volumes --wait medusa storefront
-bash infrastructure/scripts/status.sh
-```
+Актуальная единая инструкция — [INSTALL.md](INSTALL.md): `make install`, скрытый ввод credentials, resumable checkpoints, без Admin password в .env. `make init` — alias. Для установки/операторских команд теперь требуется Node.js≥22.23.4 на хосте; pnpm и базы на хосте по-прежнему не нужны.
 
 ## 3. Повторный запуск
 

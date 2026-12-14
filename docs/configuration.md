@@ -1,6 +1,6 @@
 # Переменные окружения
 
-Единый источник конфигурации — корневой `.env` (шаблон: `.env.example`). Compose подставляет значения в контейнеры; каждый сервис получает только нужные ему переменные (см. `docker-compose.yml`).
+Инфраструктурная конфигурация — корневой `.env` (шаблон: `.env.example`). Compose подставляет значения в контейнеры; каждый сервис получает только нужные ему переменные (см. `docker-compose.yml`).
 
 Обозначения в колонке «Доступ»:
 - **private** — только серверная сторона; никогда не передается в браузер;
@@ -111,8 +111,8 @@
 
 | Переменная | Значение по умолчанию | Обязательна | Заполнение | Доступ | Назначение |
 |---|---|---|---|---|---|
-| `ADMIN_EMAIL` | `admin@example.com` | да | вручную | private | Email администратора Medusa Admin; создается один раз, повторно не пересоздается. |
-| `ADMIN_PASSWORD` | — | да | [auto] | private | Пароль администратора (hex, 16 символов; минимум 8). Передается только init-контейнеру. |
+| Admin email | — | при установке | интерактивно/stdin | private | Передается make install/admin-*; обязательного demo email нет. Не параметр Compose. |
+| Admin password | — | при создании/смене | скрытый ввод/stdin | private | 12–256 символов; не хранится в .env, Compose configuration, argv или image. Старый ADMIN_PASSWORD необходимо удалить оператору после проверки доступа. |
 
 ## Email-уведомления (этапы 5.2.3 и 6.4)
 
@@ -199,3 +199,20 @@ Production: доступный покупателю способ — тольк�
 ### Backup Admin runner (opt-in)
 
 Root .env only: BACKUP_ADMIN_ENABLED=false by default; BACKUP_ADMIN_USER_IDS comma-separated native Medusa user IDs (deny by default); BACKUP_RUNNER_URL=http://host.docker.internal:9871 for the current Docker Desktop layout; BACKUP_RUNNER_TOKEN random base64url secret >=43characters (server-only); BACKUP_RECIPIENT existing public age1 recipient. Never configure a private age key. Compose passes only feature/operator IDs/runner URL/token to Medusa; recipient is read by host runner from root .env. `make backup-admin` starts a loopback-only host executor of the same CLI. No Docker Socket is mounted into backend. Current runner supports only the existing local Docker Desktop/local-files layout; Linux host-gateway/listener/firewall/supervisor requires explicit deployment adaptation. Listener never binds0.0.0.0. Changing runner settings requires runner restart; changing backend settings requires Medusa recreation. Existing CLI backups remain downloadable, without plaintext extraction. No migrations/seed/reindex needed. In a runner crash, unknown jobs/CLI lock require operator inspection, not automatic retry or lock deletion.
+
+Admin passwords — явное исключение по требованиям8.5: только скрытый ввод/JSON stdin операторских команд, не постоянные env-параметры. `INSTALL_FLAGS`/`ADMIN_FLAGS` принимают только `--non-interactive`, не секреты; `.starter-install.json` — локальные не секретные checkpoints.
+
+### Диагностика SMTP (8.5, 09.12.2026)
+
+| Переменная | По умолчанию | Назначение |
+|---|---|---|
+| SMTP_CONNECTION_TIMEOUT_MS | 10000 | Установление TCP-соединения |
+| SMTP_GREETING_TIMEOUT_MS | 10000 | Ожидание greeting SMTP |
+| SMTP_SOCKET_TIMEOUT_MS | 30000 | Простой SMTP-сокета |
+| NOTIFICATION_RETRY_MAX_ATTEMPTS | 3 | Общее число попыток, включая первую; допустимо1–10 |
+
+Таймауты — положительные целые до600000мс. Это настройки транспорта, не повышение таймаутов тестов. Admin reset использует публичный MEDUSA_PUBLIC_URL с `/app`, customer reset — NUXT_PUBLIC_SITE_URL. В production Mailpit выключен; нужны рабочий SMTP и NOTIFICATION_ENABLED=true. Retention не активирован.
+
+### Notification retention (8.5)
+
+Backend-only: NOTIFICATION_RETENTION_ENABLED=false, NOTIFICATION_RETENTION_DRY_RUN=true, NOTIFICATION_RETENTION_CRON='0 3 * * *', NOTIFICATION_RETENTION_SUCCESS_DAYS=30, NOTIFICATION_RETENTION_FAILURE_DAYS=90, NOTIFICATION_RETENTION_FEED_DAYS=90, NOTIFICATION_RETENTION_BATCH_SIZE=200. Сроки — целые1–36500дней, batch1–1000; некорректные значения отклоняются до записи. Автоочистка не связана с NOTIFICATION_ENABLED. Dry-run доступен при выключенной автоматике; manual apply требует JSON acknowledgement. Main .env/автоматика текущей задачей не меняются. Точные команды и ограничения — [notifications.md](notifications.md#настройки-и-безопасная-активация-в-существующем-магазине).

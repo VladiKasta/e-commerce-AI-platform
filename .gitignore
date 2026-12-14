@@ -34,3 +34,6 @@ backend/static/*
 !backend/static/.gitkeep
 backend/private/*
 !backend/private/.gitkeep
+
+# Local resumable installer metadata (never credentials)
+.starter-install*

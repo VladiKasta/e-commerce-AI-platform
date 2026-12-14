@@ -30,3 +30,6 @@ tsconfig.tsbuildinfo
 .vscode
 .idea
 coverage
+
+# Local resumable installer metadata (never credentials)
+.starter-install*

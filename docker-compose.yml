@@ -67,6 +67,17 @@ x-medusa-env: &medusa-env
   SMTP_SECURE: ${SMTP_SECURE:-false}
   SMTP_USER: ${SMTP_USER:-}
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_CONNECTION_TIMEOUT_MS: ${SMTP_CONNECTION_TIMEOUT_MS:-10000}
+  SMTP_GREETING_TIMEOUT_MS: ${SMTP_GREETING_TIMEOUT_MS:-10000}
+  SMTP_SOCKET_TIMEOUT_MS: ${SMTP_SOCKET_TIMEOUT_MS:-30000}
+  NOTIFICATION_RETENTION_ENABLED: ${NOTIFICATION_RETENTION_ENABLED:-false}
+  NOTIFICATION_RETENTION_DRY_RUN: ${NOTIFICATION_RETENTION_DRY_RUN:-true}
+  NOTIFICATION_RETENTION_CRON: ${NOTIFICATION_RETENTION_CRON:-0 3 * * *}
+  NOTIFICATION_RETENTION_SUCCESS_DAYS: ${NOTIFICATION_RETENTION_SUCCESS_DAYS:-30}
+  NOTIFICATION_RETENTION_FAILURE_DAYS: ${NOTIFICATION_RETENTION_FAILURE_DAYS:-90}
+  NOTIFICATION_RETENTION_FEED_DAYS: ${NOTIFICATION_RETENTION_FEED_DAYS:-90}
+  NOTIFICATION_RETENTION_BATCH_SIZE: ${NOTIFICATION_RETENTION_BATCH_SIZE:-200}
+  NOTIFICATION_RETRY_MAX_ATTEMPTS: ${NOTIFICATION_RETRY_MAX_ATTEMPTS:-3}
   SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
   SMTP_FROM_NAME: ${SMTP_FROM_NAME:-}
   # Платежи (этап 6.2): секрет HMAC webhook-а демо-провайдера онлайн-оплаты
@@ -174,6 +185,7 @@ services:
   # создание администратора и publishable API key. Полностью идемпотентен.
 
   init:
+    profiles: ['setup']
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -187,8 +199,6 @@ services:
         condition: service_healthy
     environment:
       <<: *medusa-env
-      ADMIN_EMAIL: ${ADMIN_EMAIL:?ADMIN_EMAIL не задан в .env}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD не задан в .env}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
     volumes:
       # Корень репозитория нужен для записи publishable API key в .env
@@ -213,8 +223,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      init:
-        condition: service_completed_successfully
+      meilisearch:
+        condition: service_healthy
     environment:
       <<: *medusa-env
       PORT: ${MEDUSA_PORT:-9000}
@@ -285,7 +295,7 @@ services:
       timeout: 5s
       retries: 12
       start_period: 60s
-    command: ['pnpm', 'run', 'dev', '--', '--host', '0.0.0.0', '--port', '${NUXT_PORT:-3000}']
+    command: ['pnpm', 'run', 'dev', '--host', '0.0.0.0', '--port', '${NUXT_PORT:-3000}']
     networks:
       - ecommerce
 

@@ -12,7 +12,7 @@ import { MeilisearchClient } from "../modules/search-meilisearch/providers/meili
  *  2. Заполняет пустые индексы (первоначальная индексация).
  *  3. Проверяет, что поисковый API отвечает.
  *
- * Повторный запуск не создает дубликатов и не трогает заполненные индексы.
+ * Повторный запуск не создает дубликатов и не перестраивает готовые индексы.
  */
 export default async function searchInit({ container }: ExecArgs) {
   const logger = container.resolve("logger")
@@ -46,31 +46,16 @@ export default async function searchInit({ container }: ExecArgs) {
     return
   }
 
-  // Первоначальная индексация: только для пустых индексов (идемпотентность).
+  // A ready index may legitimately contain zero products. Only initialize a
+  // pending/error index; in_place cannot create its first active version.
   for (const index of indexes) {
-    const physical = await client.listIndexes()
-    const counts = await Promise.all(
-      physical.map(async (entry) => ({
-        uid: entry.uid,
-        count: (await client.indexStats(entry.uid)).numberOfDocuments ?? 0,
-      }))
-    )
-    const related = counts.filter((entry) => entry.uid.startsWith(index.name))
-    const total = related.reduce((sum, entry) => sum + entry.count, 0)
-
-    if (total > 0) {
-      logger.info(`Индекс «${index.name}» уже заполнен (${total} документов) — пропускаю`)
+    if (index.status === "ready") {
+      logger.info(`Индекс «${index.name}» готов — пропускаю`)
       continue
     }
-
     logger.info(`Первоначальная индексация «${index.name}»...`)
-    const result = await searchService.reindex({
-      index: index.name,
-      strategy: "in_place",
-    })
-    logger.info(
-      `Индексация завершена: job=${result.job_id}, индексы=[${result.indexes.join(", ")}]`
-    )
+    const result = await searchService.reindex({ index: index.name, strategy: "swap" })
+    logger.info(`Индексация завершена: job=${result.job_id}, индексы=[${result.indexes.join(", ")}]`)
   }
 
   // Проверка поискового API.
@@ -81,8 +66,7 @@ export default async function searchInit({ container }: ExecArgs) {
     search_options: { count: "exact" },
   })
   logger.info(
-    `Проверка поиска: count=${probe.metadata.count ?? "n/a"} — ` +
-      (probe.metadata.count ? "OK" : "ИНДЕКС ПУСТ, выполните make seed + make search-reindex")
+    `Проверка поиска: count=${probe.metadata.count ?? "n/a"} — OK (пустой каталог допустим)`
   )
   logger.info("Инициализация поиска завершена")
 }

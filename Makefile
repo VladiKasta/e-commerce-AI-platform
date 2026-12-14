@@ -23,7 +23,7 @@ MAILPIT := $(shell test "$$(grep -E '^MAILPIT_ENABLED=true' .env 2>/dev/null | h
 MAILPIT_PROFILE := $(shell test "$$(grep -E '^MAILPIT_ENABLED=true' .env 2>/dev/null | head -1)" = "MAILPIT_ENABLED=true" && echo --profile mailpit)
 PROFILES := $(MAILPIT_PROFILE)
 
-.PHONY: help init up down dev build logs status migrate seed lint typecheck test search-init search-reindex search-status search-reconcile search-logs backup
+.PHONY: help install admin-create admin-list admin-password admin-email admin-remove init up down dev build logs status migrate seed lint typecheck test search-init search-reindex search-status search-reconcile search-logs backup restore
 
 help: ## Показать список команд
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -31,24 +31,25 @@ help: ## Показать список команд
 
 # ── Основной сценарий запуска ───────────────────────────────────────────────
 
-init: ## Полная инициализация с нуля (проверки, секреты, миграции, seed, запуск)
-	@bash $(SCRIPTS)/check-prerequisites.sh
-	@bash $(SCRIPTS)/generate-secrets.sh
-	@if command -v node >/dev/null 2>&1; then \
-		node $(SCRIPTS)/validate-env.mjs || exit 1; \
-	fi
-	@docker compose up -d postgres redis meilisearch $(MAILPIT) --wait
-	@docker compose build medusa storefront
-	@echo "==> Инициализация базы данных (идемпотентно)"
-	@docker compose run --rm init
-	@docker compose up -d --no-deps --renew-anon-volumes --wait medusa storefront
-	@bash $(SCRIPTS)/status.sh --wait
-	@echo ""
-	@echo "Готово. Medusa Admin: http://localhost:$$(grep -E '^MEDUSA_PORT=' .env | cut -d= -f2)/app"
-	@echo "Логин администратора хранится в .env (ADMIN_EMAIL / ADMIN_PASSWORD)."
-ifneq ($(MAILPIT),)
-	@echo "Mailpit (email-тестирование): http://localhost:$$(grep -E '^MAILPIT_UI_PORT=' .env | cut -d= -f2 || echo 8025)"
-endif
+install: ## Интерактивная установка без пароля в .env (Node.js требуется на хосте)
+	@node $(SCRIPTS)/operator.mjs install $(INSTALL_FLAGS)
+
+init: install ## Совместимый alias make install
+
+admin-create: ## Создать администратора (пароль скрыт, передается через stdin)
+	@node $(SCRIPTS)/operator.mjs create $(ADMIN_FLAGS)
+
+admin-list: ## Список администраторов через штатный User Module
+	@node $(SCRIPTS)/operator.mjs list $(ADMIN_FLAGS)
+
+admin-password: ## Сменить/восстановить пароль без SMTP через Auth Module
+	@node $(SCRIPTS)/operator.mjs password $(ADMIN_FLAGS)
+
+admin-email: ## Безопасная замена учетной записи на новый email
+	@node $(SCRIPTS)/operator.mjs email $(ADMIN_FLAGS)
+
+admin-remove: ## Удалить администратора с подтверждением (кроме последнего)
+	@node $(SCRIPTS)/operator.mjs remove $(ADMIN_FLAGS)
 
 # ── Управление стеком ────────────────────────────────────────────────────────
 
@@ -74,7 +75,7 @@ status: ## Проверить доступность всех сервисов
 	@bash $(SCRIPTS)/status.sh
 
 # ── Обслуживание данных ──────────────────────────────────────────────────────
-# Все команды идемпотентны и безопасны: данные и volumes не удаляются.
+# Миграции/seed/backup не удаляют volumes. Restore заменяет файлы только после подтверждения.
 
 migrate: ## Применить миграции Medusa (включая поисковые индексы)
 	@docker compose run --rm init sh /server/infrastructure/scripts/init.sh migrate
@@ -84,6 +85,9 @@ seed: ## Запустить seed-скрипт (магазин, регион, к�
 
 backup: ## Создать зашифрованную резервную копию (см. docs/backup.md)
 	@node $(SCRIPTS)/backup.mjs
+
+restore: ## Восстановить бэкап в пустую БД (интерактивно; docs/backup.md)
+	@node $(SCRIPTS)/restore.mjs
 
 # ── Поиск (Meilisearch) ─────────────────────────────────────────────────────
 # Команды работают с включенным стеком (make up). Все операции идемпотентны:
@@ -118,13 +122,25 @@ typecheck: ## Проверка типов backend (tsc) и storefront (vue-tsc)
 test: ## Полный набор unit + integration в новом изолированном demo-магазине
 	@bash $(SCRIPTS)/test-isolated.sh
 
-.PHONY: test-sdk test-unit
+.PHONY: test-sdk test-unit notification-status notification-retry notification-retention-dry-run notification-retention-apply
 
 test-unit: ## Unit-тесты без backend и интеграционных мутаций
 	@docker compose run --rm --no-deps storefront pnpm test:unit
 
 test-sdk: ## SDK integration в новом изолированном demo-магазине
 	@bash $(SCRIPTS)/test-isolated.sh tests/integration/private-sdk.spec.ts tests/integration/public-sdk.spec.ts tests/integration/content-sdk.spec.ts
+
+notification-retention-dry-run: ## Retention: безопасный расчет кандидатов без изменения БД
+	@node $(SCRIPTS)/notifications.mjs retention-dry-run
+
+notification-retention-apply: ## Retention: ручное применение с явным JSON acknowledgement через stdin
+	@node $(SCRIPTS)/notifications.mjs retention-apply
+
+notification-status: ## Безопасная сводка уведомлений без email/token/body
+	@node $(SCRIPTS)/notifications.mjs status
+
+notification-retry: ## Явный повтор выбранного failure после исправления SMTP (JSON stdin)
+	@node $(SCRIPTS)/notifications.mjs retry
 
 backup-admin: ## Запустить узкий host executor существующего backup CLI
 	@node $(SCRIPTS)/backup-admin.mjs

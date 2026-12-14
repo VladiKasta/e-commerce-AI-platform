@@ -27,8 +27,8 @@ requestOrderTransferWorkflow ─► order.transfer_requested ──────�
 |---|---|---|
 | Notification Module (штатный) | `medusa-config.ts` | Таблица `notification`, идемпотентность `idempotency_key`, вызов провайдера канала (`email` и/или `feed`), статус `success`/`failure`. С 8.7.2 модуль регистрируется **всегда** (раньше — только при `SMTP_HOST`). |
 | Feed-провайдер `notification-local` (штатный, 8.7.2) | `@medusajs/medusa/notification-local` (`medusa-config.ts`, `channels: ["feed"]`) | Уведомления «колокольчика» Medusa Admin о штатном импорте/экспорте товаров (`sendNotificationsStep`/`notifyOnFailureStep` ядра жестко требуют провайдера этого канала). `send` логирует; уведомление модуль персистит в БД **до** вызова провайдера — Admin UI читает `GET /admin/notifications?channel=feed`. Не зависит от SMTP. |
-| SMTP-провайдер `notification-smtp` | `backend/src/modules/notification-smtp/providers/smtp/` | Единственный нештатный элемент контура: в Medusa 2.23 нет SMTP-провайдера (встроены только `notification-local` и `notification-sendgrid`). Реализует штатный контракт `AbstractNotificationProviderService` (nodemailer). Регистрируется при заданном `SMTP_HOST`. |
-| Подписчики токенов | `backend/src/subscribers/customer-password-reset.ts`, `order-transfer-requested.ts` | Доставка одноразовых токенов (5.2.3). Ошибок не бросают. |
+| SMTP-провайдер `notification-smtp` | `backend/src/modules/notification-smtp/providers/smtp/` | Провайдер проекта: в Medusa 2.23 нет SMTP-провайдера (встроены только `notification-local` и `notification-sendgrid`). Реализует штатный контракт `AbstractNotificationProviderService` (nodemailer). Регистрируется при заданном `SMTP_HOST`. |
+| Подписчики токенов | `backend/src/subscribers/customer-password-reset.ts`, `admin-password-reset.ts`, `order-transfer-requested.ts` | Доставка одноразовых токенов (5.2.3). Ошибок не бросают. |
 | Подписчики транзакционные | `backend/src/subscribers/order-placed.ts`, `order-canceled.ts`, `payment-captured.ts`, `payment-refunded.ts`, `order-shipped.ts`, `order-delivered.ts` | Шесть писем о заказе (6.4). Резолвят данные заказа/платежа/отгрузки через Query API, получатель — email заказа. Ошибок не бросают. |
 | Общий слой | `backend/src/utils/notifications.ts` | `createNotification` (не бросает, уважает `NOTIFICATION_ENABLED`), `idempotencyKey`, резолверы контекста письма (заказ, платеж+заказ, отгрузка+заказ). |
 | Шаблоны | `backend/src/modules/notification-smtp/providers/smtp/templates.ts` | Реестр: тема/HTML/plain text. Русский язык, экранирование данных, суммы через `Intl.NumberFormat`. |
@@ -52,7 +52,9 @@ requestOrderTransferWorkflow ─► order.transfer_requested ──────�
 | **Возврат средств** (`payment-refunded`) | `payment.refunded` | каждый новый refund (в т.ч. авто-возврат при отмене заказа) | replay уже успешного refund (ядро не эмитирует) |
 | **Заказ отправлен** (`order-shipped`) | `shipment.created` | создание shipment у отгрузки (обычно с трек-номером) | `no_notification: true` в запросе Admin API |
 | **Заказ доставлен** (`order-delivered`) | `delivery.created` | mark-as-delivered (работает и без shipment — «самовывоз вручили») | `no_notification: true` |
-| Сброс пароля (`customer-password-reset`) | `auth.password_reset` | запрос reset для существующей identity | несуществующий email (событие не эмитится) |
+| Сброс пароля покупателя (`customer-password-reset`) | `auth.password_reset`, actor_type=customer | запрос reset для существующей identity | несуществующий email (событие не эмитится) |
+| Сброс пароля Admin (`admin-password-reset`) | `auth.password_reset`, actor_type=user | запрос штатной формы Admin | неизвестная identity; выключенные уведомления |
+| Ответ формы (`form-submission-manager`, `form-submission-confirmation`) | `forms.form-submission.created` | сохраненный ответ, настроенные получатели/confirmation_email_field | нет получателей/валидного email |
 | Перенос заказа (`order-transfer-request`) | `order.transfer_requested` | запрос переноса гостевого заказа | — |
 
 Письма для `order.fulfillment_created` (сборка) и `order.fulfillment_canceled` (отмена отгрузки) **не реализованы** — не входят в состав транзакционных уведомлений этапа (решение №43 п. 2).
@@ -162,6 +164,7 @@ curl -X POST http://localhost:9000/store/carts \
 | Шаблон | Ссылки в письме |
 |---|---|
 | `customer-password-reset` | `{SITE_URL}/reset-password?token=…&email=…` |
+| `admin-password-reset` | `{MEDUSA_PUBLIC_URL}/app/reset-password?token=…` |
 | `order-transfer-request` | `{SITE_URL}/account/order-transfer?token=…&order_id=…` |
 | `order-placed`, `payment-captured`, `order-canceled`, `payment-refunded`, `order-shipped`, `order-delivered` | ссылок на заказ нет (только витрина из доверенной конфигурации) |
 
@@ -211,7 +214,7 @@ curl -X POST http://localhost:9000/store/carts \
 
 - Получатель определяется сервером; перечисление email через письма невозможно (reset — только существующие identity; заказы — только email из данных заказа).
 - `cart_id` не используется в письмах как токен доступа; гостевое письмо информативно без раскрытия proof. Усиление доступа к гостевым заказам (OTP) — предложение после V1 ([ROADMAP.md](ROADMAP.md)).
-- Токены хранятся в таблице `notification` (PostgreSQL) — публичные API их не раскрывают; retention/зачистка — техдолг приемки 8.5.
+- Токены хранятся в таблице `notification` (PostgreSQL) — публичные API их не раскрывают; настраиваемая retention-политика8.5 описана ниже; до согласованного включения автоматическая очистка выключена.
 - Mailpit — только локальная разработка (`MAILPIT_ENABLED=false` в production).
 - Credentials — только в корневом `.env`; в storefront не передаются.
 
@@ -224,4 +227,133 @@ SMS/Telegram, маркетинговые рассылки, подписки на
 
 `forms.form-submission.created` обрабатывает `form-submission-created.ts`. После сохранения ответа получатели берутся из административных notification_recipients (не более пяти), необязательное подтверждение — из валидного email-поля confirmation_email_field. Шаблоны `form-submission-manager` / `form-submission-confirmation` получают только название/id ответа либо заданное менеджером success_message. Введенные пользователем ответы в письма не копируются. Менеджер читает PII только через Admin API.
 
-Существующий createNotification формирует ключи идемпотентности; failed-уведомления обрабатывает прежний retry-job (окно 24 часа). SMTP-сбой не откатывает PostgreSQL. Для шаблонов форм SMTP-ошибка редактируется до нейтрального delivery_error, чтобы адрес из ответа сервера SMTP не попал в журнал. Никаких новых SMTP-провайдеров или транспортов не добавлено. Пропущенное событие/сбой до создания notification не покрываются retry; сохраненные ответы доступны Admin независимо от email.
+Существующий createNotification формирует ключи идемпотентности; failed-уведомления обрабатывает прежний retry-job (окно 24 часа). SMTP-сбой не откатывает PostgreSQL. Для всех шаблонов SMTP-ошибка редактируется до машинного SMTP_DELIVERY-кода, чтобы адрес из ответа сервера SMTP не попал в журнал. Никаких новых SMTP-провайдеров или транспортов не добавлено. Пропущенное событие/сбой до создания notification не покрываются retry; сохраненные ответы доступны Admin независимо от email.
+
+## Стабилизация8.5: хранение и retention (09.12.2026)
+
+Первоначальный аудит: retry job использовал native Notification Module/idempotency_key и PostgreSQL Locking; auth-окно15мин, transactional24ч. Успешная SMTP-доставка до аварии сохранения статуса может повториться: exactly-once SMTP не обещается. Auth token/получатель/data сохраняются в notification и доступны авторизованному Admin; автоматического retention нет. Это открытый production-риск, не закрытый фактом наличия retry.
+
+Минимальное предлагаемое решение: существующий Medusa Scheduled Job + Locking, native Notification Module service, ограниченный batch по возрасту/status; reset-токены редактировать после реального exp (окно retry не является TTL transfer-токена), старые terminal данные удалять по согласованному сроку, failures вне retry хранить ограниченно с операторским отчетом. Перед реализацией проверить native update/delete и влияние soft-delete/idempotency; не удалять свежие failures, не стирать ключ идемпотентности до завершения delivery lifecycle. Нужен выбор сроков владельцем; молчаливое удаление рабочих уведомлений запрещено. Новый сервис/очередь не требуются. Сейчас retention job не включен.
+
+Исправлен собственный путь логирования SMTP/createNotification/retry: вместо свободного error.message используются только машинные коды с allowlist формата, иначе delivery_error; upstream SMTP exception наружу заменен обезличенным. Внешний ответ транспорта мог содержать email/token URL; причина для диагностики теперь код и шаблон. На момент первоначального аудита SMTP-поведение не менялось; последующая приемка и изменения повторов описаны ниже.
+
+## Приемка надежности и восстановления Admin — 09.12.2026
+
+`auth.password_reset` передает `actor_type`. Покупатель (`customer`) и администратор (`user`) обрабатываются разными подписчиками. До исправления обработчик `user` отсутствовал: HTTP201 означал принятие запроса ядром, но письмо не создавалось. Новый `admin-password-reset.ts` использует тот же Notification Module и SMTP provider. URL берется из `MEDUSA_PUBLIC_URL` + `/app/reset-password?token=…`; storefront URL не используется. JWT содержит entity_id, поэтому дублировать email в URL Admin не требуется. Штатный срок reset JWT — 900 секунд, одноразовый jti проверяет Auth Module. После успешного сброса повторное применение возвращает401. Повторный запрос может сделать предыдущее письмо неактуальным: после восстановления SMTP следует запросить свежую ссылку.
+
+### Полный реестр email
+
+Все шаблоны находятся в `backend/src/modules/notification-smtp/providers/smtp/templates.ts`; отправитель — `service.ts` в той же директории. Подписчики — `backend/src/subscribers/`:
+
+| Событие | Подписчик (.ts) | Шаблон |
+|---|---|---|
+| auth.password_reset, customer | customer-password-reset | customer-password-reset |
+| auth.password_reset, user | admin-password-reset | admin-password-reset |
+| order.transfer_requested | order-transfer-requested | order-transfer-request |
+| order.placed | order-placed | order-placed |
+| order.canceled | order-canceled | order-canceled |
+| payment.captured | payment-captured | payment-captured |
+| payment.refunded | payment-refunded | payment-refunded |
+| shipment.created | order-shipped | order-shipped |
+| delivery.created | order-delivered | order-delivered |
+| forms.form-submission.created | form-submission-created | form-submission-manager, form-submission-confirmation |
+
+Итого11 шаблонов/10 подписчиков. Письмо приглашения администратора проектом не реализовано: штатный Invite Module создает токен, CLI/оператор передает приглашение штатным способом. Feed импорта/экспорта использует native notification-local, не SMTP.
+
+### Ошибки, повторы и диагностика
+
+Native Notification Module сохраняет запись до SMTP и фиксирует failure при исключении. Наши подписчики не откатывают уже завершенную бизнес-операцию из-за недоставки. Событие может быть подтверждено Event Bus при failed notification; штатные повторы Event Bus и повтор отправки письма — разные механизмы. Сбой до записи notification не покрывается retry. Потеря уведомления не означает потерю заказа/ответа формы.
+
+`utils/notification-delivery.ts` использует существующий PostgreSQL Locking по idempotency_key. Повтор события не является командой повторной отправки. Job `jobs/notification-retry.ts` каждые5мин читает все страницы200 записей в существующем окне (ранее первые200 успешных могли скрывать более поздние failures). Учитываются статус, срок и число попыток; максимум `NOTIFICATION_RETRY_MAX_ATTEMPTS=3` включает первоначальную отправку. Для reset дополнительно проверяется реальный exp. Это лишь ограничение доставки; проверка и расходование токена остаются в native Auth.
+
+Повторимы сетевые ошибки/timeout и SMTP4xx; SMTP5xx, EAUTH535, ошибки данных/шаблона и неизвестные ошибки требуют оператора. Старые failures без диагностических метаданных автоматически не воспроизводятся. Три попытки оставляют два5-минутных повтора внутри существующего15-минутного окна auth; transactional окно остается24ч. Доступны настраиваемые connect/greeting/socket timeout10/10/30с. Таймауты тестов не увеличивались.
+
+`make notification-status` показывает служебные поля без адресов и токенов. После исправления SMTP: `make notification-retry` принимает JSON stdin с id и явным подтверждением `smtp-fixed`; команда передается через stdin native Medusa exec (`backend/src/scripts/notifications.ts`, `infrastructure/scripts/notifications.mjs`). Ручной повтор допускает terminal/budget-exhausted failure, но не истекший reset. Успешные/pending записи не отправляются снова.
+
+SMTP acceptance не гарантирует доставку во входящие. При принятии DATA и потере подтверждения повтор может создать дубль; это воспроизведено. После аварии с `in_progress=true` автоматического слепого повтора нет: оператор проверяет SMTP/статус. exactly-once и гарантированная доставка не обещаются.
+
+### Чувствительные данные: исторический аудит до реализации retention
+
+В PostgreSQL notification сохраняются получатель, data (включая plaintext reset JWT/transfer token), provider_data и служебные поля. Готовые HTML/text наш provider в БД не пишет. Полные письма сохраняются Mailpit/почтовым сервером отдельно. Invite и auth reset token хранятся также в штатных модулях; собственный retention notification не заменяет их lifecycle.
+
+SMTP ошибки наружу заменены машинными кодами без raw response: даже SMTP535 с email/token не попадает в журнал. HTTP Morgan URL и referrer теряют query/hash, включая reset/invite токены (`utils/http-log-redaction.ts`, подключение в medusa-config.ts); фактический запрос не изменяется. В CLI нет печати data/to.
+
+В предыдущей принятой задаче владелец выбрал только аудит: **на тот момент retention job не реализовывался**. Актуальная политика находится в следующем разделе Notification Retention. Предлагается: убирать plaintext reset JWT после реального exp; редактировать PII успешных email после уже существующего24-часового окна повторов; failures оставлять для расследования до согласованного решения оператора. Сохранять idempotency_key/status/template/resource/счетчик/машинную ошибку. Для transfer-token нельзя считать15-минутное окно повторов сроком действия: native операция использует UUID и состояние order change. Активные операции и приглашения требуют отдельного учета native lifecycle. Сроки для failures, Mailpit/SMTP и резервных копий пока не согласованы. На момент того аудита автоматического удаления не было; это историческое основание текущего этапа.
+
+Пример ручного повтора после ремонта SMTP (подставить id из status; не передавать payload/token):
+
+```sh
+make notification-status
+printf '%s' '{"id":"noti_REPLACE_WITH_SELECTED_ID","acknowledge":"smtp-fixed"}' | make notification-retry
+```
+
+Команды работают в выбранном Compose окружении оператора. Приемка их логики не является разрешением на replay рабочих failures.
+
+Основание native flow: [Medusa — Send Reset Password Email Notification](https://docs.medusajs.com/resources/commerce-modules/auth/reset-password), [Admin User Guide — Reset Password](https://docs.medusajs.com/user-guide/reset-password). Контракты сверены с установленными2.23.0 Auth Module/core-flows/dashboard; email query в установленном Admin не требуется, entity_id читается из JWT.
+
+## Notification Retention — политика этапа8.5 (09.12.2026)
+
+Текущий объем заменяет прежнее предложение «только аудит». План реализации: native Notification Module `deleteNotifications` (физическое удаление) / `updateNotifications` и один daily Scheduled Job. Native MedusaService предоставляет эти методы, хотя общий INotificationModuleService2.23 не перечисляет write helpers. Soft-delete не освобождает PII и здесь не используется. Статусы только pending/success/failure; отдельного terminal нет.
+
+Согласованные defaults: email success30дней, failure90дней после закрытия окна повторов, Admin feed90дней. Возраст — от более поздней даты created_at/последней известной попытки доставки. Граница сохраняется: удаляются строго более старые записи. Pending, in_progress, поврежденные метаданные доставки и неизвестные каналы сохраняются. Ручной повтор обновляет дату попытки и защищает запись. Удаление выполняется native сервисом только для notification, без удаления provider и бизнес-ресурсов; resource_id/receiver_id — текстовые ссылки, не cascade к заказу/покупателю/ответу формы.
+
+Для завершенных success письма токен больше не нужен: значение data.token известных reset/transfer шаблонов заменяется на null при ближайшем запуске (native JSON update сливает поля; пропуск ключа не удаляет его). Для reset failure — после фактического exp (повтор уже невозможен). Для transfer failure UUID не имеет собственного TTL: копия сохраняется до истечения failure retention; native order-change/token не изменяются. Живые retries, pending/in_progress не редактируются. Адреса и прочие data сохраняются до удаления записи30/90дней. Другие native Auth/Invite/Order таблицы, Mailpit/SMTP и backups эта политика не очищает.
+
+Batch/keyset по id (default200, max1000), один фиксированный now на запуск, global PG Locking + те же per-idempotency-key locks, что у доставки. После lock запись перечитывается. Native hard-delete убирает также idempotency_key: дедупликация действует в пределах сохраненной истории; очень старое событие после удаления может создать новое письмо. Бессрочные tombstones/новая очередь не добавляются. Stale retry selection не может воскресить удаленную запись.
+
+По умолчанию ENABLED=false и DRY_RUN=true. Автоматическая очистка основного магазина не активируется этой реализацией. Dry-run считает кандидатов и не обновляет даже метаданные; фактическое применение требует явного выбора оператора. При ошибке выполнение прекращается, уже завершенные batches не откатываются целиком; повтор идемпотентен. Незавершенные записи остаются исключением из срока хранения и требуют отдельного операторского расследования.
+
+### Настройки и безопасная активация в существующем магазине
+
+| Параметр | Default | Значение |
+|---|---|---|
+| NOTIFICATION_RETENTION_ENABLED | false | Запуск автоматического job; ручной dry-run доступен при false |
+| NOTIFICATION_RETENTION_DRY_RUN | true | Автоматический job только считает кандидатов |
+| NOTIFICATION_RETENTION_CRON | `0 3 * * *` | Ежедневно03:00 в timezone процесса (обычно UTC в Docker) |
+| NOTIFICATION_RETENTION_SUCCESS_DAYS | 30 | Email success, целые1–36500дней |
+| NOTIFICATION_RETENTION_FAILURE_DAYS | 90 | Email failure вне окна повторов, целые1–36500дней |
+| NOTIFICATION_RETENTION_FEED_DAYS | 90 | Feed success/failure, целые1–36500дней |
+| NOTIFICATION_RETENTION_BATCH_SIZE | 200 | Размер страницы/пакета, целые1–1000 |
+
+Окно автоматических повторов дополнительно защищено даже при уменьшении retention. Latest attempt учитывается из существующего provider_data.starter_delivery; updated_at не используется как возраст, поскольку сам scrub обновляет updated_at. Исторический failure без метаданных считается завершенным после окна повторов и срока90дней; in_progress/невалидные метаданные сохраняются для расследования. Недавние успешные/failed письма и business resources не удаляются. Уже soft-deleted завершенные notification также проверяются через withDeleted и физически удаляются по той же политике.
+
+Секретные значения известных токенов заменяются на null при ближайшем daily job (обычно не позднее24ч после достижения условия, если job работает). Повторное применение не обновляет уже очищенные строки. Idempotency_key/status/счетчик попыток сохраняются до удаления всей записи. Raw ошибки и персональные данные не включаются в лог: только state/dryRun/scanned/batches/deleteCandidates/redactCandidates/deleted/redacted и машинный код ошибки.
+
+Перед первым применением: проверить рабочий backup по [backup.md](backup.md), согласовать30/90/90, выполнить **только dry-run**, оценить counters и отдельно расследовать pending/in_progress через `make notification-status`. Dry-run ничего не записывает. Основная БД этой приемкой не очищалась; отдельное согласование владельца необходимо до применения или включения автоматики.
+
+```sh
+# Безопасная диагностика (не отправляет письма и не очищает данные)
+make notification-status
+make notification-retention-dry-run
+
+# ТОЛЬКО после отдельного согласования и проверки backup:
+printf '%s' '{"acknowledge":"notification-retention"}' | make notification-retention-apply
+```
+
+Для ежедневной автоматической очистки после согласования установить в корневом .env `NOTIFICATION_RETENTION_ENABLED=true`, `NOTIFICATION_RETENTION_DRY_RUN=false` и выбранные сроки. Применить окружение к Medusa, где выполняются scheduled jobs:
+
+```sh
+# ТОЛЬКО после отдельного согласования; в текущей задаче не выполнялось
+# В worker deployment переcоздать также соответствующий worker штатным manifest.
+docker compose up -d --no-deps --force-recreate medusa
+```
+
+Для отключения автоочистки вернуть ENABLED=false и применить окружение тем же способом; для preview без удаления оставить ENABLED=true/DRY_RUN=true. Выключение NOTIFICATION_ENABLED (отправки email) **не выключает retention** для ранее сохраненных email/Admin feed. Ручной apply требует acknowledgement даже при выключенной автоматике. Миграций и новых зависимостей нет.
+
+Ограничения: hard-delete необратим без backup; после окончания retention нет бессрочной дедупликации исторического события; pending/in_progress/невалидные состояния сохраняются независимо от возраста; неизвестные каналы не затрагиваются. Это политика Notification, а не очистка Auth/Invite/Order/Mailpit/SMTP/backup. Native PostgreSQL lock ожидает занятую транзакцию; при busy/ошибке посмотреть counters частично завершенных batches и повторить запуск после освобождения. Не снимать блокировки SQL-командами и не очищать Redis.
+
+Основание native методов: [Medusa Service Factory](https://docs.medusajs.com/resources/service-factory-reference), [Scheduled Jobs](https://docs.medusajs.com/learn/fundamentals/scheduled-jobs). Физическое удаление/JSON merge дополнительно проверяются на установленной2.23.0 в изоляции.
+
+Для агрегированной read-only диагностики накопления (без вывода email/data/token), если последних100 записей `make notification-status` недостаточно:
+
+```sh
+docker compose exec -T postgres sh -ec 'PGOPTIONS="-c default_transaction_read_only=on" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT channel, status, count(*), min(created_at) AS oldest FROM notification GROUP BY channel, status ORDER BY channel, status"'
+```
+
+Это только чтение; не применять SQL DELETE/UPDATE, не снимать locks и не чистить Redis вручную.
+
+### Main: безопасный operational preview 10.12.2026
+
+Текущая runNotificationRetention выполнена в PG REPEATABLE READ/READ ONLY snapshot с SELECT-only adapter и запретом update/delete, без Medusa app bootstrap/фоновых jobs. Блокировки для неизменяемого read-only snapshot не требовались; это **не запуск native operator CLI**. Агрегаты:3480строк/18пакетов,0deleteCandidates,452redactCandidates,deleted0/redacted0; pending/in_progress0. Данные/токены не выводились и не менялись, автоматика выключена.
+
+Обычный medusa exec инициализирует модули (возможен provider sync), поэтому перед первым запуском CLI на main нужно отдельное согласование; для него использовать MEDUSA_WORKER_MODE=server. Точные команды согласуемых preview/apply — [deployment.md](deployment.md#операционная-приемка-10122026-и-согласование-изменений-main). После изменения данных/времени нужен новый preview; цифры10.12 не являются разрешением на apply. После физического удаления истории исчезает ключ дедупликации: старые события не replay автоматически.

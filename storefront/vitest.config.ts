@@ -11,11 +11,6 @@ class IntegrationSequencer extends BaseSequencer {
   async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
     const priority = (file: string): number => {
       if (file.includes("catalog-search") || file.includes("search-reconcile")) return 0
-      if (file.includes("store-auth-notifications")) return 1
-      // Upload scenarios consume the form IP budget; run after long commerce flows
-      // and before explicit rate-limit exhaustion, without changing production limits.
-      if (file.includes("/integration/form-files.spec.ts") || file.includes("/integration/cms-storefront.spec.ts")) return 2.5
-      if (file.includes("store-auth-ratelimit") || file.includes("-rate-limit")) return 3
       return 2
     }
     return [...files].sort((a, b) => priority(a.moduleId) - priority(b.moduleId) || a.moduleId.localeCompare(b.moduleId))

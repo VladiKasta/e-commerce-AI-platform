@@ -130,11 +130,11 @@ describe('StoreForm rendering and submission', () => {
     definition.pending.value = true
     const m = mount()
     try {
-      expect(descendants(m.root).some(n => n.text === 'Загрузка формы…')).toBe(true)
+      expect(descendants(m.root).some(n => n.text?.trim() === 'Загрузка формы…')).toBe(true)
       definition.pending.value = false; definition.data.value = { form: null }; await vue.nextTick()
-      expect(descendants(m.root).some(n => n.text === 'Форма недоступна.')).toBe(true)
+      expect(descendants(m.root).some(n => n.text?.trim() === 'Форма недоступна.')).toBe(true)
       definition.error.value = new Error('Offline'); await vue.nextTick()
-      expect(descendants(m.root).some(n => n.text === 'Не удалось загрузить форму.')).toBe(true)
+      expect(descendants(m.root).some(n => n.text?.trim() === 'Не удалось загрузить форму.')).toBe(true)
     } finally { m.app.unmount() }
   })
 })

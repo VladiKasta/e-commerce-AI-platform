@@ -127,7 +127,7 @@ if [ "$ok_count" -eq "${#results[@]}" ]; then
   echo "  • Storefront (Nuxt SSR): http://localhost:${NUXT_PORT}"
   echo "  • Medusa API:            http://localhost:${MEDUSA_PORT}"
   echo "  • Medusa Admin:          http://localhost:${MEDUSA_PORT}/app"
-  echo "  • Логин администратора:  ADMIN_EMAIL / ADMIN_PASSWORD из .env"
+  echo "  • Администраторы: make admin-list (пароль не хранится в .env)"
   exit 0
 else
   echo

@@ -85,7 +85,7 @@ export const config: SubscriberConfig = {
 
 ### 2.3 Probe-подписчик (практика проекта)
 
-Перед использованием нового события в бизнес-логике фактические имя и payload проверяются временным probe-подписчиком, который логирует `event.name` и `event.data`, удаляемым после проверки. Так обнаружены: расхождение имени `auth.password_reset` (5.2.3), no-op эмиссия `payment.captured` и мертвый встроенный подписчик ядра (6.4), kebab-case объектной части событий собственных модулей (3.6.1). Probe-файлы в репозиторий не коммитятся и в production не остаются (требование этапа 8.6: активные демонстрационные подписчики запрещены).
+Перед использованием нового события в бизнес-логике фактические имя и payload проверяются временным probe-подписчиком, который логирует `event.name` и `event.data`, удаляемым после проверки. Так обнаружены: расхождение имени `auth.password_reset` (5.2.3), no-op эмиссия `payment.captured` и мертвый встроенный подписчик ядра (6.4), kebab-case объектной части событий собственных модулей (3.6.1). Для чувствительных auth-событий payload/token не логировать даже в probe: проверять только actor_type и факт доставки в изолированном Mailpit. Probe-файлы в репозиторий не коммитятся и в production не остаются (требование этапа 8.6: активные демонстрационные подписчики запрещены).
 
 ---
 
@@ -369,3 +369,8 @@ Native model events `product.product.{created,updated,deleted}`, `product.produc
 DML emits `url_redirects.url-redirect.{created,updated,deleted}` and `url_redirects.url-snapshot.{created,updated,deleted}` with `{id}`. No notification or search ingestion subscriber consumes these records. Snapshots survive restart in PostgreSQL. Deleting a target removes its automatic aliases via the native event; manual aliases remain editable but resolve to null. No independent bus, queue or job was introduced.
 
 Admin backup adapter (03.12.2026): новых бизнес-событий/подписчиков нет. Запрос оператора вызывает существующий host CLI через закрытый HTTP runner; CLI только читает прежние очереди и не отключает/не очищает Medusa Event Bus. Ошибка backup не меняет коммерческие сущности и не создает автоматических повторов.
+
+
+### 8.5: email Admin reset (09.12.2026)
+
+`auth.password_reset` [Live]: actor_type=user обрабатывает `backend/src/subscribers/admin-password-reset.ts` (subscriberId=admin-password-reset-notification), actor_type=customer — прежний customer-password-reset.ts. Нового события/очереди нет. Шаблон Admin использует публичный backend URL `/app/reset-password`; token в payload не логируется. Полный реестр10email subscribers/11templates и ограничения повторов — [notifications.md](notifications.md).

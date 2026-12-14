@@ -45,7 +45,7 @@ cd headless-template
 cp .env.example .env
 ```
 
-Откройте `.env`: задайте STORE_NAME/STORE_LOCALE/STORE_CURRENCY и ADMIN_EMAIL, при необходимости свободные MEDUSA_PORT/NUXT_PORT и согласованные URL/CORS. Для локального demo оставьте NODE_ENV=development, MAILPIT_ENABLED=true, SMTP_HOST=mailpit, SEED_DEMO_DATA=true. Секреты оставьте пустыми для генерации, не подставляйте примерные пароли.
+Откройте `.env`: при необходимости задайте STORE_LOCALE/STORE_CURRENCY, при необходимости свободные MEDUSA_PORT/NUXT_PORT и согласованные URL/CORS. Для локального demo оставьте NODE_ENV=development, MAILPIT_ENABLED=true, SMTP_HOST=mailpit, SEED_DEMO_DATA=true. Секреты оставьте пустыми для генерации, не подставляйте примерные пароли.
 
 ```bash
 make init
@@ -55,7 +55,7 @@ make status
 
 make init проверяет зависимости, генерирует отсутствующие секреты, поднимает инфраструктуру, собирает образы, выполняет миграции/seed/создание администратора и запускает приложения. Существующие секреты не перезаписываются. Созданный publishable key записывается в корневой .env. Не публикуйте его содержимое/вывод `docker compose config`: конфигурация содержит секреты.
 
-Адреса по умолчанию: storefront http://localhost:3000; Admin http://localhost:9000/app; backend health http://localhost:9000/health; Mailpit http://localhost:8025. Логин Admin - ADMIN_EMAIL/ADMIN_PASSWORD из .env. PostgreSQL, Redis и Meilisearch доступны только внутри Docker-сети. Dev-порты приложений нельзя открывать в интернет: для удаленного demo ограничьте доступ сетью/SSH-туннелем и проверьте правила Docker port publishing.
+Адреса по умолчанию: storefront http://localhost:3000; Admin http://localhost:9000/app; backend health http://localhost:9000/health; Mailpit http://localhost:8025. Admin email/password вводятся в make install, пароль не сохраняется. Актуальные установка/recovery — INSTALL.md/admin-accounts.md. PostgreSQL, Redis и Meilisearch доступны только внутри Docker-сети. Dev-порты приложений нельзя открывать в интернет: для удаленного demo ограничьте доступ сетью/SSH-туннелем и проверьте правила Docker port publishing.
 
 ## 4. Приемка и повседневные команды
 
@@ -70,7 +70,7 @@ make test
 
 `make test` создает новый изолированный demo-магазин, не тестирует production и сохраняет тестовые volumes. Проверки не заменяют браузерную приемку: войдите в Admin, проверьте каталог/размеры/цены и сценарий корзины на demo; email должен попадать в Mailpit. Не создавать проверочные заказы в действующем магазине.
 
-`make up` - поднять существующий dev-стек; `make down` - остановить с сохранением volumes; `make logs` - логи. `make up` использует зависимости init и не является безопасной production deploy-командой. `make init`, `make seed` и `make migrate` - операции с данными, а не проверки health. Seed идемпотентен, но может синхронизировать коммерческие настройки/каналы/платежи.
+`make up` - поднять существующий dev-стек; `make down` - остановить с сохранением volumes; `make logs` - логи. `make up` не запускает setup-profile init и не управляет аккаунтами; Compose остается dev runtime, а не production deploy manifest. `make init`, `make seed` и `make migrate` - операции с данными, а не проверки health. Seed идемпотентен, но может синхронизировать коммерческие настройки/каналы/платежи.
 
 Не используйте `down -v`, `docker volume prune`, удаление .env или новый seed как универсальный способ исправления ошибки. При изменении пароля PostgreSQL в .env существующий volume не обновляет роль автоматически. Исследуйте конкретную причину; сохраняйте данные.
 
@@ -87,7 +87,7 @@ Production release должен содержать отдельно собран
 - HTTPS reverse proxy с точными доменами, ограниченными входными портами и корректными forwarded headers; 5173/3000/9000 и инфраструктурные порты не публикуются напрямую в интернет.
 - Backup/restore, мониторинг health/диска/памяти/очередей, логи и порядок обновления приняты отдельно.
 
-Текущий medusa-config не связывает MEDUSA_WORKER_MODE/DISABLE_MEDUSA_ADMIN с настройками. Простое добавление этих переменных не разделяет server/worker. Если нужен split/масштабирование - подключить штатный workerMode и admin.disable, затем проверить jobs/subscribers. Не создавать новый Event Bus. До этого нельзя считать несколько копий приложения принятой HA-схемой.
+Уточнение10.12: установленный ConfigManager2.23 автоматически читает MEDUSA_WORKER_MODE, если workerMode не задан явно; это проверено recovery server-mode. DISABLE_MEDUSA_ADMIN с admin.disable в текущем конфиге отдельно не связан. Если нужен split/масштабирование - подключить штатный workerMode и admin.disable, затем проверить jobs/subscribers. Не создавать новый Event Bus. До этого нельзя считать несколько копий приложения принятой HA-схемой.
 
 ## 6. Production: окружение и домены
 
@@ -145,7 +145,7 @@ NODE_ENV=production node .output/server/index.mjs
 1. Поднять только утвержденную production-инфраструктуру, с пустой БД и правильной сервисной ролью. Проверить сохранность volumes и network policy. Не запускать default dev Compose в качестве production runner.
 2. Одним контролируемым predeploy job применить миграции совместимого release: штатный `medusa db:migrate`. Проверить SQL, native scripts, links и search effects до запуска на целевой БД. Не запускать миграции одновременно каждым replica.
 3. Для строго schema-only операции есть `medusa db:migrate --skip-scripts --skip-links --skip-search`, но это не универсальная замена полного predeploy. Применяется только при отдельном обосновании; незапущенные scripts/links/search должны быть учтены. Проверять все pending migrations, не только новый модуль.
-4. **Только для нового пустого магазина** - согласованный bootstrap через существующие seed/create-admin с production env. SEED_DEMO_DATA=false отключает demo-каталог, но не базовые регион/канал/склад/COD/тарифы доставки и не гарантирует удаление локального demo-контента. Проверить коммерческие настройки вручную. Не считать seed пустым/no-op и не запускать автоматически при каждом рестарте.
+4. **Только для нового пустого магазина** - согласованный bootstrap через make install (stdin-only credentials), существующий seed и native User/Auth с согласованным production env. SEED_DEMO_DATA=false отключает demo-каталог, но не базовые регион/канал/склад/COD/тарифы доставки и не гарантирует удаление локального demo-контента. Проверить коммерческие настройки вручную. Не считать seed пустым/no-op и не запускать автоматически при каждом рестарте.
 5. Проверить publishable key и Sales Channel, locale/валюту, реальные товары published, цены/наличие. Настроить настоящий SMTP. В production pp_demo_online заблокирован; pp_cod_cash не доказывает получение денег. Реальный эквайринг подключается и принимается отдельно.
 6. Запустить совместимые собранные процессы за закрытым доступом, принять Admin через браузер. Инициализировать/перестроить поиск только в новом целевом окружении по scripts search-init/search-reindex этого release, проверить counts и события. Текущая инструкция не является разрешением на reindex существующего магазина или возобновление STOP 8.7.
 7. До открытия трафика выполнить раздел 9 и проверить backup/изолированное восстановление. Существующие модули, которые не вошли в выбранный commit/release, сами от документации не появятся.
@@ -278,3 +278,46 @@ docker compose exec -T storefront node -e 'fetch(process.env.NUXT_MEDUSA_URL+"/s
 ### Фактическое выполнение 03.12.2026
 
 По последующему прямому подтверждению владельца план выше выполнен в основном локальном магазине. URL_REDIRECTS_ENABLED=true, CMS=medusa, только Migration20261202200000 применена; baseline11232 (11216товаров/5категорий/2коллекции/5страниц/4новости), пропусков0. Свежий backup17:38МСК проверен (age/SHA256/pg_restore list), source clean a3ef3a1. GET/HEAD301 и отсутствие цепочек проверены на собственной временной странице, затем она/aliases удалены;22 проверенных рабочих таблицы сохранили исходные хэши. Приложения healthy, индекс/очереди сохранены, переиндексации не было. Полный журнал и оставшиеся ограничения — PROGRESS.md, «URL Redirects активирован в основном магазине». Предыдущий раздел остается воспроизводимым планом, а не призывом повторно мигрировать/инициализировать уже активированный магазин.
+
+## Операционная приемка 10.12.2026 и согласование изменений main
+
+Результат: backend production-mode и настоящее восстановление проверены в изолированном проекте, но **8.5 не закрыт**. Подробные counts/fingerprints — [PROGRESS.md](PROGRESS.md). Новых production-сервисов/manifest в этой задаче не добавлено. Текущий основной Compose остается development, его работа не является production acceptance.
+
+В репетиции использованы прежние backend/storefront images с установленными pinned dependencies, собранные .medusa/server и .output, штатный medusa start и Nitro. Generated workspace при pnpm start пытался выполнить verify-deps auto-install; в strict internal network это остановилось. Вместо ослабления сети/таймаутов использован `/server/backend/node_modules/.bin/medusa start` с cwd=/server/backend/.medusa/server. Перед настоящим release требуется отдельно подготовленный frozen dependency layout/immutable image; нельзя рассчитывать на установку из интернета при старте. Данный fixture не объявляется готовым deploy manifest.
+
+Уточнение установленной2.23.0: ConfigManager сам читает MEDUSA_WORKER_MODE, если workerMode не задан явно. Это подтверждено кодом dist/config/config.js и recovery server-mode. Прежняя формулировка ниже/выше про полное отсутствие поддержки этой env неверна. DISABLE_MEDUSA_ADMIN отдельно в текущий admin.disable не подключен; split/HA профиль не развертывался. Server-mode использовался **только для безопасного восстановления без jobs/subscribers**, а не как полноценный коммерческий режим без workers. Новые worker-сервисы при действующем ограничении не добавляются.
+
+### Что подтверждено и что не подтверждено
+
+- Реальный pg_restore без seed/migrate/bootstrap, все168таблиц равны source; все94локальных файла равны; исходный Admin login без смены пароля; demo credentials отвергнуты.
+- Native reindex толькоclone: v7/11235, тот же definition hash и SHA256 fingerprint документов, что у mainv6. На main нет задач/переиндексации.
+- Admin HTML/assets и API login, Nuxt SSR catalog/news/about, cookie flags/Origin/CORS/CSRF/private downloads и restart прошли. Native Secure cookie проверялась с forwarded HTTPS; это **не настоящий TLS/proxy/browser E2E**. При strict internal network опубликованные loopback-порты host недоступны, функциональные проверки шли внутри Docker.
+- Настоящие домены/сертификаты/reverse proxy, публичные forwarded-header trust boundaries и delivery реального SMTP не приняты. Изолированные .test HTTPS URL — только контракт конфигурации. Main использует localhost/Mailpit.
+- В clone Redis использовал AOF+volume и пережил restart с native Admin session. **Main Redis этого не имеет**; backup CLI не сохраняет его очереди. Нельзя просто добавить volume и пересоздать Redis: будут потеряны четыре terminal failures/другое состояние. Нужна отдельно проверенная процедура переноса состояния с сохранением fingerprints.
+
+### План main — НЕ ВЫПОЛНЯТЬ без отдельного подтверждения
+
+1. Зафиксировать проверяемый release/source snapshot (с review пользовательских изменений), сохранить его отдельно от backup: текущий HEAD e81434e с dirty=true сам по себе не воспроизводит исходники. Git push запрещен; commit не создавался автоматически.
+2. Перед изменениями повторить read-only status/очереди/активный Search hash и проверить свежий backup. Копия10.12 уже расшифрована/восстановлена, но при новых данных/правках нужна новая. Сохранить зашифрованную копию вне этого компьютера, key отдельно.
+3. Если нужно обновить **только локальный dev-магазин** текущими app changes, согласовать build и пересоздание только Medusa/Nuxt с сохранением всех business volumes/secret values. Это не production deploy. Пример после согласования:
+
+```sh
+# Не выполнялось в main в этой задаче. Не заменять на make up/init.
+docker compose build medusa storefront
+docker compose up -d --no-deps --force-recreate --renew-anon-volumes --wait medusa storefront
+make status
+```
+
+До этого подтвердить неизменный Search definition hash `e12445335bd1e2cdee835e4f3559f03b`/активнуюreadyv6 и непустой индекс. Если обнаружено изменение определения/ожидается автоматический seed, остановиться и согласовать отдельно. Native auto events/jobs не отключать глобально. Не запускать init/migrate/seed/search:init/reindex/reconcile или replay. Не пересоздавать PG/Redis/Meili, не использовать down/prune. `--renew-anon-volumes` относится только к app dependency/build caches этих двух выбранных сервисов, не к business storage.
+
+4. Отдельно согласовать удаление **только legacy ADMIN_PASSWORD** из корневого .env после проверенного доступа. Это не смена пароля в Auth. Остальные secrets/URLs/параметры не перегенерировать. Ранее выданные access JWT сменой пароля не отзываются — [admin-accounts.md](admin-accounts.md). Не выполнять SQL-правки auth.
+5. Retention оставлять ENABLED=false/DRY_RUN=true. Применение отдельно согласовывается после нового preview; на10.12 было0delete/452token scrub. Для одноразового native CLI использовать server-mode, чтобы bootstrap не запускал workers; даже такой CLI не считать чистым read-only всех модулей (provider sync возможен). Безопасный preview текущей задачи выполнялся текущей функцией в SELECT-only PG READ ONLY snapshot, без app bootstrap.
+
+```sh
+# Только после отдельного согласования native CLI; сначала preview.
+printf '%s' '{"action":"retention","dryRun":true}' | docker compose run --rm -T --no-deps -e MEDUSA_WORKER_MODE=server init /server/backend/node_modules/.bin/medusa exec ./src/scripts/notifications.ts
+# Только после отдельного подтверждения apply (НЕ запускалось):
+printf '%s' '{"action":"retention","dryRun":false,"acknowledge":"notification-retention"}' | docker compose run --rm -T --no-deps -e MEDUSA_WORKER_MODE=server init /server/backend/node_modules/.bin/medusa exec ./src/scripts/notifications.ts
+```
+
+6. Настоящий production transition — отдельное согласование конкретного manifest/existing TLS proxy/domains/SMTP/worker режима и Redis migration/persistence/DR. Текущий запрос запрещает добавлять сервисы, поэтому отсутствие reverse proxy не обходилось самодельным proxy. До этих проверок stage8.5 остается открытым. Старые4failures и export-products invoking не удалять/не replay; сверить их необходимость с оператором до включения восстановленных workers.

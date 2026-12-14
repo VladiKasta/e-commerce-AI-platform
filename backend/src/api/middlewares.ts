@@ -1,3 +1,4 @@
+import { ensureActiveAdmin } from "./middlewares/active-admin"
 import { limitFormSubmission, limitReviewSubmission } from "./middlewares/auth-rate-limit"
 import {
   authenticate,
@@ -71,6 +72,7 @@ import { validateSeoMetadata } from "./middlewares/seo-metadata"
  */
 export default defineMiddlewares({
   routes: [
+    { matcher: "/admin/{*splat}", middlewares: [authenticate("user", ["session", "bearer", "api-key"], { allowUnauthenticated: true, allowUnregistered: true }), ensureActiveAdmin] },
     { methods: ["POST"], matcher: "/admin/backups", bodyParser: { sizeLimit: "1kb" }, middlewares: [] },
     { methods: ["POST"], matcher: "/store/products/:id/reviews", bodyParser: { sizeLimit: "16kb" }, middlewares: [authenticate("customer", ["session", "bearer"]), limitReviewSubmission] },
     { methods: ["POST"], matcher: "/store/forms/:slug/submissions", bodyParser: { sizeLimit: "29mb" }, middlewares: [limitFormSubmission] },

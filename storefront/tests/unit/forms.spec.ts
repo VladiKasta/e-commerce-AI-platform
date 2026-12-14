@@ -48,7 +48,8 @@ it("notification delivery failure never throws back into a persisted form submis
   const delivery = vi.fn(async () => { throw new Error("offline") }), error = vi.fn()
   const services: Record<string, unknown> = {
     forms: { listFormSubmissions: async () => [saved], listStoreForms: async () => [{ notification_recipients: ["manager@example.test"], confirmation_email_field: "email" }] },
-    logger: { error }, notification: { createNotifications: delivery },
+    logger: { error }, notification: { createNotifications: delivery, listNotifications: async () => [] },
+    locking: { execute: async (_key: string, operation: () => Promise<unknown>) => operation() },
   }
   try {
     await expect(subscriber({ event: { name: "forms.form-submission.created", data: { id: saved.id } }, container: { resolve: (key: string) => services[key] } })).resolves.toBeUndefined()

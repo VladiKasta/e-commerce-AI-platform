@@ -167,14 +167,24 @@ requireOriginList("STORE_CORS", "разрешенные origin для Store API"
 requireOriginList("ADMIN_CORS", "разрешенные origin для Admin API")
 requireOriginList("AUTH_CORS", "разрешенные origin для /auth")
 
-// ── Administrator ─────────────────────────────────────────────────────
-const adminEmail = requireValue("ADMIN_EMAIL", "email администратора Medusa")
-if (adminEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
-  errors.push(`ADMIN_EMAIL должен быть корректным email, получено: "${adminEmail}"`)
+// Administrator credentials are validated by the stdin-only operator tools.
+// Runtime/bootstrap configuration must not require or generate an Admin password.
+if (fileValues.ADMIN_PASSWORD) warnings.push("Legacy ADMIN_PASSWORD in .env: remove it manually after confirming access; it is no longer used by bootstrap.")
+
+// Bounded SMTP attempts/timeouts; defaults preserve compatibility with existing .env.
+for (const name of ["SMTP_CONNECTION_TIMEOUT_MS", "SMTP_GREETING_TIMEOUT_MS", "SMTP_SOCKET_TIMEOUT_MS"]) {
+  const value = Number(config[name] || (name === "SMTP_SOCKET_TIMEOUT_MS" ? 30000 : 10000))
+  if (!Number.isInteger(value) || value < 1 || value > 600000) errors.push(`${name} must be an integer in 1..600000`)
 }
-const adminPassword = requireValue("ADMIN_PASSWORD", "пароль администратора Medusa")
-if (adminPassword && adminPassword.length < 8) {
-  errors.push(`ADMIN_PASSWORD должен содержать минимум 8 символов`)
+const notificationAttempts = Number(config.NOTIFICATION_RETRY_MAX_ATTEMPTS || 3)
+if (!Number.isInteger(notificationAttempts) || notificationAttempts < 1 || notificationAttempts > 10) errors.push("NOTIFICATION_RETRY_MAX_ATTEMPTS must be an integer in 1..10")
+
+for (const name of ["NOTIFICATION_RETENTION_ENABLED", "NOTIFICATION_RETENTION_DRY_RUN"]) {
+  if (config[name] && !["true", "false"].includes(config[name])) errors.push(`${name} must be true or false`)
+}
+for (const [name, fallback, max] of [["NOTIFICATION_RETENTION_SUCCESS_DAYS", 30, 36500], ["NOTIFICATION_RETENTION_FAILURE_DAYS", 90, 36500], ["NOTIFICATION_RETENTION_FEED_DAYS", 90, 36500], ["NOTIFICATION_RETENTION_BATCH_SIZE", 200, 1000]]) {
+  const value = Number(config[name] || fallback)
+  if (!Number.isInteger(value) || value < 1 || value > max) errors.push(`${name} must be an integer in 1..${max}`)
 }
 
 // ── Nuxt ──────────────────────────────────────────────────────────────

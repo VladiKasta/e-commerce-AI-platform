@@ -8,6 +8,10 @@ services:
     ports: !reset []
   init:
     environment:
+      BACKUP_ADMIN_ENABLED: 'false'
+      BACKUP_ADMIN_USER_IDS: ''
+      BACKUP_RUNNER_URL: ''
+      BACKUP_RUNNER_TOKEN: ''
       URL_REDIRECTS_ENABLED: 'true'
       NODE_ENV: test
       INTEGRATION_TEST_PROJECT: ${INTEGRATION_TEST_PROJECT:?Use infrastructure/scripts/test-isolated.sh}
@@ -21,6 +25,8 @@ services:
       SMTP_PASSWORD: ''
       SMTP_FROM_EMAIL: shop@example.test
       NOTIFICATION_ENABLED: 'true'
+      NOTIFICATION_RETENTION_ENABLED: 'false'
+      NOTIFICATION_RETENTION_DRY_RUN: 'true'
       AUTH_RATE_LIMIT_TRUST_PROXY: 'false'
       FILE_PRIVATE_DIR: /server/backend/private
       MEDUSA_PUBLIC_URL: http://medusa:9000
@@ -47,7 +53,7 @@ services:
         target: /server/backend/private
         volume:
           nocopy: true
-    command: ['sh', '-ec', 'touch /server/test-config/.env && ln -s /server/test-config/.env /server/.env && pnpm migrate && SEED_DEMO_DATA=true pnpm seed && pnpm create-admin && pnpm url-redirects:init && printf "%s\n" "$$INTEGRATION_TEST_PROJECT" > /server/test-config/.integration-project']
+    command: ['sh', '-ec', 'touch /server/test-config/.env && ln -s /server/test-config/.env /server/.env && pnpm migrate && SEED_DEMO_DATA=true pnpm seed && pnpm url-redirects:init && printf "%s\n" "$$INTEGRATION_TEST_PROJECT" > /server/test-config/.integration-project']
   medusa:
     ports: !reset []
     healthcheck:
@@ -55,6 +61,10 @@ services:
     environment:
       PORT: 9000
       NUXT_PUBLIC_SITE_URL: http://localhost:3000
+      BACKUP_ADMIN_ENABLED: 'false'
+      BACKUP_ADMIN_USER_IDS: ''
+      BACKUP_RUNNER_URL: ''
+      BACKUP_RUNNER_TOKEN: ''
       URL_REDIRECTS_ENABLED: 'true'
       NODE_ENV: test
       INTEGRATION_TEST_PROJECT: ${INTEGRATION_TEST_PROJECT:?Use infrastructure/scripts/test-isolated.sh}
@@ -68,6 +78,8 @@ services:
       SMTP_PASSWORD: ''
       SMTP_FROM_EMAIL: shop@example.test
       NOTIFICATION_ENABLED: 'true'
+      NOTIFICATION_RETENTION_ENABLED: 'false'
+      NOTIFICATION_RETENTION_DRY_RUN: 'true'
       AUTH_RATE_LIMIT_TRUST_PROXY: 'false'
       FILE_PRIVATE_DIR: /server/backend/private
       MEDUSA_PUBLIC_URL: http://medusa:9000
@@ -97,6 +109,7 @@ services:
       NODE_ENV: test
       INTEGRATION_TEST_PROJECT: ${INTEGRATION_TEST_PROJECT:?Use infrastructure/scripts/test-isolated.sh}
       SDK_TEST_ENV: isolated
+      REDIS_URL: redis://redis:6379
       TEST_STOREFRONT_URL: http://localhost:3000
       MEILISEARCH_HOST: http://meilisearch:7700
       MAILPIT_HOST: http://mailpit:8025

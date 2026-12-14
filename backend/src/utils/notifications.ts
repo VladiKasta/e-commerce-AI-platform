@@ -1,3 +1,6 @@
+import { TEMPLATE_NAMES } from "../modules/notification-smtp/providers/smtp/templates"
+import { deliverNotification } from "./notification-delivery"
+import { notificationErrorCode } from "./notification-error"
 import { createHash } from "node:crypto"
 import type { Logger, NotificationTypes } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
@@ -24,7 +27,6 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
  *  - получатель — только email заказа из серверных данных (Query API).
  */
 
-type NotificationModuleService = NotificationTypes.INotificationModuleService
 type MedusaContainer = { resolve: <T>(key: string) => T }
 
 export function notificationsEnabled(): boolean {
@@ -58,12 +60,10 @@ export async function createNotification(
   }
   const entries = Array.isArray(input) ? input : [input]
   try {
-    const notificationService =
-      container.resolve<NotificationModuleService>(Modules.NOTIFICATION)
-    await notificationService.createNotifications(entries)
+    for (const entry of entries) await deliverNotification(container, entry)
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    const templates = [...new Set(entries.map((entry) => entry.template ?? "-"))].join(", ")
+    const message = notificationErrorCode(error)
+    const templates = [...new Set(entries.map((entry) => TEMPLATE_NAMES.includes(entry.template ?? "") ? entry.template : "unknown"))].join(", ")
     logger.error(
       `Не удалось создать уведомление (шаблон ${templates}): ${message}`
     )

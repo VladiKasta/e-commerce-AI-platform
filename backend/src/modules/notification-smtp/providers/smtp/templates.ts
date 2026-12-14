@@ -20,6 +20,7 @@ import { MedusaError } from "@medusajs/framework/utils"
 export type TemplateRenderContext = {
   store_name: string
   site_url: string
+  admin_url?: string
 }
 
 export type RenderedEmail = {
@@ -90,13 +91,15 @@ function actionLink(url: string): string {
 
 function renderPasswordReset(
   data: TemplateData,
-  ctx: TemplateRenderContext
+  ctx: TemplateRenderContext,
+  admin = false
 ): RenderedEmail {
   const email = str(data, "email")
   const token = str(data, "token")
-  const url = link(ctx.site_url, "/reset-password", [
+  if (admin && !ctx.admin_url) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Admin public URL is not configured")
+  const url = link(admin ? ctx.admin_url! : ctx.site_url, "/reset-password", [
     ["token", token],
-    ["email", email],
+    ...(!admin ? [["email", email] as [string, string]] : []),
   ])
   const subject = `Сброс пароля — ${ctx.store_name}`
   const text = [
@@ -521,6 +524,7 @@ const TEMPLATES: Record<
   "form-submission-manager": renderFormManager,
   "form-submission-confirmation": renderFormConfirmation,
   "customer-password-reset": renderPasswordReset,
+  "admin-password-reset": (data, ctx) => renderPasswordReset(data, ctx, true),
   "order-transfer-request": renderOrderTransfer,
   "order-placed": renderOrderPlaced,
   "payment-captured": renderPaymentCaptured,

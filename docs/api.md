@@ -2672,3 +2672,26 @@ Nuxt runtime middleware URL Redirects: GET/HEAD исторического пу�
 Opt-in host runner, native Admin user authentication plus BACKUP_ADMIN_USER_IDS allowlist. Disabled/unconfigured503, operator denied403, anonymous401. GET `/admin/backups` returns `{jobs,archives,count,busy}` (latest20 jobs/archives). POST `/admin/backups` requires JSON `{}`, `Idempotency-Key` UUID, and Origin exactly in ADMIN_CORS;202 `{job}` or200 for same operation,409 busy/CLI lock/unknown operation. No user-supplied path, recipient or command. GET `/admin/backups/jobs/:id` returns `{job}`. GET `/admin/backups/:id/download` streams only a completed encrypted `.tar.gz.age` (archive filename is the ID), private/no-store, attachment. Invalid parameters400, missing404, runner unavailable503. No public Store/Nitro route, restore/delete/schedule API. Jobs: id,state(running/completed/failed/unknown),stage0..4,started_at,finished_at?,archive?,sha256?,safe error code?; archive: id,name,size,created_at. Runner token/host paths/stdout/stderr/private identity never returned. Status metadata is host-side0700/0600, not a commerce model or queue. Backup engine remains infrastructure/scripts/backup.mjs.
 
 03.12.2026 — BackupJob дополнен optional `archive_available:boolean` для completed-операций (GET list/job и повтор POST с тем же key). Значение вычисляется по текущим обычным финальным файлам в каталоге, не сохраняется в истории и не доказывает проверку содержимого/восстановления. `state=completed` означает успешное завершение создания в прошлом; `archive_available=false` — файл сейчас не найден/не допускается к скачиванию. История сохраняется даже при внешнем перемещении/удалении файла; count/archives отражают текущую файловую систему. Скачать отсутствующий архив→404. Новая копия или удаление истории автоматически не выполняются.
+
+### Штатный жизненный цикл Admin accounts (8.5,09.12.2026)
+
+Используется native Medusa2.23, собственных маршрутов не добавлено. Практика и ограничения: [admin-users.md](admin-users.md).
+
+| Метод/маршрут | Назначение/доступ |
+|---|---|
+|POST /admin/invites|Создать приглашение, user-auth; body email/штатные поля|
+|POST /auth/user/emailpass/register|Зарегистрировать identity приглашенного; постоянные Admin-права появляются после accept|
+|POST /admin/invites/accept?token=…|Принять invite с Bearer identity token; токен секретный|
+|POST /auth/user/emailpass|Вход постоянного администратора|
+|GET /admin/users/me|Текущий user, user-auth|
+|DELETE /admin/users/:id|Удалить другого пользователя; self-delete400|
+|POST /auth/user/emailpass/reset-password|Генерирует native reset event; текущий subscriber не доставляет user-reset письмо|
+|POST /auth/user/emailpass/update|Native обновление с проверенным reset token; не обычный Admin JWT|
+
+Приемка invite/accept/login/delete выполнена только на временной учетной записи отдельного тестового проекта. Reset/CLI recovery не объявляются end-to-end принятыми по наличию HTTP201/кода.
+
+### Admin authentication compatibility (8.5, 09.12.2026)
+
+Новых HTTP-маршрутов нет. Native `POST /auth/user/emailpass/reset-password` принимает `{identifier: email}`, возвращает201 (включая неизвестный email), событие auth.password_reset/user теперь доставляется SMTP. Native `POST /auth/user/emailpass/update` с Bearer reset JWT принимает `{password}`, после успешного расходования повтор401. UI: `/app/reset-password?token=…`. Access JWT активного пользователя после смены пароля действует до TTL.
+
+Проектный middleware `/admin/{*splat}` после native authenticate проверяет существование User для actor_type=user/actor_id: удаленный user401, отказ User service503. Invite identities без actor_id и native API-key auth передаются штатной цепочке. Доступ без credentials по-прежнему определяется штатными middleware маршрута. Токены в query/referrer HTTP-журналов редактируются; входящий API-запрос не изменяется.

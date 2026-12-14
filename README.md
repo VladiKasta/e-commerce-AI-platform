@@ -26,27 +26,17 @@
 - **GNU make**
 - **openssl**, **curl**
 
-Устанавливать PostgreSQL, Redis, Meilisearch, Node.js или pnpm на хост **не требуется** — все сервисы работают в Docker. Node.js на хосте опционален (нужен только для нативной разработки вне Docker).
+PostgreSQL, Redis, Meilisearch и pnpm на хосте не требуются. Для безопасных install/admin команд требуется Node.js≥22.23.4; приложения работают в Docker.
 
 ## Быстрый старт
 
 ```bash
-cp .env.example .env
-make init
+make install
 ```
 
-Команда сама: проверит окружение, сгенерирует отсутствующие секреты, запустит инфраструктуру, применит миграции Medusa, выполнит идемпотентный seed (магазин, регион «Россия», RUB, канал продаж, склад, способы доставки, publishable API key, 10 демо-товаров), создаст администратора и запустит бэкенд с витриной.
+Команда сама: проверит окружение, сгенерирует отсутствующие секреты, запустит инфраструктуру, применит миграции Medusa, выполнит идемпотентный seed (магазин, регион «Россия», RUB, канал продаж, склад, способы доставки, publishable API key; без демо-товаров по умолчанию), создаст администратора и запустит бэкенд с витриной.
 
-Альтернатива без Makefile:
-
-```bash
-cp .env.example .env
-bash infrastructure/scripts/check-prerequisites.sh
-bash infrastructure/scripts/generate-secrets.sh
-docker compose up -d --build --wait
-docker compose run --rm init        # миграции + seed + администратор
-docker compose up -d --renew-anon-volumes --wait
-```
+Без Makefile: `node infrastructure/scripts/operator.mjs install`. Пароль вводится скрыто и не сохраняется в .env. Подробности/автоматизация — [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Адреса сервисов
 
@@ -54,7 +44,7 @@ docker compose up -d --renew-anon-volumes --wait
 |---|---|---|
 | Storefront (Nuxt, SSR) | <http://localhost:3000> | публичный |
 | Medusa API | <http://localhost:9000> | публичный |
-| Medusa Admin | <http://localhost:9000/app> | публичный (вход по паре из `.env`) |
+| Medusa Admin | <http://localhost:9000/app> | публичный (вход по учетной записи, созданной при установке) |
 | Health check | <http://localhost:9000/health> | публичный |
 | Mailpit (email-тестирование) | <http://localhost:8025> | только 127.0.0.1 хоста (`MAILPIT_ENABLED=false` в production) |
 | PostgreSQL, Redis, Meilisearch | только внутри Docker-сети | наружу не публикуются |
@@ -62,13 +52,13 @@ docker compose up -d --renew-anon-volumes --wait
 ## Доступ к Medusa Admin
 
 1. Откройте <http://localhost:9000/app>.
-2. Логин и пароль — значения `ADMIN_EMAIL` и `ADMIN_PASSWORD` из корневого `.env`.
-   Пароль генерируется автоматически при первом `make init`.
+2. Используйте email и пароль, введенные в `make install`. Пароль не хранится в `.env`.
+3. Управление и восстановление без SMTP: `make admin-list`, `make admin-password`; [инструкция](docs/admin-accounts.md).
 
 ## Команды управления
 
 ```bash
-make init      # полная инициализация с нуля (идемпотентна, данные не удаляет)
+make install   # интерактивная resumable установка без Admin password в .env
 make up        # запустить все сервисы в фоне
 make down      # остановить (данные и volumes сохраняются)
 make dev       # запуск в foreground с логами (hot reload backend + storefront)
@@ -117,7 +107,7 @@ make search-reconcile # сверка индекса с PostgreSQL, точечн�
 
 - [Установка и диагностика](docs/installation.md)
 - [Чистая машина и production: порядок развертывания](docs/deployment.md) ([PDF](docs/deployment-guide.pdf))
-- [Ручное резервное копирование и проверка архива](docs/backup.md)
+- [Резервное копирование и восстановление одной командой](docs/backup.md)
 - [Переменные окружения](docs/configuration.md)
 - [Архитектура](docs/ARCHITECTURE.md)
 - [API-справочник](docs/api.md) · [OpenAPI (поиск и характеристики)](docs/openapi.yaml)
@@ -184,3 +174,12 @@ Forms Module хранит динамические определения и и�
 CMS-страницы этапа10: `/news`, `/news/:slug`, `/:slug` используют существующий ContentSource (local/medusa), серверный Markdown, SEO и зарегистрированные StoreForm. CMS-редакторы опубликованных материалов содержат ссылку «Открыть на сайте» через настроенный NUXT_PUBLIC_SITE_URL. [Контракт и ограничения](docs/content.md#интеграция-cms-с-nuxt-этап10-03122026--реализацияприемка); фактическая приемка и подключение URL Redirects — [PROGRESS.md](docs/PROGRESS.md).
 
 Backup из Medusa Admin: opt-in раздел «Резервные копии» запускает существующий host CLI через закрытый loopback runner, с allowlist операторов, статусом и скачиванием только encrypted `.age`. Формат и `make backup` сохранены. Настройка/границы — [docs/backup.md](docs/backup.md), [docs/configuration.md](docs/configuration.md); фактическая приемка — PROGRESS.md.
+
+Управление постоянными администраторами, замена bootstrap-аккаунта и границы восстановления доступа: [docs/admin-users.md](docs/admin-users.md). Тестовый runner использует отдельные per-run credentials; правила изоляции — [docs/testing.md](docs/testing.md).
+
+
+Email-восстановление Admin использует штатный reset flow и Mailpit/SMTP, отдельно от аварийного `make admin-password`. Настройка, срок900с, ограничения отзыва JWT — [docs/admin-accounts.md](docs/admin-accounts.md). Диагностика `make notification-status`, явный повтор выбранного failure `make notification-retry` (JSON stdin) и полный реестр писем — [docs/notifications.md](docs/notifications.md). Автоматическая очистка notification не включена.
+
+Retention Notification по умолчанию выключен; `make notification-retention-dry-run` безопасно считает кандидатов. Политика30/90/90 и отдельное согласование активации — [docs/notifications.md](docs/notifications.md).
+
+Восстановление backup: `make restore` - интерактивно, только в пустую локальную БД и пустой Redis; с проверкой архива, файлов и штатной перестройкой поиска. После операции workers/SMTP отключены до ручной приемки. Инструкция и возврат к обычному режиму: [docs/backup.md](docs/backup.md#восстановление-одной-командой).

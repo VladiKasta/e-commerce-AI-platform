@@ -1,6 +1,391 @@
 # Прогресс проекта
 
-Дата обновления: 3 декабря 2026 г.
+Дата обновления: 14 декабря 2026 г.
+
+
+
+
+## 14.12.2026 — Фиксация backend перед Storefront
+
+По поручению владельца первый проход 10.1 остановлен после чтения исходников: архитектура/визуальное направление не согласованы, реализация интерфейса не начиналась. В локальный коммит подготовлены накопленные принятые изменения 8.5 (установка/Admin recovery, уведомления/retention, изоляция тестов), backup/restore и Backend Feature Freeze. 8.5 остается открытым, STOP 8.7 сохранен. Пользовательские изменения каталога/пагинации/StoreForm и служебные AppleDouble-файлы не включены. Данные и .env основного магазина не менялись. Полная runtime-регрессия при фиксации не повторялась; прежние результаты приведены ниже с датами. Push не выполняется.
+
+## 11.12.2026 — Backend V1 Feature Freeze (продуктовое решение)
+
+По решению владельца прекращено расширение backend и Frontend SDK до выпуска V1. Существующие модули, публичный Commerce Client, приватные операции Nitro BFF и **32 composables** составляют зафиксированный функциональный объем. Freeze не означает новую техническую приемку или закрытие 8.5.
+
+Разрешены только подтвержденные дефекты/уязвимости, блокирующие P0/P1, завершение текущей эксплуатационной 8.5, конкретно обоснованные исправления контрактов при интеграции витрины, необходимые регрессионные тесты и документация. Новые бизнес-модули/API без необходимости/модели/инфраструктурные сервисы/зависимости/интеграции/абстракции и необязательные улучшения запрещены. Повторных общих аудитов принятых модулей без конкретного основания не проводить. Выход за границы требует отдельного продуктового решения.
+
+**Следующий основной этап — 10, Storefront:** использовать существующий SDK для коммерческих страниц, корзины/checkout/кабинета/заказов, существующих CMS/SEO/форм/отзывов/редиректов, с сохранением пользовательских правок. 8.5 остается обязательной до выпуска: неподтвержденные production/Redis persistence/SMTP/release и иные P0/P1 не закрыты этим решением. Итоговая регрессия и E2E выполняются при фактической готовности; прежние проверки не выдаются за сегодняшние.
+
+**8.7:** принятые native CSV и приватные файлы, SEO-валидация и сохраненные исправления индексации остаются. STOP всего незавершенного объема сохранен, включая нагрузочные пробы и оптимизацию; незавершенная приемка 8.7.6 не становится принятой. Предложен перенос расширенного импорта характеристик/привязок/SEO (8.7.3 и соответствующий 8.7.4/5) в V1.1. Он вне текущего V1; начало, приоритеты и контракты требуют отдельного продуктового решения. Расширенный импорт и снятие STOP не являются условием начала Storefront.
+
+ROADMAP разделен на обязательные остаточные задачи V1, эксплуатационные ограничения, отложенный технический долг и предложения V1.1. Сохранены ограничения backup/restore, JWT/Medusa OSS, metadata-конкуренции и неподтвержденной емкости каталога; подтвержденные P0/P1 нельзя переименовать в отложенный долг. Исторические записи и результаты ниже сохранены; при расхождении продуктового объема приоритет у этого решения.
+
+Изменены только docs/ROADMAP.md и docs/PROGRESS.md. Код, зависимости, конфигурация, инфраструктура и данные основного магазина не менялись. Повторный аудит модулей, lint/typecheck/runtime-тесты и Docker-команды не запускались: задача только о продуктовой фиксации документации. Проверены изменения относительно копий перед задачей, сохранность прежних записей PROGRESS, локальная ссылка на composables и якорь V1.1; git diff --check прошел. Пользовательские изменения сохранены; push не выполнялся.
+
+## 10.12.2026 — make restore: восстановление одной командой
+
+Добавлены infrastructure/scripts/restore.mjs, restore-archive.py, restore.test.mjs и make restore. Обертка использует существующий format1, штатные pg_restore и Search Module; Python3/stdlb нужен только для безопасной проверки tar/checksums. Новых пакетов, env-параметров, API или сервисов нет. Обновлены README, backup.md, testing.md, PDF и ROADMAP.
+
+Только пустые БД/Redis и локальный dev Compose; обязательное подтверждение имени проекта, общий lock с backup, проверка config/версий/ключа/путей/checksums, отказ от traversal/links/дублей. Сохраняет текущие файлы/.env/пустой dump в приватном каталоге0700; без clean/seed/migrations. После восстановления запускает server-mode без workers/SMTP/retention. Автоматические health/Store/catalog/SSR проверки не заменяют ручную сверку заказов и оплат перед make up. При ошибке приложения остановлены, БД автоматически не откатывается. Входной plaintext удаляется; страховочные копии сохраняются. Повышенные права PG диагностируются, глобальные роли не меняются.
+
+Две реальные изолированные репетиции: restore-command-507bf579 и restore-command-ba8499a9, отдельные volumes/credentials/порты. Все168таблиц проверены fingerprints; после запуска изменились только три search metadata таблицы, остальные165совпали. Все94business-файла совпали SHA256; AppleDouble metadata не извлекается. Индексv7/11235, fingerprint4130be8b5f89e30618b8ed90487c8072c8ea89214dd2d2598cc52acc257eb6a4 совпал. Прежний Admin login, Store/catalog11114, SSRcatalog/news/about, private401/Admin200+SHA и отключенные workers/SMTP/retention проверены. Первая SSR-проба503 вызвана неверным внутренним портом в тестовом env: исправлен только тестовый env и добавлена ранняя защита согласованности портов.
+
+Отдельно приняты отмена без создания контейнеров, сохранение непустого Redis с пустой БД, отказ повторного запуска до остановки непустой работающей копии. Unit/backup/operator25/25, финальные restore5/5, make lint exit0 (существующие предупреждения), make typecheck exit0, make status: main6healthy. Полный991-тестовый бизнес-набор не повторялся: backend/storefront runtime-код не менялся, сам restore проверен реально. PDF3страницы/3ссылки и рендер всех страниц проверены. Тестовые проекты остановлены, volumes сохранены. Основные .env/данные не менялись, main новой командой не восстанавливался. STOP8.7/пользовательские правки сохранены; 8.5 открыт. Commit/push не выполнялись.
+
+## 10.12.2026 — Краткая PDF-инструкция восстановления
+
+Обновлен docs/backup-restore-guide.pdf: 3 страницы, кликабельное оглавление (3 внутренних перехода), проверка архива, восстановление пустой БД/файлов, штатная перестройка поиска и запуск. Проверены структура PDF, внутренние ссылки и рендер всех трех страниц. Код и данные магазина не менялись; lint/typecheck повторно не запускались для изменения документации.
+
+## 10.12.2026 — Восстановление main после очистки Docker (по подтверждению владельца)
+
+После пользовательской очистки Docker main PostgreSQL оказалась пустой (0 public tables), что вызвало SQL42P01 и unhealthy Medusa. Приложения остановлены; архив от 11:11 МСК проверен (8/8 checksums), нынешние конфигурация/файлы/пустой dump сохранены отдельно. Восстановлены БД и четыре файловые директории без init/seed/миграций; .env совпал с архивом и не изменялся. Все 168 fingerprints таблиц до старта совпали с исходным снимком; 199 migrations, 11216 активных товаров, 11245 вариантов; 123 файла совпали по SHA-256.
+
+Разрешенная владельцем перестройка штатного поиска: store_products_v7, 11235 документов/13с, fingerprint совпал с исходным. Все6сервисов healthy. Проверены прежний Admin login, Admin HTML, Store API/catalog scoped11114, content pages API, Nuxt health/catalog/news/about, защита и байты приватного файла. Очереди wait/active/failed0; delayed3workflow-jobs+1cleaner. Redis не входит в backup: четыре старые terminal failures после очистки Docker отсутствуют, replay не выполнялся. Retention не активирован; STOP8.7 сохранен. Инструкция и ограничения — docs/backup.md, раздел восстановления main от10.12.
+
+Проверки текущего восстановления: make lint — exit0 (существующие предупреждения), make typecheck — exit0. Полный интеграционный набор повторно не запускался: runtime-код не менялся, бизнес-сценарии проверены фактически на восстановленном магазине. Временные расшифрованные копии исходного архива удалены; исходный .age и приватная страховочная копия состояния до восстановления сохранены.
+
+Остаточный риск: глобальные PG-роли не входят в pg_dump; новая bootstrap-роль имеет SUPERUSER/CREATEDB, в отличие от прежней main. Роли не менялись. Изменения после времени снимка, Redis-сессии/старые jobs и Mailpit не восстановлены. Общий этап8.5 остается открытым. Runtime-код/дизайн не изменялись, push/commit не выполнялись.
+
+## 10.12.2026 — 8.5 Final Backend Operational Acceptance (этап открыт)
+
+Общий аудит принятых модулей не повторялся. Выполнены read-only проверки основной среды, реальный online backup и полное восстановление в отдельный production-mode проект. Основной .env/данные/контейнеры не изменялись, миграции/seed/reindex/reconcile/cleanup/replay main не запускались. Новый архив — запись вне магазина существующим CLI, сам магазин оставался запущенным. Push/commit не выполнялись, пользовательские storefront правки и STOP8.7 сохранены.
+
+### Фактическое состояние main
+
+10.12 все6сервисов healthy. Docker29.9.2/Compose5.6.1; Node24.22.3, Medusa/framework2.23.0, Nuxt4.7.0/Vue3.5.46, PostgreSQL17.12, Redis8.8.4, Meilisearch1.58.0. Main backend image sha256:4e78b50c8ebe0e6add411e1e9cd6da8df04c8ae214f5406540aed04ad64256d5, storefront sha256:fb9fdbc8906521ea52ed743182830759de573c189538c1f8fb711bd61fb090be. Это старые dev images с bind-mounted актуальными исходниками: SHA256 medusa-config/retention/Admin-reset/active-admin совпали host/container. HEAD e81434e5211fcedccc29e206823c13862766c820, рабочее дерево уже было dirty; backup не содержит исходники, поэтому release snapshot нужно хранить отдельно.
+
+199 applied migrations; все8custom migrations из текущего дерева присутствуют, включая Forms60000/Content60100/Reviews170000/Redirects200000. Новых миграций последних принятых задач нет. Сервисная PG-роль не SUPERUSER/CREATEDB. Товаров14909включаяsoft-delete, активных11216, published11215, активных вариантов11245, активных Admin1. Store API и catalog200, одинаковый scoped total11114; второй Sales Channel содержит101published товар — расхождение с общим счетчиком объясняется scope, не потерей индекса. Nuxt health/catalog/news200.
+
+Активен products version6/store_products_v6:11235variant/currency документов, indexing=false, задачMeili0. Основной индекс не перестраивался. Event/workflow pending0; в Event Bus те же4terminal payment.webhook_received/3attempts. Fingerprints всех четырех Redis job hashes до/после совпали, replay/удаление не выполнялись. Maintenance delayed3workflow-jobs+1cleaner не интерпретируются как незавершенные коммерческие события. В PG один старый export-products/state=invoking с30.11.2026 20:35UTC; сохранен, не возобновлялся.
+
+Main NODE_ENV=development, API/витрина/5173 опубликованы на всех интерфейсах; PG/Redis/Meili не имеют host ports, Mailpit UI только127.0.0.1. Main Redis без volume, appendonly=no, RDB save включен, dir=/data — это не принятая persistence-политика. Runtime ключиJWT/cookie/PG/Meili/Nitro присутствуют, >=32символов, не известные defaults; critical env совпадает с текущим Compose. Retention flags отсутствуют в старых контейнерах, но defaults эквивалентны ENABLED=false/DRY_RUN=true. Legacy ADMIN_PASSWORD остается в корневом .env, не передается текущему backend; значение не demo-default, login проверен только на restored копии. Root .env не редактировался.
+
+### Backup и настоящее полное восстановление
+
+До задачи в backup-dir было0доступных.age при сохранившейся истории операций. Создан новый архив существующим backup.mjs: ../headless-template-backups/shop-2026-12-10T08-11-35-431Z-89b3f9da.tar.gz.age (11:11МСК), encrypted SHA256=e256773e1ed3b02d7f8d6c69ccda733309a267e37af3c79a250bec04a8235233. Decrypt и8внутренних SHA256 прошли. Ключ существующий, не выводился/не копировался в приложения; permissions identity600/backup-dir700.
+
+Временный root /private/tmp/starter-final-acceptance-ehZYgn (0700), project ecommerce-operational-7f9336d8. Скопирован текущий исходный snapshot без .env/.git/dependencies; восстановлены все4дерева storage/config. Исходная конфигурация проверена как часть encrypted checksums; для изоляции отдельно заменены credentials/домены/порты, SMTP/retention/backup-adapter выключены, MEDUSA_WORKER_MODE=server, Docker network internal=true. Main mounts/сервисы/базы не использовались как target. На свежем PG созданы пустая restored_medusa и restore_owner (NOSUPERUSER/NOCREATEDB/NOCREATEROLE). pg_restore --exit-on-error --single-transaction --no-owner --no-acl успешен, без migrate/seed/admin-reset/bootstrap.
+
+Сразу после restore **все168public tables совпали с main по counts и fingerprints целых строк**, включая удаленные записи, users/auth, товары/варианты, характеристики/привязки, категории/коллекции/SEO metadata, CMS, формы/ответы, отзывы, заказы/платежи и настройки. Контрольные all-row counts: product14909, product_variant14923, product_attribute_value3932, category44, collection38, pages5/news4, store_form1/submission1, orders2273, customers2379, users2включаяsoft-delete. Reviews0наисточнике и0после restore: схема/fingerprint совпали, отдельный non-empty review round-trip не заявляется.
+
+Production backend/Admin и Nuxt собраны в скопированном checkout; работают medusa start из .medusa/server и node .output/server/index.mjs с NODE_ENV=production. pnpm start в непродготовленном generated workspace запустил pnpm verify-deps auto-install и уперся в запрет egress; для репетиции штатный medusa start вызван непосредственно из уже установленного frozen image, без обхода network/повышения health timeouts. Это не готовый standalone production image: dependency layout/release manifest требует отдельной приемки.
+
+Пустой isolated Meili восстановлен штатным search-reindex CLI только на clone: swap→v7/11235документов за11с. Definition hash6/7 одинаковый e12445335bd1e2cdee835e4f3559f03b; main остаетсяv6. Исходный Admin login успешно прошел без изменения пароля, demo admin@example.com/supersecret отвергнут. Admin production HTML+JS/CSS assets200; Nuxt SSR catalog/news/about и CMS API200; Store/catalog scoped total11114сошлись. Реальная browser/E2E через HTTPS не заявляется: strict internal network запрещает host ingress, реального reverse proxy/TLS в проекте нет.
+
+Все94файла совпали по относительным путям/bytes/SHA256: public static67(60808байт), private6(8857753), local content17(18321), storefront public4(3839). Публичное изображение возвращает исходные байты, приватный файл anonymous401/static404/private404, Admin download200иSHA256совпадает. Контракт runtime public URLs задан HTTPS.test, реальный DNS/TLS/SMTP delivery не принят. Prod BFF cookie Secure/HttpOnly/SameSite=Lax, отсутствие/чужой Origin403, неJSON415, CORS allow/reject прошли; Native Admin cookie Secure/HttpOnly проверена с Forwarded HTTPS (эмуляция заголовка, не TLS acceptance). Demo-online provider disabled; system_default остается внутренним native provider для mark-as-paid, production Store guard по принятой политике его блокирует.
+
+После запуска/индексации отличаются только5ожидаемых инфраструктурных таблиц notification_provider/payment_provider/search_index/search_index_sync/search_index_version; остальные163точно совпали. Затем graceful stop apps→restart PG/Redis/Meili→start apps: native Admin session сохранилась (Redis AOF+отдельный volume тольковclone), все168fingerprints после рестарта неизменны,94файла иv7/11235сохранены. SMTP/retention выключены, server-mode исключил subscribers/jobs; внешняя сеть заблокирована, платежные операции не вызывались. Всеtest containers остановлены, volumes сохранены. Временный plaintext archive/config/dump и тестоваяcookie удалены; encrypted backup и приватные агрегированные evidence сохранены.
+
+### Безопасный retention preview на main
+
+Выполнена текущая runNotificationRetention с SELECT-only adapter в PG REPEATABLE READ/READ ONLY snapshot, без Medusa bootstrap/worker/записывающих методов; не выдавать это за запуск native operator CLI. Сканировано3480записей/18пакетов: deleteCandidates0/redactCandidates452/deleted0/redacted0. Это3352success email +19failurefeed +109successfeed; pending/in_progress0. Preview точно воспроизводит текущую политику существующей функцией; копии токенов не печатались. Перед любым apply нужно новое согласование и свежий preview. После hard-delete исчезает ключ дедупликации, поэтому очень старые события нельзя безопасно replay автоматически; очереди не чистить.
+
+### Матрица и решение
+
+| Пункт | Результат | Остаток |
+|---|---|---|
+| Main read-only/версии/ledger/API/очереди | Подтверждено | Без изменений основной среды |
+| Реальный PostgreSQL+files+config restore | Принят в изоляции | Source code/Redis/Meili/external images не входят в backup; Meili восстановлен штатно отдельно |
+| NODE_ENV production/native start/Admin/Nitro | Подтверждено в recovery server-mode | Standalone artifact/dependency deploy manifest и production worker profile не приняты |
+| Cookie/CORS/CSRF/private files | Контракты прошли | Настоящие proxy/TLS/DNS требуют отдельного deployment |
+| Restart/persistence в clone | Подтверждено | Main Redis пока без volume; не перезапускать до согласованной миграции состояния |
+| Retention preview main |0delete/452redact/0writes| Apply/auto enable не согласованы и не выполнялись |
+| Закрытие8.5 | **НЕ закрывать** | Есть открытыеP1и неполная production acceptance |
+
+P0: новыми проверками не подтверждены (не обещание отсутствия всех уязвимостей). P1: production manifest/реальный HTTPS proxy/domain/SMTP и worker/проверенный dependency layout; persistence/recovery-процедура основного Redis без потери4failed; зафиксированный и отдельно сохраняемый release source (backup sourceDirty=true, исходники не внутриархива); удалить legacy ADMIN_PASSWORD после отдельного согласования до production. Это эксплуатационные блокеры, новые сервисы/архитектурные изменения автоматически не добавляются.
+
+P2: четыре старых terminal failures и один export invoking сохранены, причины/нужность операторского восстановления не переопределены; core locks/idempotency cart/claim/complete приняты991регрессией, аварийная/массовая concurrency не объявляется проверенной; category reconstruction/SEO snapshot оставляют last-write-wins окно (см.seo.md), новой подтвержденной регрессии нет; JWT активного user после смены пароля действует доTTL1d, revoke/emergency процедура из принятого admin-accounts.md сохраняется; pending/in_progress notification исключены из удаления; backuponline не атомарен междуPG/files, не включаетRedis/Meili/source/roles/externalimages и не являетсяPITR. P3: существующие lint/Vite/pgdependency warnings, без несвязанных исправлений.
+
+План изменения main и обязательное отдельное согласование — docs/deployment.md (раздел10.12). Ни один изменяющий шаг этого плана в main не выполнен. Финальные проверки/измененные docs ниже.
+
+### Итог проверок10.12 и файлы
+
+Повторный make test **991/991 passed,83/83files,0skipped,exit0**, fresh ecommerce-integration-20261210083225-9587, containers остановлены без удаленияvolumes. Node operator7/7; дополнительные backup CLI/runner unit22/22 (первый sandbox запуск запрещал listen127.0.0.1/EPERM, повтор с loopback разрешением успешен; assertions не менялись). make lint/typecheck exit0 (backend11/storefront9warnings без errors), git diff --check чисто. Production backend/Admin/Nuxt builds и native start фактически выполнены на restored copied source; необходимость отдельного standalone release artifact не скрывается.
+
+Дополнительно сравнен полный canonical fingerprint11235документов sourcev6/restorev7: SHA2564130be8b5f89e30618b8ed90487c8072c8ea89214dd2d2598cc52acc257eb6a4, совпадает (порядок массивов нормализован как multiset). Только GET документов, не нагрузочная проба/не изменение индекса. В конце у всех6main containers те же image IDs/StartedAt и healthy; основной.env mode600/mtime03.12.2026 18:23:37МСК,4terminal Redis fingerprints те же. make status exit0.
+
+Изменены только существующие docs: PROGRESS.md, ROADMAP.md, backup.md, deployment.md, notifications.md. Runtime/API/архитектура/миграции/исходники витрины не менялись, новых зависимостей/сервисов нет. Временные репетиционные harness/Compose overrides/evidence находятся в приватном /private/tmp, не являются новым production manifest репозитория. Свежий encrypted backup — отдельный созданный artifact вне workspace. Неподтвержденные обязательные production проверки и открытыеP1 оставляют8.5 открытым; изменениеmainтребуетотдельного согласования по deployment.md.
+
+## 09.12.2026 — 8.5 Notification Retention
+
+Только retention, без повторного общего аудита backend. Принятая предыдущая база980/980,82файла,операторские7/7 сохранена. Новое согласование владельца заменяет режим «только предложение»: success email30дней, failure90дней после закрытия retry window, feed90дней. Pending/in_progress не удаляются.
+
+Native Notification Module2.23.0: pending/success/failure, поля to/from/data/provider_data/token/idempotency_key/resource/receiver. Admin feed — канал feed тех же notification. Resource/receiver — текстовые ссылки, delete child notification не удаляет business resources/provider. Генерируемые MedusaService updateNotifications/deleteNotifications доступны, хотя не перечислены INotificationModuleService. delete физический, softDelete сохраняет PII; выбран hard-delete, включая soft-deleted завершенные строки через withDeleted. Нового модуля/очереди/миграции/зависимостей нет.
+
+Реализация: native daily scheduled job notification-retention (03:00 timezone процесса), фиксированный now, keyset по PK id, batch200 (1–1000), ограниченная память; global native PG advisory lock и общий с delivery/retry per-key lock, перечитывание под lock. Возраст от max(created_at,last_attempt_at), строгая граница сохраняется. Недавняя ручная попытка продлевает хранение. Непонятные каналы/состояния и in_progress сохраняются. Stale source=retry/operator не пересоздает уже удаленную запись.
+
+В success известных reset/transfer шаблонов, а в reset failure после exp, data.token заменяется на null при ближайшем запуске. Native Auth/JTI/Invite/OrderChange не изменяются; failure transfer UUID сохраняется до истечения90дней (собственного TTL нет). Остальные данные/адреса хранятся до удаления строки. Первый live probe обнаружил native JSON merge: пропуск token в update не стирал старый ключ; исправлено явным null, подтверждено содержимое БД и идемпотентный повтор. Assertions не ослаблялись для сохранения секретного значения.
+
+Две защиты включения: NOTIFICATION_RETENTION_ENABLED=false, DRY_RUN=true по умолчанию. Main .env/автоочистка не менялись. CLI расширен в существующем notifications.ts/notifications.mjs: make notification-retention-dry-run; apply только с JSON acknowledgement=notification-retention. Dry-run не меняет строки/метаданные уведомлений. Invalid config отклоняется до записи. Лог только counters/state/machine code, без to/data/token/SMTP response. Ошибка останавливает запуск; завершенные batches не откатываются целиком, повтор безопасен.
+
+Изолированная приемка ecommerce-integration-20261209190505-22209, exit0: current_database/current_user=starter_integration проверены до setup. SQL только test fixtures/снимки, production cleanup — native methods. Обработаны2024строки/11пакетов; dry-run2005кандидатов/0удалений/0scrub; apply2005hard-deletes (2001старый email + failure/feed success/feed failure/soft-deleted),3token redactions; повтор0/0. Сохранены точные граничные даты30/90, свежие строки, pending обоих каналов, active/недавняя попытка и unknown channel. Реальные PG locks: concurrent run busy без мутаций, гонка новой попытки/retention сохраняет строку; stale operator не воскрешает удаление. Hash/count существующих order/customer/payment/form_submission/store_form/notification_provider до/после совпали, business tables непустые.
+
+Повторно прошли все прежние реальные SMTP outage/auth535/TCP и greeting timeout/recovery/budget/duplicates/ambiguous ack/order+form persistence/customer+Admin reset/native TTL/replay401. JWT audit password200/deleted401 не изменился. Тестовые containers остановлены, volumes сохранены. Первый live probe с JSON merge не считался приемкой; после исправления fresh probe exit0.
+
+Остаток: pending/in_progress могут храниться бессрочно по требованию владельца, требуют расследования; неизвестные каналы не чистятся; Mailpit/SMTP/backup/Auth/Invite/Order имеют свой lifecycle. После hard-delete исчезает idempotency_key, очень старый event может снова создать письмо (без бессрочных tombstones). Native PG provider предупреждает о concurrent queries внутри своего multi-key execute (pg8): dependency warning для будущего upgrade, своя locking-инфраструктура не добавлялась. Main activation — отдельное согласование/проверенный backup/dry-run. Основной .env, четыре старых terminal webhook failures и пользовательские storefront правки не изменялись. STOP8.7 сохранен, push не выполнялся. Общий8.5 остается открытым до эксплуатационной приемки.
+
+Текущие файлы: backend/src/utils/notification-retention.ts, jobs/notification-retention.ts, utils/notification-delivery.ts (общий lock/stale retry), scripts/notifications.ts, scripts/notification-retention-acceptance.ts и подключение в notification-acceptance.ts; infrastructure/scripts/notifications.mjs, test-isolated.sh, validate-env.mjs, Makefile, docker-compose.yml/test.yml, .env.example; новый tests/unit/notification-retention.spec.ts. Документация notifications/configuration/testing/customization/README/ROADMAP/PROGRESS. Новых HTTP-маршрутов/событий нет.
+
+### Финальные проверки Notification Retention — 09.12.2026
+
+- Целевые unit retention/delivery:16/16,2файла. Полный make test: **991/991 passed,83/83files,0skipped,exit0**, fresh ecommerce-integration-20261209190612-11693, runner down без удаления volumes.
+- Node operator7/7. make lint exit0 (backend11/storefront9 warnings,без errors); make typecheck exit0 (backend tsc/Nuxt).
+- Backend/Admin production build exit0 (6.66с/9.68с); Nuxt production build exit0 (4.89с). Одноразовые containers --network none, без данных/credentials main. Docker images backend/storefront построены обоими fresh runners.
+- make status exit0: все6основных сервисов доступны read-only. Main не перезапускался, основной .env mtime03.12.2026 18:23:37 не изменился. git diff --check без ошибок.
+- Retention реализован и принят в изоляции; рабочая активация/эксплуатационная приемка отдельно. Общий8.5 НЕ ЗАКРЫТ. Изменения не коммитились, push не выполнялся.
+
+## 09.12.2026 — 8.5 Notification Reliability и email-восстановление Admin
+
+Первопричина ручного дефекта: существующий customer-password-reset subscriber пропускал actor_type=user; native Admin reset возвращал201 и эмитировал auth.password_reset, но email notification не создавалась. Добавлен admin-password-reset subscriber/template через существующий Notification Module; ссылка из MEDUSA_PUBLIC_URL/app/reset-password, native Auth/JTI/TTL900 сохранены.
+
+Исправлены подтвержденные дефекты эксплуатации уведомлений: пагинация retry за пределами первых200 записей; сериализация доставки и повторов по ключу native PG Locking; бюджет3 общих попытки; различение временных/terminal SMTP ошибок; запрет доставки expired reset; безопасная диагностика/status/явный operator retry без body/to/token. Native provider/Notification storage/Event Bus/scheduled job переиспользованы, новых очередей/зависимостей нет. SMTP timeout10/10/30с заданы явно; таймауты тестов не повышались. Raw SMTP responses и query/hash URL/referrer больше не пишутся в журналы.
+
+Подтвержден отдельный дефект native Admin JWT: до guard токен удаленного user продолжал давать200 на /admin/users. Минимальный native-auth middleware проверяет существование User, теперь401; при недоступности сервиса503. При смене пароля активного user старый stateless access JWT все еще200 — native limitation, не скрыта. Emergency procedure и отзыв native API keys описаны в admin-accounts.md.
+
+Фактическая изолированная SMTP-приемка ecommerce-integration-20261209163603-21521: TCP connect/greeting timeout, outage/ESOCKET, AUTH535/EAUTH, восстановление job, terminal operator retry, бюджет3, параллельный duplicate event (одно письмо), DATA accepted/ack lost (дубль при повторе), customer/Admin native reset/одноразовость, native checkout order и FormSubmission сохраняются при outage. Финальный probe: password_change_status=200, deleted_user_status=401. Первые диагностические прогоны выявили неверные ожидания теста (Nodemailer ESOCKET вместо ECONNREFUSED, public FormSubmission202 вместо201); исправлены фактические контракты, business assertions не ослаблялись.
+
+Реальная UI-приемка на отдельном restored_install acceptance-проекте ecommerce-install-acceptance-5bfe47e9: штатная форма → Mailpit → переход по настоящей ссылке → Password reset successful → login новым паролем → /app/orders. make admin-password не использовался. Использован отдельный временный Chrome; screenshots в docs/screenshots/admin-password-reset. Reset JWT отсутствует в фактических backend logs (URL и referrer тоже). Изначально UI test порт5173 был занят уже работающим main; изменен только test mapping на15173, main не перезапускался. UI project остановлен без удаления volumes.
+
+Retention: по явному решению владельца только аудит/предложение, без job/очистки. Notification хранит to/data с reset/transfer token; SMTP HTML/text сохраняет почтовый сервер/Mailpit отдельно. Предложены редактирование reset по реальному exp и PII успехов после существующего24ч окна; failures/active transfer/invite требуют согласованного lifecycle. Никаких сроков и очистки основной БД не введено. P1 хранения остается открытым. Полный реестр11email templates/10subscribers — docs/notifications.md.
+
+### Выполненные проверки текущей задачи
+
+- Final SMTP acceptance: exit0, все описанные outage/recovery/customer/Admin/order/form сценарии, native JWT password200/deleted401.
+- Реальный UI Admin/Mailpit: пройден; screenshots и безопасная проверка logs описаны выше. Временный пароль/profile Chrome удалены, тестовые DB volumes сохранены.
+- Первый полный make test:979passed/1failed,82files. Единственное падение — прежний unit mock Forms не предоставлял native locking/listNotifications после расширения delivery; все интеграционные сценарии прошли. Mock дополнен зависимостями, assertions2send/2error/сохраненный email не изменены. Целевой повтор forms+notification-delivery+active-admin:25/25,3files.
+- Финальный make test: **980/980 passed,82/82files,0skipped, exit0**, fresh ecommerce-integration-20261209165042-19648. Runner остановил только свой project без удаления volumes. Обязательная полная регрессия текущего изменения пройдена.
+- Node operator suite:7/7 (прежние6 + structured notification marker).
+- make lint: exit0, backend11/storefront9 warnings, без errors. make typecheck: exit0, backend tsc и Nuxt typecheck.
+- Production build backend и Medusa Admin: exit0 (6.39с/8.95с). Production Nuxt build: exit0 (4.17с). Одноразовые контейнеры с --network none, без данных/credentials main. Первая Nuxt попытка с read-only bind не смогла удалить mountpoint .output (EROFS); повтор в отдельном writable container layer успешен, исходники/таймауты не менялись.
+- Docker images backend/storefront фактически собраны fresh test runner (build exit0); dev Dockerfiles не объявляются production deployment manifest.
+- make status: exit0, шесть основных сервисов доступны read-only; запуск/перезапуск основных контейнеров в этой задаче не выполнялся. Основной .env mtime03.12.2026 18:23:37 сохранен. Проверка не заменяет общую эксплуатационную приемку8.5.
+
+### Измененные файлы текущего объема (без прежних install/storefront правок)
+
+Backend: `medusa-config.ts`, `src/api/middlewares.ts`, `src/api/middlewares/active-admin.ts`, `src/subscribers/admin-password-reset.ts`, `src/modules/notification-smtp/providers/smtp/service.ts` и `templates.ts`, `src/utils/notifications.ts`, `notification-delivery.ts`, `notification-error.ts`, `http-log-redaction.ts`, `src/jobs/notification-retry.ts`, `src/scripts/notifications.ts`, `notification-acceptance.ts`.
+
+Инфраструктура: `.env.example`, `docker-compose.yml`, `docker-compose.notifications-test.yml`, `Makefile`, `infrastructure/scripts/validate-env.mjs`, `test-isolated.sh`, `notifications.mjs`, parser marker в `operator.mjs` и `operator.test.mjs`. Тесты: `storefront/tests/fixtures/notification-smtp.mjs`, `tests/integration/admin-accounts.spec.ts`, `tests/unit/active-admin.spec.ts`, `notification-delivery.spec.ts`, `notification-error.spec.ts`, mock в `forms.spec.ts`. Документация: README, notifications/admin-accounts/api/configuration/customization/events/testing/ROADMAP/PROGRESS; четыре безопасных UI screenshots. Новых миграций/зависимостей нет. Ранее измененные файлы установки и пользовательские storefront файлы не считаются вновь реализованной функциональностью этой задачи.
+
+### Остаточная матрица текущего объема8.5
+
+| Приоритет | Пункт | Результат / ограничение |
+|---|---|---|
+| P0 | Потеря заказа/ответа из-за SMTP | В проверенных outage-сценариях не обнаружена; бизнес-данные сохранены |
+| P1 | Admin email reset отсутствовал | Исправлен, принят через реальный UI/Mailpit и автоматический Mailpit regression |
+| P1 | JWT удаленного Admin продолжал работать | Исправлен active-admin guard; native приглашение/регистрация и API-key routes проверяются общей регрессией |
+| P1 | PII/token retention | Открыт: владелец выбрал только аудит/предложение, автоматической очистки нет |
+| P1 | Production/TLS/worker/least-privilege/эксплуатационная приемка | Сохраняются из прежнего реестра; текущая задача их не закрывает |
+| P2 | JWT активного user после смены пароля | Native stateless behavior; действует до TTL (framework default1d), per-token revoke нет; аварийная замена user/отзыв API keys/общая ротация документированы |
+| P2 | Неопределенная SMTP-доставка / смерть процесса | DATA accepted без ack может дублироваться; in_progress требует оператора, гарантии exactly-once нет |
+| P2 | Legacy/terminal failures | Автоматически не replay; выбранный email failure после ремонта SMTP — только явным operator retry. Четыре старых webhook failures не трогались |
+| P2 | Прежний долг concurrency/category/STOP8.7 | Не изменен этой задачей; нагрузка/kill-process всех подсистем не объявлена принятой |
+| P3 | Lint/Vite/SDK warnings | Ошибок lint нет; несвязанные warnings и дизайн не менялись |
+
+Пользовательские storefront правки сохранены. Основные credentials/data/миграции, четыре старых terminal webhook failures и STOP8.7 не затронуты. Push не выполнялся. Общий8.5 остается открытым; результаты финальной регрессии и сборок ниже.
+
+## 09.12.2026 —8.5 первоначальная установка и управление администраторами
+
+Объем: самостоятельная первоначальная установка и локальные Admin operator tools, без расширения commerce/CMS, без нового Auth Module/HTTP API/зависимостей. Основные .env/аккаунты/данные не меняются; STOP8.7 сохранен. Нативные2.23 механизмы проверены по установленным User/Auth/emailpass/core-flows/CLI/Admin API. docs/INSTALL.md отсутствовал — создана актуальная инструкция с переиспользованием существующего installation.md, docs/admin-accounts.md дополнен как основной справочник; старый admin-users.md стал ссылкой.
+
+### Реализация
+
+- make install (make init alias) → infrastructure/scripts/operator.mjs → прежние prerequisite/generate-secrets/validate-env/Compose/init migrate+seed/search CLI. Нет второго installer service. Host Node≥22.23.4 требуется для безопасного stdin/TTY; pnpm на хосте не нужен.
+- Запрос store name/site origin/API origin/Admin email/скрытый password+confirmation, проверка до конфигурационных/Docker шагов.12–256символов, без CR/LF/NUL, нет дефолтного email/password. Noninteractive JSON stdin; flags не принимают passwords. default demoData=false.
+- Генерация инфраструктурных secrets переиспользует generate-secrets.sh; действующие не заменяются. Из генератора/.env.example/Compose/валидатора удалена обязательная пара ADMIN_EMAIL/ADMIN_PASSWORD. Legacy рабочий .env не редактируется автоматически; установщик отказывает при старом сохраненном ADMIN_PASSWORD и просит оператора сначала проверить доступ/убрать legacy secret. Runtime validator не требует Admin credentials.
+- .starter-install.json содержит только успешные checkpoints; .starter-install.lock исключает параллельные install. Atomic files0600, локальные markers исключены Git/image. Повтор completed установки ничего не меняет; resume не повторяет законченные migrate/seed/admin/search. Существующий store key без metadata не дает автоматически принять/переинициализировать рабочий магазин. Существующие Admin перед initial seed блокируют переписывание восстановленной БД.
+- init выделен в setup profile, убран из medusa depends_on. make up/dev не выполняют init/account creation. init full теперь migrate+seed без Admin; admin mode/create-admin compatibility принимают stdin JSON. Обычный запуск не воскрешает удаленный первоначальный аккаунт.
+- backend/src/scripts/manage-admin.ts: локальный stdin-only delegate, не публичный endpoint. Native User/Auth services + createUsersWorkflow/removeUserAccountWorkflow + PostgreSQL Locking.execute. Пароли хеширует штатный emailpass; нет SQL-записи auth/самодельных hashes. Bootstrap повторно не меняет действующий пароль; native register и проверка binding позволяют продолжить прерванную привязку identity/user.
+- make admin-create/list/password/email/remove. Пароль меняется через Auth.updateProvider и проверяется native authenticate+user binding. Recovery без SMTP — тот же password command для доверенного Docker operator. Прямой rename emailpass identity не поддержан native update; admin-email создает замену, проверяет новые credentials и лишь затем удаляет старый user. Новый user ID; grants/allowlists не переносятся автоматически. Последний user защищен в инструментах, удаляемый email подтверждается повторно. Native сторонние API не заменяются глобальным custom RBAC.
+- Пароль не хранится в .env, не передается env/Compose config/argv/Make flags, не печатается логами/result/errors; request идет по stdin pipe. Текущий medusa user -p не использован, т.к. раскрывает argv. Unit проверяет stdin/argv/env и safe error output. Проверка TTY с намеренно несовпадающими тестовыми значениями: пароль/confirmation не отображались, отказ до Docker, никаких account writes.
+- Integration runner теперь создает отдельного test Admin stdin-запросом после миграций, не через Compose credentials; прежние guard/отдельные random credentials/изолированные хранилища сохранены. Vitest test environment по-прежнему получает только свои ephemeral credentials для HTTP-проверок.
+
+### Найденные установочные дефекты
+
+1. На пустом каталоге search:init вызывал in_place при отсутствии active version → Search index products has no active version. Исправлен существующий initializer: pending/error index инициализируется native swap, ready (включая0товаров) не перестраивается.2 unit cases, новый индекс принимается на fresh store. Это не возобновление8.7 и не reindex основной среды.
+2. Nuxt Compose command содержал лишний -- после pnpm run dev: текущий pnpm передавал его как конец options, Nuxt слушал3000 вместо configured19300. Удален только лишний separator; healthcheck/timeouts не менялись. Нестандартные порты проверяются в acceptance.
+3. Первый standalone acceptance cleanup сравнивал /var temp path с canonical /private/var process.cwd; cleanup не выполнялся, появился конфликт тестового5173. Исправлен realpath временного root; остановлены только точно названные диагностические acceptance-проекты, volumes сохранены. Main API/Nuxt не запускались. Непрошедшие попытки не считаются приемкой.
+
+### Безопасность и границы
+
+Secrets защищены от Git/image/config/обычных logs/history/argv; root/Docker operator может читать память/pipe/хост и не является изолируемым противником. Не использовать CI xtrace/stdin recording. Infrastructure .env сохраняется как прежде; существующий основной .env с legacy password остается ответственностью оператора и в этой задаче не редактировался (mtime03.12.2026).
+
+На момент приемки установки Admin reset-email subscriber был только customer; последующее исправление и UI-приемка описаны в разделе Notification Reliability выше. Recovery закрывается локальным native Auth operator. Password update не обещает отзыв всех ранее выданных stateless JWT. При RBAC/индивидуальных permissions замена user требует отдельной native настройки прав/allowlists; login не равен проверке всех grants.
+
+Первоначальная установка использует существующий dev Compose и не объявляется готовым production proxy/HTTPS/worker manifest. Публичные URLs/DNS/TLS и least-privilege DB bootstrap по прежнему реестру8.5/10 остаются отдельными. Demo credentials не создаются ни в одной ветке initializer; demoData относится к товарам, не аккаунтам. Никаких новых production аккаунтов не создавалось.
+
+### Проверки
+
+Результаты финальной приемки добавлены ниже; только фактически завершенные прогоны. Предыдущая успешная самостоятельная приемка ecommerce-install-acceptance-4c2698fc:11сценариев, включая реальный native dump→restore в отдельную restored_install DB этого тестового проекта и новый API login после recreate без init/seed/account bootstrap. После переиспользования existing secret generator запускается отдельный финальный повтор. На каждом проекте свой copied checkout, PostgreSQL/Redis/Meili/files, credentials и ports19090/19300; исходный .env/uploads не копируются. Диагностические файлы0600/root0700, passwords проверяются на отсутствие в logs/Compose config; ошибки редактируются до записи отчета. Volumes сохраняются, API/containers test cleanup останавливает.
+
+
+
+### Итог приемки установки/Admin —09.12.2026
+
+**Запрошенный объем установки и операторского управления принят в изоляции. Общий этап8.5/V1 не закрыт.**
+
+- Финальная standalone acceptance ecommerce-install-acceptance-5bfe47e9: все11сценариев успешны, report `/private/var/folders/gl/5j12wty93y1gwdmlgmcrmz940000gn/T/starter-install-acceptance-EwoKlu/result.json`. Проверены fresh install с custom email/password, native login+GET/admin/users/me, отсутствие default user, repeated completed install с побайтово тем же .env/счетчиками/паролем, password change/old login rejection, email replacement, recovery без SMTP, last-admin refusal, restart, interrupted final checkpoint resume, отсутствие паролей в logs/Compose config, native pg_dump→restore в новую БД→API restart без перезаписи аккаунтов. В начальном каталоге0товаров, ready search и нестандартные порты19090/19300. TTY отдельно подтвердил отсутствие echo и отказ при несовпадении до Docker.
+- Production-mode проверка на новой отдельной БД того же изолированного проекта: NODE_ENV=production, native bootstrap+authenticate, count1/custom owner без default user, повтор bootstrap с другим email не создает вторую учетную запись, recovery через Auth Module успешен. Это проверка production-mode bootstrap/Auth, не production HTTP/TLS runtime.
+- Этой проверкой найден и исправлен форматный дефект wrapper: production Medusa logger пишет JSON envelope, development — обычный текст. parseAdminResult теперь обрабатывает оба без вывода raw messages.6/6 Node tests operator.mjs/generate-secrets/validation/stdin/argv/env/error redaction/logger. После исправления production probe exit0; первоначальный parse failure не выдается за успех и не привел к повторному созданию аккаунта.
+- Перед password update добавлена проверка native provider identity→auth identity→user_id. Сам User.email не доказывает принадлежность login identity.10 own backend operator cases +2 search initialization cases прошли; mismatch отказывает **до** updateProvider, last-user guard проверен. Финальный native binding-aware recovery дополнительно проверен на реально восстановленной БД; hashes не выбирались и не менялись вручную.
+- **make test971/971,80files,202.80s,0skipped,exit0**, fresh ecommerce-integration-20261209142842-1733. Существующие security/cart/payment/concurrency/Forms/Reviews/CMS/SDK/import/search assertions сохранены. Специальные нагрузки8.7 не запускались.
+- Финальные **make lint exit0** (12 backend/9 storefront warnings,0errors), **make typecheck exit0**, Node syntax/Bash syntax, git diff --check успешны. После общего прогона менялся только MJS result parser для production logger; он проверен отдельными6 Node tests и живым production-mode probe, backend/Vue исходники после полного прогона не менялись.
+
+Init images собирались действующей последовательностью каждой standalone установки. Новый production deploy manifest/HTTPS/worker/DB-role настройка/retention и SMTP-outage не добавлялись; общая8.5 остается открытой по прежнему реестру. Native Admin reset-email не появился: поддерживается явный recovery без SMTP. Replacement меняет user ID; permissions/allowlists и stateless JWT остаются документированными ограничениями.
+
+Основная .env сохранила mtime03.12.2026 18:23:37МСК; legacy ADMIN_PASSWORD не удалялся без отдельного разрешения. Основные API/Nuxt не запускались, никаких account/SQL auth writes/миграций/seed/reindex/reconcile/queue cleanup основной среды. Test containers/network остановлены, volumes/forensic copied checkouts сохранены. Исходные StoreForm.vue/usePagination.ts/catalog.vue и прочие пользовательские правки не редактировались этим объемом. Commit/push не выполнялись.
+
+Измененные файлы этого объема: Makefile; .env.example; .gitignore; .dockerignore; docker-compose.yml; docker-compose.test.yml; backend/src/scripts/create-admin.ts; backend/src/scripts/manage-admin.ts; backend/src/scripts/search-init.ts; infrastructure/scripts/operator.mjs; infrastructure/scripts/operator.test.mjs; infrastructure/scripts/install-acceptance.mjs; infrastructure/scripts/init.sh; infrastructure/scripts/generate-secrets.sh; infrastructure/scripts/check-prerequisites.sh; infrastructure/scripts/status.sh; infrastructure/scripts/test-isolated.sh; storefront/tests/unit/admin-operator.spec.ts; storefront/tests/unit/search-initialization.spec.ts; README.md; docs/INSTALL.md; docs/admin-accounts.md; docs/admin-users.md; docs/installation.md; docs/configuration.md; docs/deployment.md; docs/ROADMAP.md; docs/PROGRESS.md. Существующие PDF до8.5 не переиздавались; актуальные инструкции — новые Markdown документы.
+
+
+## 09.12.2026 —8.5 стабилизация backend, этап ОТКРЫТ
+
+Пользователь разрешил реализацию стабилизации; отдельно подтвердил запуск только основных PostgreSQL/Redis/Meilisearch. Medusa/Nuxt/init основного магазина не запускались. Первую попытку старта хранилищ auto-review отклонил; повтор выполнен только после явного подтверждения. Рабочие миграции/seed/reindex/reconcile/retry/очистка очередей/изменение данных не выполнялись; STOP8.7 сохранен.
+
+### Фактическое состояние основной среды
+
+Три хранилища healthy. Основные API и витрина остановлены: финальные read-only curl localhost:9000/health и localhost:3000/api/health дали connection refused/HTTP000; runtime Store/Admin/Nuxt не принят. Прежние тестовые проекты exited; для проверки созданы fresh ecommerce-integration-20261209133430-17385 и ecommerce-integration-20261209133943-19126, отдельные network/volumes/credentials, после runner down без удаления volumes.
+
+Read-only PostgreSQL:11216 живых товаров;3480 notifications (452 записи с ключом token,19 failure). Токены/получатели/данные не выводились. Роль medusa NOSUPERUSER. Ledger содержит Migration20261202160000 (Forms), Migration20261202160100 (CMS form_slugs), Migration20261202170000 (Reviews), Migration20261202200000 (Redirects); таблицы store_form/form_submission/product_review/url_redirect присутствуют, колонка content_page.form_slugs есть. Это снимает прежнее предположение о непримененных основных Forms/Reviews миграциях, не доказывает runtime работоспособность. Baseline url_snapshot11232.
+
+SQL active_version6/ready, physical store_products_v6; Meilisearch11235 документов/isIndexing=false. Это variant-document count, его нельзя сравнивать1:1 с числом товаров и объявлять отсутствие расхождений. Event Bus wait/active/delayed ключей нет, failed4: IDs56015/56033/56498/56516, все payment.webhook_received, attempts3/3. Есть delayed workflow jobs (cleaner1, workflow2), они не выдаются за pending продуктовые события. Причина subscriber failure классифицирована по сохраненному failedReason, первичная ошибка платежного обработчика не установлена; replay/удаления не было. До/после проверок основные product11216/notification3480 без изменений.
+
+### Исправления подтвержденных проблем
+
+1. test-isolated.sh наследовал основные PG/Admin/Meili/JWT/cookie/session/demo-webhook secrets и backup adapter. Теперь per-run32byte random secrets через openssl, test-role/database starter_integration, project-specific Admin email, пустой исходный publishable key→собственный key из seed. Рабочий .env не редактируется. Test overlay принудительно отключает backup adapter, убирает runner token/URL/allowlist. Новых рабочих env-параметров/зависимостей нет.
+2. Guard integration-isolation проверяет отдельный Admin email, наличие test credentials и фиксированный Redis endpoint сверх существующего project/marker/publishable-key/service-address guard. Unit reject-cases включают рабочие адреса/аккаунт/отсутствие secrets.
+3. Устранена межфайловая зависимость rate-limit budgets: после guard и до hooks каждого integration-файла существующий ioredis из native Medusa Cache dependency сканирует/UNLINK только medusa:ratelimit:* собственного test Redis. Unit подтверждает exact namespace/fail-closed/no queue deletion. File parallelism=false сохранен. Auth-notifications/form-files/rate-limit sorting удален; catalog/reconcile все еще проверяют исходные demo fixtures до mutating сценариев. Полностью произвольный порядок всех файлов не объявляется доказанным; fixtures должны восстанавливаться самими сценариями.
+4. SMTP/createNotification/retry передавали свободный exception.message в логи; SMTP ответы могут содержать email/token URL. Общая notificationErrorCode возвращает только код допустимого формата либо delivery_error; provider наружу бросает обезличенное исключение.6 unit privacy cases. Native retry/idempotency/lock механика сохранена.
+5. Новый admin-accounts integration проверяет native invite→identity register→accept→permanent login→me→self-delete400→удаление другим admin→old login401. Удаляются только временные test user/invite. Документирован create-admin: не меняет пароль существующего пользователя, способен воскресить удаленный bootstrap email; сначала заменить bootstrap config, проверить второй доступ и только затем удалять первоначальный account.
+6. StoreForm unit падал из-за compileScript текста ` Загрузка формы… `: внешние пробелы Vue-компиляции, а не отсутствующий loading. Assertions проверяют тот же полный текст после trim; компонент/пользовательские правки не менялись. Target6/6.
+
+### Admin/recovery, безопасность и уведомления
+
+Изучены native invites/users/auth routes, medusa user CLI, create-admin. В2.23 есть RBAC-aware механизмы: утверждение «OSS не имеет RBAC» некорректно; настроенная/принятая RBAC-policy проекта отсутствует. docs/admin-users.md описывает штатные пути, отсутствие self-delete, CLI нового emergency user, риски secrets в process args, зависимости bootstrap. Существующий password-reset subscriber принимает только customer: user-reset HTTP201 не доставляет Admin email. CLI recovery end-to-end/сроки сессий/production operator acceptance не объявляются принятыми.
+
+BFF использует native sealed HttpOnly session, Origin и JSON guard, private no-store/Vary Cookie, whitelist operations/DTO; JWT/cartId не localStorage. Backend имеет cart completion advisory-lock, claim/access guards и payment-collection ownership: frontend Promise-очередь их не заменяет. Новых business-расширений не добавлялось; результаты функциональных сценариев — итоговый прогон ниже.
+
+Notification retention отсутствует, долг подтвержден счетчиками и кодом. Предложение в notifications.md: native Scheduled Job+Locking+Notification service, ограниченные batches по статусу/возрасту, редактирование auth payload после TTL/retry и хранение terminal metadata на согласованный срок; предварительно проверить soft-delete/idempotency. Сроки/удаление рабочих записей не выбирались молча; job не реализован/не активирован. Exactly-once SMTP не гарантируется. Полный outage→restore→retry и длительное накопление в этой приемке не испытаны.
+
+### Матрица P0/P1/P2/P3
+
+|Приоритет|Пункт|Основание / статус|
+|---|---|---|
+|P0|Подтвержденная потеря денег/данных или обход авторизации|Не обнаружена выполненными проверками; это не утверждение об отсутствии всех уязвимостей|
+|P1|Риск тестов с рабочими credentials/backup adapter|Исправлен; отдельные credentials/guard/namespaces и запрет adapter; целевые unit22/22|
+|P1|Основной Medusa/Nuxt/Store API runtime|Не проверен: остановлен; разрешены только хранилища. Закрыть без миграций/boot reindex отдельным согласованным запуском|
+|P1|Admin восстановление доступа/production bootstrap|Native lifecycle проверен; пользовательский reset delivery отсутствует, emergency CLI/смена bootstrap end-to-end и production policy не приняты|
+|P1|PII/token retention и SMTP outage/retry acceptance|452token-bearing rows/нет retention; минимальное предложение есть, сроки/реализация/приемка открыты. Собственные error logs санитизированы|
+|P1|Production-конфигурация/чистая установка|Текущая рабочая роль безопасна, но fresh postgres bootstrap-role может быть SUPERUSER; dev Compose/worker/proxy/TLS/persistence не приняты как production. Нужна отдельная приемка без изменения действующих volumes|
+|P1|Полная обязательная регрессия|Закрыто: финальный fresh full suite959/959,78files,0skipped; ранний неуспех сохранен отдельно|
+|P2|Concurrency/TTL/failure recovery вне обычных сценариев|Backend locks/idempotency есть; нагрузка, смерть процесса, полный SMTP outage/JWT expiration не доказаны всеми сценариями. Не увеличивать timeout и не снимать STOP8.7|
+|P2|4старых terminal webhook failures|3/3attempts, первичная subscriber причина не доказана. Не удалять/replay автоматически|
+|P2|Category metadata/SEO last-write-wins окна|Ранее выявленные ограничения сохраняются; новой concurrency acceptance этих путей нет|
+|P2|Полная перестановка test files|Rate-limit межфайловые эффекты устранены; catalog fixtures по-прежнему first, перестановка всех mutating specs не проверена|
+|P3|Предупреждения lint/Vite SDK dependency warnings|Без ошибок lint; не исправлялись несвязанные предупреждения/пользовательский дизайн|
+
+Этап8.5 НЕ ЗАКРЫТ: есть открытыеP1 и неподтвержденные обязательные runtime/security проверки. STOP8.7 не снимается, этап10 не начинался. Следующий объем — отдельное решение по runtime основного API, штатному Admin recovery и retention/production acceptance, а не новая архитектура.
+
+### Проверки и ограничения прогона
+
+Первый диагностический make test:940passed/4failed/7skipped,76files. Неприемочный: backend исходники были изменены до завершения и dev-watcher перезапустил API (shipping ECONNREFUSED); также guard/test snapshot изменился во время запуска. Это ошибка порядка работы, не объявленная регрессия Medusa. Отдельный StoreForm failure воспроизведен и исправлен только в whitespace-check теста. Таймауты/assertions безопасности не ослаблялись. После завершения исполняемых изменений запущен новый fresh full suite; результат ниже.
+
+Host backend lint сначала получил EPERM записи Medusa Configstore вне workspace→повтор с XDG_CONFIG_HOME=/tmp/backend85-config успешен. Host backend/Admin build сначала получил sandbox listen EPERM на get-port→разрешенный повтор успешен. Host Nuxt build сначала EACCES существующего Docker-owned .output→успешный programmatic native loadNuxt/build с output=/tmp/backend85-nuxt-output. Эти первые ошибки не скрываются и не исправлялись chmod/удалением пользовательских файлов. Docker build обоих образов успешен; дополнительно production builds в одноразовых --network none контейнерах без secrets/main mounts проверяются отдельно ниже. Изолированные lint backend/storefront0errors/12+9warnings, tsc/nuxt typecheck успешны. Целевые guard/reset/privacy22/22, StoreForm6/6. Новых зависимостей нет; исходный backup CLI и пользовательские storefront файлы не менялись этим этапом.
+
+
+### Итог выполненных проверок8.5 (09.12.2026)
+
+Финальный fresh project ecommerce-integration-20261209133943-19126: **make test959/959,78files,211.75s,0skipped,exit0**; полный набор включает unit+integration. Native Admin lifecycle, cart claim/complete concurrency, ownership/payment guards, auth/notifications, private SDK/BFF, private files, Forms/Reviews, каталог/события/reconcile/CMS прошли в изолированном окружении; поисковые тесты не являются возобновлением нагрузочного этапа8.7. Root rate-limit reset отработал между файлами, специальные priorities auth/rate-limit больше не требовались. Общий первоначальный диагностический прогон остается записан выше как неуспешный.
+
+Изолированные lint/typecheck backend+storefront exit0 (12/9warnings,0errors). Docker build medusa/storefront exit0. Одноразовый `docker run --rm --network none ecommerce-starter-medusa pnpm build` exit0: backend12.27s/Admin16.44s; такой же Nuxt image build exit0/8.73s. Без сети, env-file и main mounts, поэтому рабочая БД недоступна этим сборкам. Host builds также успешны с указанными обходами ограничений output/configstore/sandbox. git diff --check чисто. Новая браузерная/production runtime приемка не проводилась.
+
+ОткрытаяP1 «полная регрессия» закрыта этим результатом. ОстальныеP1 матрицы остаются открытыми: основная API/runtime, Admin recovery/production bootstrap-policy, retention/outage, production layout/clean-install. Не объявляется приемка всего8.5/BackendV1. Основные хранилища оставлены running/healthy по разрешению; основные Medusa/Nuxt/init не запускались. Изолированный runner остановил/удалил свои контейнеры/network, volumes сохранил. Последние основные счетчики11216products/3480notifications совпали с исходными,4terminalfailed events не изменены.
+
+Файлы этого изменения (без прежних пользовательских storefront правок): README.md; docker-compose.test.yml; infrastructure/scripts/test-isolated.sh; backend/src/utils/notification-error.ts; backend/src/utils/notifications.ts; backend/src/jobs/notification-retry.ts; backend/src/modules/notification-smtp/providers/smtp/service.ts; storefront/vitest.config.ts; storefront/tests/setup/integration-isolation.ts; storefront/tests/setup/reset-rate-limits.ts; storefront/tests/unit/integration-isolation.spec.ts; storefront/tests/unit/reset-test-rate-limits.spec.ts; storefront/tests/unit/notification-error.spec.ts; storefront/tests/unit/store-form.spec.ts; storefront/tests/integration/admin-accounts.spec.ts; docs/admin-users.md; docs/api.md; docs/testing.md; docs/notifications.md; docs/ROADMAP.md; docs/PROGRESS.md. Source StoreForm.vue/usePagination.ts/catalog.vue и прежние PageSizeSelector/page-size файлы не менялись в8.5. Коммит/push не выполнялись.
+
+## Аудит V1 09.12.2026
+
+Текущий срез имеет приоритет над историческими итогами ниже; они сохранены как журнал, а не текущий список задач. Объем:8.5/8.7/8.8/8.9/8.10/9/10. Исходники, API-контракты, тесты, Compose/runner, миграции и прежняя приемка сопоставлены чтением. Новая функциональная приемка не проводилась. Docker socket отсутствует; read-only docker compose ps и запрос списка таблиц PostgreSQL завершились ошибкой подключения. Сервисы не запускались, миграции/backup/reindex/reconcile/seed не выполнялись. В этой задаче меняются только ROADMAP.md и PROGRESS.md; пользовательские незакоммиченные изменения storefront сохранены.
+
+### Матрица реализации и приемки
+
+| Пункт | Статус | Подтверждение и границы |
+|---|---|---|
+|8.5 финальная приемка backend|Реализован частично|Есть прежние общие регрессии, но нет закрытого единого реестра безопасности/эксплуатации, Admin accounts и итогового решения V1; docs/admin-users.md отсутствует|
+|Изолированное окружение интеграционных тестов|Реализован и принят|docker-compose.test.yml, infrastructure/scripts/test-isolated.sh: fresh project, PostgreSQL starter_integration, отдельные Redis/Meili/static/private/workspace; verify-demo проверяет12 demo-товаров и индекс, Nuxt запускается в том же контейнере, где localhost:3000 используется тестами; integration-isolation.ts запрещает штатный прямой запуск на рабочем магазине|
+|Полная независимость учетных данных и порядка тестов|Реализован частично|Runner не задает отдельные dummy ADMIN_EMAIL/ADMIN_PASSWORD: значения наследуются через Compose/exec. Это отдельная учетная запись в отдельной БД, но не гарантированно отдельные credentials. Vitest sequencer сохраняет порядок catalog/auth/rate-limit. Ни дублирование credentials, ни независимость от порядка не объявляются решенными|
+|8.7.1/2 native import/export, SEO-validation, feed|Реализован и принят|docs/catalog-import-export.md, products-seo-validation hook, admin-import-export.spec.ts; native chunks/workflows используются. Отдельного полного JSON-переноса нет|
+|8.7.2.1/2 private files|Реализован и принят|file-protected provider, middleware/API скачивания; прежняя приемка в PROGRESS. Импортные файлы не становятся публичными|
+|8.7.3 versioned JSON catalog transfer|Не реализован|Нет собственного экспортера/импортера полного набора product/variants/attributes/bindings/SEO/media/inventory; наличие batch API не заменяет transfer|
+|8.7.4/5|Не реализован|Самостоятельные принятые реализации не найдены; точный состав по текущему ROADMAP должен быть согласован до начала. Не приписывать этим номерам новую архитектуру|
+|8.7.6 reliability/performance|Отложен|STOP01.12 сохраняется. Код исправлений есть, проба100 успешна; проба1000 прервана заказчиком, batch-ingest live probe не завершена, окончательная первопричина старой нерегистрации search-ingestion не доказана|
+|8.7.7/8 нагрузки и итоговая приемка|Отложен|100k не проверялись; финальная приемка массового каталога не завершена. Никаких новых проб в этом аудите|
+|Catalog Attributes CRUD/values/bindings/Admin|Реализован и принят|catalog-attributes Module/MedusaService/Admin routes/widget; admin-attributes, admin-attribute-scope, admin-product-attributes tests и прежняя UI-приемка|
+|8.8 backend redirects/Admin/Nuxt301|Реализован и принят|url-redirects Module, hooks/url-redirects, CMS wrappers, Admin route, typed redirects.resolve и server/middleware/url-redirects.ts; прежние isolated tests/браузер и основная активация03.12|
+|8.9 Forms/Submissions|Реализован и принят|forms Module, workflows/API/Admin, snapshots/consent/CSV/idempotency/rate-limit/notifications, файлы private5MiB default/max20MiB и StoreForm. Прежние864/864 относятся к расширению файлов; не новый прогон09.12|
+|8.10 Product Reviews backend/Admin|Реализован и принят|Отдельный product-reviews Module/миграция, verified purchase/moderation/reply, product widget, public published-only read, tests; Forms не используются как хранилище отзывов|
+|9 публичный Commerce Client/MedusaTransport|Реализован и принят|shared/utils/commerce-client.ts, medusa-transport.ts, CommerceError; products/categories/collections/regions/catalog/search/SEO/forms/reviews/redirects; useCommerce per Nuxt app, region-aware query keys/AbortSignal|
+|9 приватный клиент и BFF|Реализован и принят|app/utils/private-commerce.ts → server/api/commerce/[...path].ts с allowlist → MedusaTransport; HttpOnly sealed session/token/cartId, Origin, private no-store/Vary Cookie, DTO projections. JWT/cartId в localStorage не используются. Это отдельный приватный путь, а не отсутствующие методы публичного createCommerceClient|
+|9 набор composables|Реализован и принят|Найдены32 файла use*.ts, включая useProductReviewSubmission; документация/тесты собственной логики есть. Историческая приемка не распространяется автоматически на текущие незакоммиченные изменения|
+|10 CMS Nuxt|Реализован и принят|/news, /news/[slug], /[slug], ContentSource local/medusa, safe Markdown, registered forms, runtime CMS settings, SEO/Article/BreadcrumbList, redirects301 и404/503; изолированный полный прогон930/930 и браузер03.12 зафиксированы|
+|10 коммерческие страницы|Реализован частично|Существуют только index, catalog, product/[handle] плюс три CMS routes. Catalog/Product используют прямой useAsyncData/Commerce Client вместо готовых domain composables; поиск/подсказки/фасеты не подключены к UI; в product есть лишний диагностический getByHandle console.log, общий статический AsyncData key. Это наблюдения по коду, не новая доказанная runtime-регрессия|
+|10 корзина/checkout/account/orders UI|Не реализован|Соответствующих страниц нет; готовый BFF/SDK не является пользовательским интерфейсом|
+|10 reviews/rating/AggregateRating UI|Не реализован|Есть Admin widget и SDK; storefront review/rating components отсутствуют|
+|10 коммерческое SEO/sitemap/robots|Реализован частично|CMS SEO и runtime titleTemplate есть, useStoreSeo реализован; коммерческие страницы его не используют. Генераторы sitemap/robots не найдены; Product/AggregateRating JSON-LD не подключены|
+|Backup CLI/Admin|Реализован и принят|backup.mjs, backup-admin.mjs, Admin API/UI, unit/isolated acceptance; реальный encrypted download/hash/decrypt/pg_restore list проверялись03.12. История операции не гарантирует текущего наличия архива: последняя запись о доступных копиях03.12 —0|
+|Полный restore и production deployment|Реализован частично|Есть инструкции/CLI/build-приемка и частичная репетиция БД, но нет полной проверенной сборки/восстановления приложения+файлов/production runtime/proxy/HTTPS. Текущий Compose запускает dev; Redis без persistent volume, worker mode требует подключения/приемки|
+
+### Характеристики, категории и массовый импорт
+
+Фактический Admin-путь: productCategoriesOf запрашивает штатный /admin/products/:id с fields=+categories.id,+categories.name,+categories.handle. Query key начинается с [products,detail,id], поэтому штатная инвалидация изменения товара затрагивает widget. computeAvailableAttributes объединяет привязки категорий и ранее назначенные значения, убирает дубли и option_title. Категория без привязок и товар без категорий открывают весь набор; это действующий контракт, а не автоматически дефект. Несколько категорий дают объединение; одна непривязанная категория расширяет набор до всех. Старые значения не удаляются. option_title означает источник из вариантов (цвет/размер), не обычное поле widget. CatalogSearchService.loadCategoryScope применяет категорийные привязки к доступным фасетам; индексация вариантов берет option/custom values. Видимость ранее назначенных значений в Admin не означает обязанность показывать их как фасет текущей категории.
+
+Тесты проверяют без/одну/несколько категорий, смену категории и QueryObserver invalidation; прежняя визуальная приемка исправления описана02.12. Конкретные BMW/iPhone и текущая БД09.12 не проверены. Фасет S ранее терялся из-за distinct=product_id при перечислении вариантов; исправление facet-only distinct=primary_key и совместимость со старым definition_hash есть, прежний assertion сохранен. Это не доказательство актуальной сходимости основного индекса сегодня.
+
+Штатный CSV ограничен allowlist: не переносит полный product metadata.seo и Catalog Attributes/bindings, update вариантов имеет replace-семантику, tag round-trip и формулы имеют документированные ограничения. Операции применяются по чанкам; rollback всего файла не обещается. Отмена/timeout/restart async imports и chunk-file cleanup имеют исторические upstream ограничения; повторно не воспроизводились, закрытыми не считаются. Нужны отдельные решения по каждому подтвержденному блокеру, а не новый Event Bus/импортер без необходимости.
+
+Сохраненные результаты100 после8.7.6: create300events/100tasks/drain5.496s; update200/100/4.249s против24.549s; delete300/100/4.662s против300/200/45.161s. Сходимость100/100/0 документов без reconcile. На незавершенной пробе1000 низкоприоритетный маркер ждал до46.067s: отсутствие влияния на другие подсистемы не доказано. Новые нагрузки, очистка очередей и ручное исправление индекса не разрешены этим аудитом.
+
+### Реестр обязательного backend-долга
+
+1. Admin accounts: приглашение/удаление/смена email, reset/CLI recovery, поведение init/seed, действительные права и операторские ограничения; отсутствующий docs/admin-users.md. Расширенный RBAC не разрабатывать автоматически вместо аудита штатных прав.
+2. Завершить проверку тестовых credentials, порядка, аварийных прогонов и короткоживущих JWT. Изоляция данных/guard уже есть — не переписывать их заново. Тесты проверять только на отдельном стеке.
+3. Конкуренция category metadata reconstruction и SEO snapshot-check оставляет last-write-wins окна; классифицировать реальный риск и согласовать приемлемый контракт либо минимальное исправление. Не объявлять наличие snapshot оптимистической блокировкой БД.
+4. Политика PII/notification.data/одноразовых токенов, retention, доступ Admin; длительный SMTP outage/retry и возможный дубль delivered-but-failure. Исторические4failed events требуют анализа payload/cause без слепого replay; текущее число неизвестно.
+5. Proxy/Origin/secure cookies, trust-proxy/rate-limit fail-open/NAT, истечение сессий, безопасные reset/transfer страницы, конкурентные cart/payment/locking операции. Backend complete lock и BFF email check уже реализованы: старые записи об их отсутствии не актуальны.
+6. Безопасная чистая установка: сервисная PostgreSQL роль не должна автоматически наследовать bootstrap SUPERUSER; текущий compose передает POSTGRES_USER образу. Реальные текущие права БД не установлены. Production secrets/сеть/worker/Redis persistence должны приниматься на production конфигурации.
+7. Закрыть ограничения импорта/поисковой доставки по согласованному объему8.7, не подменять нормальную синхронизацию reconcile. STOP имеет приоритет.
+8. Полное disaster recovery, доступная свежая проверенная копия, отдельное сохранение исходников/ключей; acceptance БД сама по себе не доказывает восстановление приложения/файлов.
+
+### Миграции основного окружения: факты и неизвестное
+
+| Миграция | Назначение | Последнее подтверждение /09.12 |
+|---|---|---|
+|Migration20261126075834|Catalog Attributes|Ранее принятый работающий модуль; ledger основной БД09.12 не прочитан|
+|Migration20261130085028/111027/131622|Content Module|Прежние CMS-приемки; актуальный ledger неизвестен|
+|Migration20261202160000|store_form/form_submission|Изолированная приемка и rehearsal02.12; применение на основной БД сегодня не подтверждено|
+|Migration20261202160100|nullable form_slugs CMS page/news|Та же граница; включение CONTENT_SOURCE не создает колонку|
+|Migration20261202170000|product_review|Изолированная приемка/rehearsal; основная схема сегодня не подтверждена|
+|Migration20261202200000|url_redirect/url_snapshot|Применена03.12 по разрешению владельца, baseline11232 и301 smoke; текущее наличие09.12 не проверено|
+
+Forms/Reviews подключены в medusa-config без feature flag, redirects — при URL_REDIRECTS_ENABLED=true. Поэтому код/флаг не подтверждают готовность таблиц. До следующей активации: прочитать migration ledger и схему, проверить config API/workers/Nitro и доступность свежего backup; сравнить только недостающие миграции. Прежние down-миграции удаляют новые данные/колонки. Нельзя заново слепо применять migration/baseline или считать основное окружение неактивным только по старой записи02.12. Нового разрешения на миграции этим документом не предоставляется.
+
+### Последовательный план до выпуска V1
+
+1. **Зафиксировать baseline:** read-only health/schema/migration/config/index/queue snapshot и наличие backup после доступности Docker; сохранить пользовательские правки. Сегодня baseline runtime недоступен.
+2. **Закрыть8.5 backend:** Admin accounts/security/retention/concurrency/test credentials; по каждому пункту evidence, исправление только подтвержденного дефекта или явно принятое ограничение. Не проводить очередной общий архитектурный аудит.
+3. **Решение владельца по8.7:** STOP сохраняется до прямого снятия. Определить критерии завершения8.7.6 и минимальный JSON-transfer8.7.3, конкретизировать4/5/7/8. Реализовать необходимый перенос поверх native workflows/API; только после разрешения — изолированные проверки масштаба.100k не является гарантией платформы. Исключение обязательного объема изV1 требует явного изменения scope владельцем.
+4. **Подтвердить backend acceptance/основную готовность:** isolated регрессия, миграционная rehearsal и backup; активация основного окружения только отдельным разрешением. Текущая задача не включает активацию.
+5. **Коммерческий storefront на готовом SDK:** catalog/search/suggestions/filters/sort/URL/pagination/regions → product variants/stock/cart action → cart/checkout/shipping/payment/result → auth/customer/addresses/orders/tracking. Использовать существующий private BFF, не создавать второй транспорт. Дизайн/пользовательские правки сохранять.
+6. **Завершить10:** reviews/rating/authorized submission/AggregateRating, commercial SEO/useStoreSeo/Product/BreadcrumbList/sitemap/robots; CMS/forms уже есть, проверить их в общих пользовательских сценариях. Не переписывать принятые компоненты.
+7. **Production + recovery:** production runtime/API-worker/proxy/HTTPS/persistence/roles/secrets, полноценный restore на чистом изолированном окружении с файлами и запретом побочных отправок; свежая доступная encrypted copy и проверенные ключи отдельно.
+8. **Итоговая приемка V1:** изолированные критические E2E и негативные сценарии, полный test/lint/typecheck/production build, SSR/hydration/404/301/503, контроль данных и документированных ограничений. Только после фактического результата отмечать8.5/10/V1 завершенными.
+
+**ПослеV1, не блокировать ими текущий scope:** реальные платежи/налоги/фискализация (решение№40), OTP гостевого заказа, XLSX/YML/фиды, фильтровые SEO-посадочные, универсальные исходящие webhooks, multi-step/conditional forms/конструктор, review photos/helpful votes, backup scheduler/rotation/S3/PITR. Сложная новая RBAC/revocation infrastructure — только по доказанной потребности; базовая проверка прав/сессий обязательна сейчас. Предложения прошлого ответа о новых страницах не являются их реализацией.
+
+### Проверки этой документационной задачи
+
+Выполнено: чтение перечисленного кода/тестов/конфигурации и миграций, сопоставление с прежней приемкой; git diff --check — без ошибок. Docker read-only проверка не прошла: socket отсутствует. Не запускались lint/typecheck/build/unit/integration/browser и сервисы: код не менялся, runtime недоступен. Исторические833/864/930 и29 pagination tests приведены как предыдущие результаты, не свежий прогон. Никаких изменений магазина, .env, миграций, очередей/индексов, исходников; commit/push не выполнялись.
+
 
 ## 03.12.2026 - Инструкция развертывания: чистая машина и production
 
@@ -2614,3 +2999,10 @@ Job0b1e751e-75e3-403e-92f5-e59e8b728e96: started15:28:53.844UTC/finished15:28:56
 Подтвержден дефект отображения: UI называл completed-операцию «Готово» без текущей проверки файла. Минимальное исправление: host runner добавляет computed archive_available для completed на чтении list/job/repeated-idempotent POST; сохраняем исторический completed/sha/date без изменения metadata. Типы/backend allowlist DTO расширены optional bool; UI «История операций»/«Создано», имя файла, явное предупреждение об отсутствии; отдельный список «Доступные копии». Регрессия: создать только temporary test archive, проверить available=true, убрать его в fixture→false/list0/download404/history intact, вернуть→true; сохраненный job JSON не меняется. Проверки/подключение результата ниже.
 
 Проверки исправления: Node runner+CLI22/22, make lint/typecheck exit0 (warnings без errors), git diff --check чисто. Перед перезапуском только host runner подтвержден busy=false; после kickstart read-only host/Admin API200: archives0, две completed-операции с archive_available=false. SHA256 metadata JSON до/после совпали — история не переписывалась. В браузере основного Admin видны «История операций»/«Создано», имена обоих архивов и явное «Архив не найден…»; список доступных копий0. Screenshot без sidebar/account данных: docs/screenshots/backup-admin/missing-archive.jpg. Никаких POST создания backup, удаления/восстановления архивов, миграций/seed/reindex/reconcile не выполнялось. CLI engine неизменен, пользовательские storefront правки сохранены. Commit/push не выполнялись.
+
+
+### 04.12.2026 — учебная пагинация каталога: PageSize
+
+Общий тип PageSize (12/24/48), readonly варианты кнопок и type guard согласованы в PageSizeSelector и catalog.vue. Маршрут нормализует неподдерживаемый/массивный limit до12 до запроса SSR/client, сбрасывает page и сохраняет остальные query/hash. Изменение размера использует существующий setLimit; дизайн сохранен. Добавлены13 unit-проверок разбора/сужения типа; вместе с существующими public-composables29/29 passed. Read-only SSR: /catalog?limit=13&page=2&sort=price →302 /catalog?limit=12&sort=price →200,12 карточек. make status: все6 сервисов healthy. Основные данные не изменялись. Результаты lint/typecheck ниже.
+
+Фактически выполнены make lint и make typecheck — оба exit0; lint содержит существующие warnings (backend12/storefront9), без errors. git diff --check без ошибок. Полный набор тестов и визуальная проверка браузером в этой небольшой задаче не запускались.

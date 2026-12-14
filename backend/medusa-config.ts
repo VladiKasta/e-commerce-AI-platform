@@ -1,4 +1,9 @@
+import { createRequire } from "node:module"
+import { configureHttpLogRedaction } from "./src/utils/http-log-redaction"
 import { loadEnv, defineConfig } from "@medusajs/framework/utils"
+
+const frameworkRequire = createRequire(require.resolve("@medusajs/framework/http"))
+configureHttpLogRedaction(frameworkRequire("morgan"))
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 
@@ -225,6 +230,9 @@ module.exports = defineConfig({
                   id: "smtp",
                   options: {
                     channels: ["email"],
+                    connection_timeout_ms: Number(process.env.SMTP_CONNECTION_TIMEOUT_MS || 10000),
+                    greeting_timeout_ms: Number(process.env.SMTP_GREETING_TIMEOUT_MS || 10000),
+                    socket_timeout_ms: Number(process.env.SMTP_SOCKET_TIMEOUT_MS || 30000),
                     host: process.env.SMTP_HOST,
                     port: process.env.SMTP_PORT
                       ? Number.parseInt(process.env.SMTP_PORT, 10)
@@ -236,6 +244,7 @@ module.exports = defineConfig({
                     from_name: process.env.SMTP_FROM_NAME || undefined,
                     store_name: process.env.STORE_NAME,
                     site_url: process.env.NUXT_PUBLIC_SITE_URL,
+                    admin_url: process.env.MEDUSA_PUBLIC_URL ? `${process.env.MEDUSA_PUBLIC_URL.replace(/\/$/, "")}/app` : undefined,
                   },
                 },
               ]

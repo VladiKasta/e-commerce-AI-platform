@@ -1,3 +1,4 @@
+import { notificationErrorCode } from "../../../../utils/notification-error"
 import type { Logger, NotificationTypes } from "@medusajs/framework/types"
 import {
   AbstractNotificationProviderService,
@@ -27,8 +28,12 @@ export type SmtpProviderOptions = {
   store_name?: string
   /** Публичный URL витрины (NUXT_PUBLIC_SITE_URL) — контекст шаблонов. */
   site_url?: string
+  admin_url?: string
   /** Каналы, обслуживаемые провайдером (регистрируются в medusa-config.ts). */
   channels?: string[]
+  connection_timeout_ms?: number
+  greeting_timeout_ms?: number
+  socket_timeout_ms?: number
 }
 
 /**
@@ -46,7 +51,7 @@ export type SmtpProviderOptions = {
  * (см. docs/notifications.md).
  *
  * Безопасность: токены/пароли не логируются — в лог попадает только имя
- * шаблона и текст ошибки транспорта (SMTP-ответы не содержат тело письма).
+ * шаблона и машинный код ошибки без свободного SMTP response/PII.
  */
 class SmtpNotificationService extends AbstractNotificationProviderService {
   static identifier = "notification-smtp"
@@ -77,6 +82,9 @@ class SmtpNotificationService extends AbstractNotificationProviderService {
       host: options.host,
       port: options.port ?? 587,
       secure: options.secure ?? false,
+      connectionTimeout: options.connection_timeout_ms ?? 10_000,
+      greetingTimeout: options.greeting_timeout_ms ?? 10_000,
+      socketTimeout: options.socket_timeout_ms ?? 30_000,
       // Отсутствие user означает «без аутентификации» (локальный Mailpit).
       ...(options.user
         ? { auth: { user: options.user, pass: options.password } }
@@ -87,25 +95,26 @@ class SmtpNotificationService extends AbstractNotificationProviderService {
   async send(
     notification: NotificationTypes.ProviderSendNotificationDTO
   ): Promise<NotificationTypes.ProviderSendNotificationResultsDTO> {
-    const content = renderTemplate(notification, {
-      store_name: this.options_.store_name || "Магазин",
-      site_url: this.options_.site_url || "http://localhost:3000",
-    })
-
-    if (!content) {
-      // Неизвестный шаблон — почтовый канал один, рассылать «сырые» данные
-      // нельзя; notification фиксируется модулем как FAILURE.
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        `Неизвестный шаблон уведомления: "${notification.template}". Поддерживаемые: ${TEMPLATE_NAMES.join(", ")}. Добавьте шаблон в backend/src/modules/notification-smtp/providers/smtp/templates.ts`
-      )
-    }
-
-    const from = this.options_.from_name
-      ? `"${this.options_.from_name}" <${this.options_.from_email}>`
-      : this.options_.from_email
-
     try {
+      const content = renderTemplate(notification, {
+        store_name: this.options_.store_name || "Магазин",
+        site_url: this.options_.site_url || "http://localhost:3000",
+        admin_url: this.options_.admin_url,
+      })
+
+      if (!content) {
+        // Неизвестный шаблон — почтовый канал один, рассылать «сырые» данные
+        // нельзя; notification фиксируется модулем как FAILURE.
+        throw new MedusaError(
+          MedusaError.Types.INVALID_DATA,
+          `Неизвестный шаблон уведомления: "${notification.template}". Поддерживаемые: ${TEMPLATE_NAMES.join(", ")}. Добавьте шаблон в backend/src/modules/notification-smtp/providers/smtp/templates.ts`
+        )
+      }
+
+      const from = this.options_.from_name
+        ? `"${this.options_.from_name}" <${this.options_.from_email}>`
+        : this.options_.from_email
+
       const info = await this.transport.sendMail({
         from,
         to: notification.to,
@@ -116,13 +125,14 @@ class SmtpNotificationService extends AbstractNotificationProviderService {
       return { id: info.messageId }
     } catch (error) {
       // Токены/получатели не логируются: только шаблон и ошибка транспорта.
-      const isForm = notification.template?.startsWith("form-submission-") === true
-      const message = isForm ? "delivery_error" : error instanceof Error ? error.message : String(error)
+      const code = error instanceof MedusaError && error.type === MedusaError.Types.INVALID_DATA ? 'ECONTENT' : notificationErrorCode(error).toUpperCase()
+      const response = error && typeof error === 'object' && 'responseCode' in error && typeof error.responseCode === 'number' ? error.responseCode : 0
+      const retryable = response >= 400 && response < 500 || response === 0 && ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ESOCKET','ECONNECTION','EDNS','ENOTFOUND','EAI_AGAIN'].includes(code)
+      const message = `SMTP_DELIVERY[${code},${response},${retryable ? 'retry' : 'terminal'}]`
       this.logger_.error(
-        `SMTP: ошибка отправки уведомления (шаблон ${notification.template}): ${message}`
+        `SMTP: ошибка отправки уведомления (шаблон ${TEMPLATE_NAMES.includes(notification.template) ? notification.template : "unknown"}): ${message}`
       )
-      if (isForm) throw new Error("SMTP form notification delivery failed")
-      throw error
+      throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, message)
     }
   }
 }

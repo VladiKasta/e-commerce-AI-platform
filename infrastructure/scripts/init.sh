@@ -2,10 +2,10 @@
 # Entry point одноразового init-сервиса (backend-образ).
 #
 # Режимы:
-#   full      — валидация + миграции + seed + создание администратора (по умолчанию)
+#   full      — валидация + миграции + seed (без управления аккаунтами) (по умолчанию)
 #   migrate   — только миграции Medusa
 #   seed      — только seed-скрипт
-#   admin     — только создание администратора
+#   admin     — stdin-only операторская команда Admin
 #   validate  — только валидация конфигурации
 #   lint      — линтинг backend-кода
 #   typecheck — проверка типов backend-кода
@@ -31,8 +31,7 @@ case "$MODE" in
     pnpm run seed
     ;;
   admin)
-    echo "==> [init] Создание администратора"
-    pnpm run create-admin
+    pnpm exec medusa exec ./src/scripts/manage-admin.ts
     ;;
   lint)
     pnpm run lint
@@ -45,8 +44,6 @@ case "$MODE" in
     pnpm run migrate
     echo "==> [init] Seed базовой конфигурации магазина"
     pnpm run seed
-    echo "==> [init] Создание администратора"
-    pnpm run create-admin
     ;;
   *)
     echo "Неизвестный режим: $MODE" >&2
