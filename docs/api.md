@@ -1707,7 +1707,7 @@ HTTP 200
 | POST `auth/register` | email, password, first_name?, last_name?, phone? | Два штатных шага регистрации + login; повтор после незавершенного profile-step разрешается через проверку пароля, не через доверие к email |
 | POST `auth/logout` | `{}` | `{customer:null}`, очищает BFF-сессию; stateless JWT Medusa не отзывается |
 | POST `auth/refresh` | `{}` | `/auth/token/refresh`, обновляет JWT server-side, `{customer}` |
-| POST `auth/password-reset` | email | `/auth/customer/emailpass/reset-password`, `{success:true}` |
+| POST `auth/password-reset` | email | `/auth/customer/emailpass/reset-password`, `{success:true}` для существующего и неизвестного email. BFF использует native `Accept: text/plain` для пустого upstream HTTP201; клиентский контракт не меняется |
 | POST `auth/password-update` | token, password | `/auth/customer/emailpass/update` с reset Bearer server-side, `{success:true}` |
 | GET/POST `customer` | POST: first_name?, last_name?, phone? | `/store/customers/me`, `{customer}`; требуется вход |
 | GET `customer/addresses[/:id]` | — | `{addresses}` текущего покупателя; публичная проекция |

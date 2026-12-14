@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CartView } from '#shared/types/private-commerce'
-defineProps<{ cart: CartView; disabled: boolean }>()
+defineProps<{ cart: CartView; disabled: boolean; checkout?: boolean }>()
 const { formatPrice } = useStore()
 </script>
 <template>
@@ -14,7 +14,8 @@ const { formatPrice } = useStore()
       <div class="flex justify-between gap-3 border-t border-line pt-3 font-semibold"><dt>Текущий итог</dt><dd>{{ formatPrice(cart.total, cart.currency_code) }}</dd></div>
     </dl>
     <p v-if="!cart.shipping_methods.length" class="text-sm text-muted">Стоимость доставки ещё не определена. Итог может измениться при оформлении.</p>
-    <NuxtLink to="/checkout" class="flex min-h-11 items-center justify-center rounded-control bg-primary px-4 py-2 text-sm text-white" :class="disabled ? 'pointer-events-none opacity-50' : ''" :aria-disabled="disabled" :tabindex="disabled ? -1 : undefined">К оформлению</NuxtLink>
-    <p class="text-sm text-muted">Оформление и оплата пока недоступны. На следующей странице — информация о подключении.</p>
+    <NuxtLink v-if="!checkout" to="/checkout" class="flex min-h-11 items-center justify-center rounded-control bg-primary px-4 py-2 text-sm text-white" :class="disabled ? 'pointer-events-none opacity-50' : ''" :aria-disabled="disabled" :tabindex="disabled ? -1 : undefined">К оформлению</NuxtLink>
+    <UiButton v-if="checkout" disabled>Оформление заказа недоступно</UiButton>
+    <p class="text-sm text-muted">Оплата и завершение заказа пока недоступны.</p>
   </section>
 </template>

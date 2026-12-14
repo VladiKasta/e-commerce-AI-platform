@@ -8,6 +8,8 @@
 
 ## Технологический стек
 
+Авторизация витрины: `/login`, `/register`, `/reset-password`, защищённый `/account`; только существующий Nitro BFF и HttpOnly session. Восстановление пароля читает пустой ответ Medusa HTTP201 как text/plain по штатному SDK-контракту. Checkout доступен до оплаты/создания заказа; подробные результаты приёмки — [docs/storefront.md](docs/storefront.md).
+
 | Технология | Версия (зафиксирована) | Назначение |
 |---|---|---|
 | Medusa | 2.23.0 | Коммерческий бэкенд: Store API, Admin API, Medusa Admin |

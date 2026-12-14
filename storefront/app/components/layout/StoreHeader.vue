@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CustomerIndicator from '~/components/account/CustomerIndicator.vue'
 import CartIndicator from '~/components/cart/CartIndicator.vue'
 import SearchField from '~/components/search/SearchField.vue'
 import StoreNavigation from '~/components/layout/StoreNavigation.vue'
@@ -26,10 +27,14 @@ const items = computed<NavItem[]>(() => {
         <img v-if="settings?.logo" :src="settings.logo.url" alt="" :width="settings.logo.width" :height="settings.logo.height" class="h-10 w-auto max-w-24 object-contain" >
         <span class="min-w-0 break-words">{{ storeName }}</span>
       </NuxtLink>
-      <div class="col-span-2 row-start-2 flex min-w-0 flex-wrap gap-2 text-sm text-muted lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:justify-end">
+      <div class="col-span-2 row-start-2 grid min-w-0 grid-cols-[1fr_auto] items-center gap-2 text-sm sm:flex sm:flex-wrap lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:justify-end">
         <CartIndicator />
-        <span v-if="region" class="rounded-control bg-subtle px-2 py-1">{{ region.name }}</span>
-        <span class="rounded-control bg-subtle px-2 py-1 uppercase">{{ currency }}</span>
+        <div class="col-span-2 row-start-2 flex items-center sm:contents"><CustomerIndicator /></div>
+        <div class="col-start-2 row-start-1 inline-flex min-h-11 items-center gap-2 rounded-control bg-subtle px-3 text-xs text-muted" aria-label="Регион и валюта">
+          <span v-if="region" class="max-w-32 truncate">{{ region.name }}</span>
+          <span v-if="region" aria-hidden="true">·</span>
+          <span class="uppercase">{{ currency }}</span>
+        </div>
       </div>
       <SearchField class="col-span-2" />
       <StoreNavigation :items="items" label="Основная навигация" class="col-span-2 hidden lg:block" />

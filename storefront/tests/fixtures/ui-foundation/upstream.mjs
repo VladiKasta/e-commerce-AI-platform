@@ -6,9 +6,13 @@ const load = name => readFile(new URL(name, content), 'utf8').then(JSON.parse)
 const requests = []
 const searchRequests = []
 const writes = []
+const customers = new Map()
+const identities = new Map()
 let cartCreated = false
 let cartItems = []
 let promoCodes = []
+let contact = { email: null, shipping_address: null, billing_address: null }
+let shippingMethod = null
 let mode = 'normal'
 const product = { id: 'prod_fixture', handle: 'fixture-product', title: 'Товар Foundation', description: 'Проверка SSR', images: [], thumbnail: null, options: [], variants: [{ id: 'variant_fixture', title: 'Основной', manage_inventory: false, calculated_price: { calculated_amount: 1200, currency_code: 'rub' } }] }
 const page = { slug: 'about', title: 'О магазине Foundation', template: 'default', body: '## SSR Foundation\n\n**Безопасный контент**', formSlugs: ['contact'], seo: { metaTitle: 'Индивидуальный заголовок', metaDescription: 'SSR description' }, publishedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' }
@@ -24,26 +28,54 @@ const server = createServer(async (req, res) => {
   // Control route belongs only to this fixture, not Nuxt or the shipped API.
   if (url.pathname === '/__fixture' && req.method === 'POST') {
     let body = ''; for await (const chunk of req) body += chunk
-    const input = JSON.parse(body); mode = ['normal','empty','unavailable','home-empty','home-unavailable','banner-unavailable','products-unavailable','products-empty','home-updated','catalog-unavailable','catalog-empty','product-unavailable','reviews-unavailable','cart-unavailable','review-forbidden','reviews-empty','search-unavailable','search-empty','suggestions-unavailable','catalog-window'].includes(input.mode) ? input.mode : 'normal'
+    const input = JSON.parse(body); mode = ['normal','empty','unavailable','home-empty','home-unavailable','banner-unavailable','products-unavailable','products-empty','home-updated','catalog-unavailable','catalog-empty','product-unavailable','reviews-unavailable','cart-unavailable','review-forbidden','reviews-empty','search-unavailable','search-empty','suggestions-unavailable','catalog-window','shipping-unavailable','shipping-empty'].includes(input.mode) ? input.mode : 'normal'
     requests.length = 0
     searchRequests.length = 0
     writes.length = 0
-    if (!input.preserveCart) { cartCreated = false; cartItems = []; promoCodes = [] }
+    if (!input.preserveCart) { cartCreated = false; cartItems = []; promoCodes = []; contact = { email: null, shipping_address: null, billing_address: null }; shippingMethod = null }
     return send(200, { mode })
   }
   if (url.pathname === '/__fixture' && req.method === 'GET') return send(200, { mode, requests, writes, searchRequests })
+  // UI auth fixture only; no real credentials or emails, no forwarding.
+  if (req.method === 'POST' && (url.pathname.startsWith('/auth/customer/') || url.pathname === '/store/customers' || url.pathname.endsWith('/customer'))) {
+    let raw = ''; for await (const chunk of req) raw += chunk
+    const data = raw ? JSON.parse(raw) : {}
+    writes.push({ path: url.pathname, method: req.method })
+    if (url.pathname.endsWith('/reset-password')) return send(201, { success: true })
+    if (url.pathname.endsWith('/update')) return send(401, {})
+    if (url.pathname.endsWith('/customer')) return send(200, { cart: {} })
+    if (url.pathname === '/store/customers') {
+      const token = req.headers.authorization?.slice(7)
+      customers.set(token, { id: 'cus_' + customers.size, email: data.email, first_name: data.first_name, last_name: data.last_name, addresses: [] })
+      return send(200, { customer: customers.get(token) })
+    }
+    if (url.pathname.endsWith('/register')) {
+      if (identities.has(data.email)) return send(422, {})
+      identities.set(data.email, { password: data.password, token: 'fixture-user-' + identities.size })
+    }
+    const identity = identities.get(data.email)
+    return identity?.password === data.password ? send(200, { token: identity.token }) : send(401, {})
+  }
   // Only in-memory fake commerce writes, never forwarded to any real backend.
   const cart = () => {
     const subtotal = cartItems.reduce((sum, item) => sum + item.unit_price * item.quantity, 0)
     const discount = promoCodes.length ? subtotal / 10 : 0
-    return { id: 'cart_fixture_private', currency_code: 'rub', region_id: 'reg_fixture', subtotal, discount_total: discount, tax_total: 0, shipping_total: 0, total: subtotal - discount, items: cartItems.map(item => ({ ...item, subtotal: item.unit_price * item.quantity, total: item.unit_price * item.quantity * (promoCodes.length ? 0.9 : 1) })), shipping_address: null, billing_address: null, promotions: promoCodes.map(code => ({ code, is_automatic: false })), shipping_methods: [] }
+    return { id: 'cart_fixture_private', currency_code: 'rub', region_id: 'reg_fixture', subtotal, discount_total: discount, tax_total: 0, shipping_total: shippingMethod?.amount ?? 0, total: subtotal - discount + (shippingMethod?.amount ?? 0), email: contact.email, items: cartItems.map(item => ({ ...item, subtotal: item.unit_price * item.quantity, total: item.unit_price * item.quantity * (promoCodes.length ? 0.9 : 1) })), shipping_address: contact.shipping_address, billing_address: contact.billing_address, promotions: promoCodes.map(code => ({ code, is_automatic: false })), shipping_methods: shippingMethod ? [shippingMethod] : [] }
   }
+  const shippingWrite = req.method === 'POST' && ['/store/carts/cart_fixture_private', '/store/carts/cart_fixture_private/shipping-methods', '/store/shipping-options/ship_express/calculate'].includes(url.pathname)
   const cartWrite = /^\/store\/carts(?:\/cart_fixture_private\/(?:line-items(?:\/[^/]+)?|promotions))?$/.test(url.pathname)
-  if ((['POST','DELETE'].includes(req.method) && cartWrite) || (req.method === 'POST' && ['/store/products/prod_fixture/reviews', '/store/products/prod_multi/reviews'].includes(url.pathname))) {
+  if (shippingWrite || (['POST','DELETE'].includes(req.method) && cartWrite) || (req.method === 'POST' && ['/store/products/prod_fixture/reviews', '/store/products/prod_multi/reviews'].includes(url.pathname))) {
     let raw = ''; for await (const chunk of req) raw += chunk
     const data = raw ? JSON.parse(raw) : {}
     writes.push({ path: url.pathname, data, method: req.method })
     if (mode === 'cart-unavailable' && url.pathname.includes('/carts')) return send(503, { message: 'Fixture cart error' })
+    if (url.pathname === '/store/carts/cart_fixture_private') { contact = { ...contact, ...data }; return send(200, { cart: cart() }) }
+    if (url.pathname.endsWith('/shipping-methods')) {
+      if (mode === 'shipping-unavailable') return send(503, {})
+      shippingMethod = { id: 'method_fixture', shipping_option_id: data.option_id, name: data.option_id === 'ship_express' ? 'Экспресс' : 'Курьер', amount: data.option_id === 'ship_express' ? 500 : 250 }
+      return send(200, { cart: cart() })
+    }
+    if (url.pathname.endsWith('/calculate')) return send(200, { shipping_option: { id: 'ship_express', name: 'Экспресс', amount: 500 } })
     if (url.pathname === '/store/carts') { cartCreated = true; return send(200, { cart: cart() }) }
     if (url.pathname.endsWith('/promotions')) { promoCodes = req.method === 'DELETE' ? promoCodes.filter(code => !data.promo_codes.includes(code)) : [...new Set([...promoCodes, ...data.promo_codes.filter(code => code === 'DEMO10')])]; return send(200, { cart: cart() }) }
     if (url.pathname.includes('/line-items')) {
@@ -62,8 +94,15 @@ const server = createServer(async (req, res) => {
   requests.push(url.pathname)
   try {
     const p = url.pathname
+    if (p === '/store/shipping-options') {
+      if (mode === 'shipping-unavailable') return send(503, {})
+      return send(200, { shipping_options: mode === 'shipping-empty' ? [] : [{ id: 'ship_courier', name: 'Курьер', price_type: 'flat', amount: 250 }, { id: 'ship_express', name: 'Экспресс', price_type: 'calculated', amount: 0 }] })
+    }
     if (p === '/store/carts/cart_fixture_private') return cartCreated ? send(200, { cart: cart() }) : send(404, {})
-    if (p === '/store/customers/me') return req.headers.authorization === 'Bearer fixture-customer-token' ? send(200, { customer: { id: 'cus_fixture', email: 'fixture@example.test', first_name: 'Fixture', addresses: [] } }) : send(401, {})
+    if (p === '/store/customers/me') {
+      const customer = customers.get(req.headers.authorization?.slice(7))
+      return customer ? send(200, { customer }) : req.headers.authorization === 'Bearer fixture-customer-token' ? send(200, { customer: { id: 'cus_fixture', email: 'fixture@example.test', first_name: 'Fixture', addresses: [] } }) : send(401, {})
+    }
     if (/^\/store\/products\/[^/]+\/reviews$/.test(p)) {
       if (mode === 'reviews-unavailable') return send(503, {})
       const limit = Number(url.searchParams.get('limit') ?? 20), offset = Number(url.searchParams.get('offset') ?? 0)
@@ -101,7 +140,7 @@ const server = createServer(async (req, res) => {
         { code: 'rating', label: 'Рейтинг', type: 'range', unit: '', min: 1, max: 5 },
       ], sortOptions: ['relevance','price_asc','price_desc','newest','title_asc'] })
     }
-    if (p === '/store/regions') return send(200, { regions: [{ id: 'reg_fixture', name: 'Россия', currency_code: 'rub', countries: [] }], count: 1 })
+    if (p === '/store/regions') return send(200, { regions: [{ id: 'reg_fixture', name: 'Россия', currency_code: 'rub', countries: [{ iso_2: 'ru', display_name: 'Россия', name: 'Russia' }] }], count: 1 })
     if (p === '/store/products' && mode === 'products-empty') return send(200, { products: [], count: 0, limit: 6, offset: 0 })
     if (p === '/store/products' && mode === 'products-unavailable') return send(503, { message: 'Fixture products unavailable' })
     if (p === '/store/products') {

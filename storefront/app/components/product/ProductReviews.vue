@@ -3,6 +3,7 @@ import type { UseProductReviewsReturn } from '~/composables/useProductReviews'
 const props = defineProps<{ productId: string; reviews: UseProductReviewsReturn; page: number }>()
 const emit = defineEmits<{ page: [value: number] }>()
 const auth = useAuth()
+const route = useRoute()
 </script>
 <template>
   <section class="mt-12 space-y-6 border-t border-line pt-8" aria-labelledby="product-reviews-heading">
@@ -25,8 +26,8 @@ const auth = useAuth()
     <div class="max-w-xl space-y-4">
       <h3 class="text-lg font-semibold">Оставить отзыв</h3>
       <p v-if="auth.pending.value" role="status">Проверяем вход…</p>
-      <UiFeedback v-else-if="auth.error.value" tone="warning">Не удалось проверить вход. <UiButton variant="secondary" @click="auth.refresh()">Повторить</UiButton></UiFeedback>
-      <p v-else-if="!auth.loggedIn.value" class="text-muted">Для отправки отзыва войдите в аккаунт покупателя. Вход на витрине станет доступен позже.</p>
+      <UiFeedback v-else-if="auth.error.value && auth.error.value.statusCode !== 401" tone="warning">Не удалось проверить вход. <UiButton variant="secondary" @click="auth.refresh()">Повторить</UiButton></UiFeedback>
+      <p v-else-if="!auth.loggedIn.value" class="text-muted">Для отправки отзыва <NuxtLink :to="{ path: '/login', query: { return: route.fullPath } }" class="store-text-link">войдите в аккаунт покупателя</NuxtLink>.</p>
       <ProductReviewForm v-else :key="productId" :product-id="productId" />
     </div>
   </section>

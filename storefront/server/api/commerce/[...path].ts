@@ -156,6 +156,7 @@ export default defineEventHandler(async event => {
 			await commerceTransport(event).request('/auth/customer/emailpass/reset-password', {
 				method: 'POST',
 				body: { identifier: required('email') },
+				headers: { accept: 'text/plain' }, // Native SDK resetPassword: empty HTTP 201, not JSON.
 			})
 			return { success: true }
 		}

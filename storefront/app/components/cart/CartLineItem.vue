@@ -2,7 +2,7 @@
 import type { CartItem } from '#shared/types/private-commerce'
 import type { HttpTypes } from '@medusajs/types'
 import { cartQuantity } from '~/utils/cart-presentation'
-const props = defineProps<{ item: CartItem; product?: HttpTypes.StoreProduct; currency: string; disabled: boolean; detailsPending: boolean }>()
+const props = defineProps<{ item: CartItem; product?: HttpTypes.StoreProduct; currency: string; disabled: boolean; detailsPending: boolean; readonly?: boolean }>()
 const emit = defineEmits<{ quantity: [id: string, value: number]; remove: [id: string] }>()
 const { formatPrice } = useStore()
 const draft = ref(String(props.item.quantity))
@@ -23,15 +23,16 @@ function update() { const n = cartQuantity(draft.value); if (n !== null && n !==
         <p class="text-sm">Вариант: {{ variant.title }}</p>
         <dl class="space-y-1 text-sm text-muted"><div v-for="option in variant.options ?? []" :key="option.id" class="flex flex-wrap gap-1"><dt>{{ product.options?.find(value => value.id === option.option_id)?.title ?? 'Параметр' }}:</dt><dd>{{ option.value }}</dd></div></dl>
       </template>
+      <p v-if="readonly" class="text-sm">Количество: {{ item.quantity }}</p>
       <p class="text-sm">Цена за единицу: {{ formatPrice(item.unit_price, currency) }}</p>
       <p v-if="priceChanged" role="status" class="text-sm text-warning">Текущая цена товара отличается от цены в корзине. Здесь показан расчёт корзины магазина.</p>
       <p class="font-semibold">Стоимость позиции: {{ formatPrice(item.total, currency) }}</p>
-      <form class="flex flex-wrap items-end gap-3" @submit.prevent="update">
+      <form v-if="!readonly" class="flex flex-wrap items-end gap-3" @submit.prevent="update">
         <label class="flex flex-col gap-1 text-sm">Количество <span class="sr-only">{{ item.title }}</span><input :value="draft" type="number" min="1" step="1" inputmode="numeric" :disabled="disabled" class="min-h-11 w-24 rounded-control border border-line px-3" @input="draft = ($event.target as HTMLInputElement).value"></label>
         <UiButton variant="secondary" type="submit" :disabled="disabled || cartQuantity(draft) === null || Number(draft) === item.quantity">Обновить количество</UiButton>
         <UiButton variant="secondary" :disabled="disabled" :aria-label="`Удалить ${item.title}`" @click="emit('remove', item.id)">Удалить</UiButton>
       </form>
-      <p v-if="cartQuantity(draft) === null" role="alert" class="text-sm text-danger">Укажите целое количество от 1.</p>
+      <p v-if="!readonly && cartQuantity(draft) === null" role="alert" class="text-sm text-danger">Укажите целое количество от 1.</p>
     </div>
   </article>
 </template>

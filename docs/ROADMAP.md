@@ -263,7 +263,7 @@ Composables SEO (`useStoreSeo(entity, handle)`, `useSeoContent` (без трех
 
 **Первоначальная проверка10.3 до согласованного перезапуска (исторический срез14.12.2026).** Существующие useCatalog/useFilters, точные фасеты, цена/наличие/сортировка, категории/коллекции, выбранные фильтры, SSR SEO/canonical/noindex, responsive sidebar. Пользовательские12/24/48 и пагинация сохранены, backend/SDK не расширены.47/47 целевых тестов6файлов, SSR и браузер320–1440. Реальная выдача основной среды пока503 из-за сохраненной ошибки поискового ключа после простоя Meilisearch; общая сквозная приемка остается открытой. Подробности — [storefront.md](storefront.md).
 
-**Решение владельца14.12: оплату пока не подключать.** /checkout — информационная заглушка, кнопка отключена; нет payment/cart/complete запросов. Это не реализация checkout10.7. Подключение оплаты отложено до отдельного решения. Backend Feature Freeze, обязательная8.5 и STOP8.7 сохраняются.
+**Решение владельца14.12: оплату пока не подключать.** В10.7 реализованы контакты, адреса и доставка через существующие SDK/BFF; кнопка окончательного оформления отключена, payment/complete не вызываются.10/10 реальных изолированных Cart/Checkout integration и30/30 целевых unit/SFC прошли. Полная покупка не принята; auth повторяется на10.8. Backend Feature Freeze, обязательная8.5 и STOP8.7 сохраняются.
 
 **14.12.2026 — 10.2 Homepage & CMS реализован:** главная использует существующие hero/blocks/баннеры home-top и6товаров; безопасная HTML-проекция Markdown только в прежнем frontend Nitro endpoint. Backend/SDK не расширялись, пользовательские страницы сохранены. SSR/mobile320–1440,91целевой тест, состояния nullable content/outage проверены; финальные lint/typecheck exit0 (PROGRESS). Это не приемка всего этапа10/8.5.
 
@@ -274,11 +274,11 @@ Composables SEO (`useStoreSeo(entity, handle)`, `useSeoContent` (без трех
 | 10.1 | Architecture & UI Foundation | Фундамент реализован и проверен14.12; детали и ограничения в storefront.md; далее10.2 |
 | 10.2 | Homepage & CMS | Реализована главная14.12: CMS hero/blocks/баннеры и товары через SDK; SSR/mobile/ошибки/local+medusa fixture проверены; далее10.3 |
 | 10.3 | Catalog & Filters | Принят14.12: после согласованного restart Medusa реальная выдача200, API/SSR/mobile/фильтры/пагинация проверены |
-| 10.4 | Product Details & Reviews | Реализованы варианты/галерея/addItem/отзывы/SEO. Частичная приемка; Catalog Attributes — блокер публичного контракта, полный auth→review путь после10.8 |
+| 10.4 | Product Details & Reviews | Варианты/галерея/addItem/отзывы/SEO реализованы; auth→verified review→Admin API publish→SSR проверен14.12. Частичная приемка: Catalog Attributes — блокер публичного контракта |
 | 10.5 | Search | Реализован14.12: Header/подсказки/результаты/фильтры/URL/пагинация/noindex; целевая SSR/mobile/API приемка пройдена |
 | 10.6 | Cart | Реализован14.12: cart UI/промокоды/итоги/Header; guest и два customer проверены на реальных Medusa/BFF в изоляции, mobile/SSR приняты |
-| 10.7 | Checkout | SDK/BFF готовы; /checkout пока информационная заглушка. Оплату не подключать до отдельного решения; checkout не принят |
-| 10.8 | Authentication | SDK/BFF готовы; нужны login/register/reset, включая существующую email-ссылку |
+| 10.7 | Checkout | Контакты/адреса/доставка и серверные итоги реализованы и проверены14.12; оплата/complete STOP. Полная покупка не принята; auth на10.8 |
+| 10.8 | Authentication | Реализованы login/register/reset, Header/session/logout, protected account и профиль/адреса Checkout;20/20 real integration и33/33 unit/SFC, lint/typecheck/status, SSR/mobile14.12. Ограничения — PROGRESS.md |
 | 10.9 | Customer Account & Orders | SDK готов; нужны профиль/адреса/история/деталь/tracking/transfer |
 | 10.10 | Storefront Acceptance | Полная изолированная регрессия/E2E, SSR/SEO/a11y/mobile/build и подтвержденная production-приемка; обязательная 8.5 до выпуска |
 

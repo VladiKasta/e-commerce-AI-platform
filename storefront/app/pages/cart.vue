@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { HttpTypes } from '@medusajs/types'
+import { fetchCartProducts } from '~/utils/cart-products'
 import type { CommerceErrorData } from '#shared/types/commerce'
 import { usePublicCommerceQuery } from '~/utils/commerce-query'
 import { cartErrorMessage } from '~/utils/cart-presentation'
@@ -8,14 +8,7 @@ const commerce = useCommerce()
 await cart.refresh()
 const busy = ref(false), notice = ref(''), failure = ref(''), promo = ref('')
 useSeoContent().compose({ title: 'Корзина', path: '/cart', seo: { robotsIndex: false, robotsFollow: true } })
-const details = usePublicCommerceQuery('cart-products', () => ({ ids: [...new Set((cart.data.value?.items ?? []).map(item => item.product_id).filter((id): id is string => Boolean(id)))].sort(), region: cart.data.value?.region_id }), async ({ ids, region }, signal) => {
-  const products: HttpTypes.StoreProduct[] = []
-  for (let start = 0; start < ids.length; start += 100) {
-    const result = await commerce.products.list({ id: ids.slice(start, start + 100), limit: 100, region_id: region ?? undefined, signal })
-    products.push(...result.products)
-  }
-  return { products }
-})
+const details = usePublicCommerceQuery('cart-products', () => ({ ids: [...new Set((cart.data.value?.items ?? []).map(item => item.product_id).filter((id): id is string => Boolean(id)))].sort(), region: cart.data.value?.region_id }), ({ ids, region }, signal) => fetchCartProducts(commerce, ids, region, signal))
 await details
 const products = computed(() => new Map((details.data.value?.products ?? []).map(product => [product.id, product])))
 const disabled = computed(() => busy.value || cart.pending.value)

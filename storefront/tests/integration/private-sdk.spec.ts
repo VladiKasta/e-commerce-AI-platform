@@ -182,6 +182,11 @@ describe.skipIf(!isolated)("Isolated Nitro BFF: real Medusa, session isolation a
     const published = await commerce.reviews.list(productId, { limit: 1, offset: 0 })
     expect(published.count).toBe(1); expect(published.stats.average).toBe(5)
     expect(JSON.stringify(published)).not.toMatch(/customer_id|verified_order_id|cus_|order_|email|token/)
+    const page = await fetch(`${base}/product/${stamp}`)
+    expect(page.status).toBe(200)
+    const html = await page.text()
+    expect(html).toContain('Submitted through the secure BFF')
+    expect(html).toContain('Подтверждённая покупка')
   })
 
 })

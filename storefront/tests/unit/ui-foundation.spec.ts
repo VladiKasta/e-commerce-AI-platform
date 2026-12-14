@@ -19,6 +19,7 @@ function component(relative: string): Component {
   const exports: { default?: Component } = {}
   new Function('require', 'exports', 'useStore', js)((name: string) => {
     if (name === 'vue') return vue
+    if (name === '~/components/account/CustomerIndicator.vue') return { __esModule: true, default: vue.defineComponent({ template: '<a href="/login">Войти</a>' }) }
     if (name === '~/components/cart/CartIndicator.vue') return { __esModule: true, default: vue.defineComponent({ template: '<a href="/cart">Корзина 0</a>' }) }
     if (name === '~/components/search/SearchField.vue') return { __esModule: true, default: vue.defineComponent({ template: '<form role="search" aria-label="Поиск товаров"></form>' }) }
     if (name.startsWith('~/components/layout/') && name.endsWith('.vue')) return { __esModule: true, default: component('layout/' + name.split('/').at(-1)!.slice(0, -4)) }

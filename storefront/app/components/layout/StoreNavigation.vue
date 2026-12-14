@@ -24,7 +24,7 @@ watch(() => route.fullPath, closeDetails)
 
 <template>
   <nav ref="navigation" :aria-label="label" @keydown.esc="escape">
-    <ul class="min-w-0 gap-1" :class="stacked ? 'flex flex-col' : 'flex flex-wrap items-start'">
+    <ul class="min-w-0 gap-1" :class="stacked ? 'flex flex-col' : 'flex flex-wrap items-center'">
       <li v-for="(item, index) in items" :key="`${item.url}:${index}`" class="min-w-0">
         <details v-if="item.children?.length && !stacked" class="relative">
           <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-control px-3 py-2 text-sm text-muted hover:bg-subtle hover:text-ink">

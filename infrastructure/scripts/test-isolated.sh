@@ -52,7 +52,7 @@ if [ "${NOTIFICATION_OUTAGE_ACCEPTANCE:-false}" = true ] || [ "${NOTIFICATION_RE
   exit
 fi
 # exec uses the running Nuxt container: localhost:3000 and its cookies have the same origin.
-"${compose[@]}" exec -T -e ADMIN_EMAIL -e ADMIN_PASSWORD -e MEILISEARCH_MASTER_KEY -e PAYMENT_DEMO_WEBHOOK_SECRET storefront sh -ec '
+"${compose[@]}" exec -T -e ADMIN_EMAIL -e ADMIN_PASSWORD -e MEILISEARCH_MASTER_KEY -e PAYMENT_DEMO_WEBHOOK_SECRET -e JWT_SECRET -e NUXT_SESSION_PASSWORD storefront sh -ec '
   . /server/test-config/.env
   export NUXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY="$MEDUSA_PUBLISHABLE_KEY"
   node tests/setup/verify-demo.mjs
