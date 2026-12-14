@@ -1,1 +1,49 @@
 @import "tailwindcss";
+@source "../..";
+
+@theme {
+  --color-canvas: #fafafa;
+  --color-surface: #ffffff;
+  --color-subtle: #f5f5f5;
+  --color-ink: #171717;
+  --color-muted: #525252;
+  --color-line: #d4d4d4;
+  --color-primary: #171717;
+  --color-primary-hover: #262626;
+  --color-success: #047857;
+  --color-warning: #92400e;
+  --color-danger: #b91c1c;
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
+  --container-store: 64rem;
+}
+
+@layer base {
+  body { font-family: var(--font-sans); font-size: 1rem; line-height: 1.5; }
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  summary::-webkit-details-marker { display: none; }
+}
+
+@layer components {
+  .store-nav-link {
+    @apply flex min-h-11 items-center break-words rounded-control px-3 py-2 text-sm text-muted transition-colors hover:bg-subtle hover:text-ink;
+  }
+  .store-nav-link[aria-current="page"] { @apply bg-subtle font-semibold text-ink; }
+  .store-text-link { @apply underline decoration-line underline-offset-4 hover:text-ink; }
+  .store-skip-link {
+    @apply sr-only;
+  }
+  .store-skip-link:focus {
+    @apply fixed top-3 left-3 z-50 h-auto w-auto overflow-visible rounded-control bg-primary px-4 py-3 text-white;
+    clip: auto;
+    clip-path: none;
+    white-space: normal;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

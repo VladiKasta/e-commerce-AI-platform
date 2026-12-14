@@ -1,0 +1,53 @@
+// Real Nuxt SSR against GET-only isolated upstream, never the main store.
+import assert from 'node:assert/strict'
+const base = 'http://127.0.0.1:19306'
+const control = 'http://127.0.0.1:19096/__fixture'
+async function mode(mode) { assert.equal((await fetch(control, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode }) })).status, 200) }
+async function page(path) { const response = await fetch(base + path, { redirect: 'manual' }); return { status: response.status, text: await response.text() } }
+try {
+  await mode('normal')
+  const initial = await page('/catalog')
+  assert.equal(initial.status, 200)
+  for (const text of ['Всего товаров: 25', 'Товар Foundation', 'Размер', 'S <span class="text-muted">(3)</span>', 'Цена', 'По релевантности', '12 на странице', 'Страница 1 из 3']) assert.ok(initial.text.includes(text), text)
+  assert.equal((initial.text.match(/<article\b/g) ?? []).length, 12)
+  assert.ok(initial.text.includes('name="robots" content="index,follow"'))
+  const records = (await (await fetch(control)).json()).requests
+  assert.equal(records.filter(path => path === '/store/catalog').length, 1)
+  assert.ok(!records.some(path => /\/carts|\/customers|\/payment/.test(path)))
+  const second = await page('/catalog?page=2&limit=24&utm_source=fixture')
+  assert.equal(second.status, 200)
+  assert.ok(second.text.includes('Страница 2 из 2'))
+  assert.equal((second.text.match(/<article\b/g) ?? []).length, 1)
+  assert.ok(second.text.includes('name="robots" content="noindex,follow"'))
+  assert.ok(second.text.includes('rel="canonical" href="http://127.0.0.1:19306/catalog?limit=24&page=2"'))
+  assert.ok(second.text.includes('utm_source=fixture'))
+  const category = await page('/catalog?category=t-shirts')
+  assert.equal(category.status, 200)
+  assert.match(category.text, /<option[^>]*value="t-shirts"[^>]*selected/)
+  assert.ok(category.text.includes('<title>Категория SEO Foundation</title>'))
+  assert.ok(category.text.includes('<strong>SEO текст категории</strong>'))
+  const filtered = await page('/catalog?category=t-shirts&filter%5Bsize%5D=S&price_min=0&in_stock=false')
+  assert.equal(filtered.status, 200)
+  for (const text of ['Всего товаров: 3', 'Размер: S', 'Цена от: 0', 'Есть отсутствующие варианты', 'noindex,follow']) assert.ok(filtered.text.includes(text), text)
+  assert.ok(!filtered.text.includes('<strong>SEO текст категории</strong>'))
+  const invalid = await page('/catalog?limit=13&page=2&filter%5Bsize%5D=S')
+  assert.equal(invalid.status, 302)
+  await mode('catalog-empty')
+  const empty = await page('/catalog')
+  assert.equal(empty.status, 200)
+  assert.ok(empty.text.includes('Товары не найдены'))
+  await mode('catalog-unavailable')
+  const failed = await page('/catalog')
+  assert.equal(failed.status, 503)
+  assert.ok(failed.text.includes('Не удалось загрузить каталог'))
+  assert.ok(!failed.text.includes('Товары не найдены'))
+  await mode('normal')
+  const checkout = await page('/checkout')
+  assert.equal(checkout.status, 200)
+  assert.ok(checkout.text.includes('Оплата пока не подключена'))
+  const paymentButton = checkout.text.match(/<button\b[^>]*>[\s\S]*?<\/button>/g)?.find(button => button.includes('Оплата недоступна'))
+  assert.ok(paymentButton, 'Payment placeholder button must be rendered')
+  assert.match(paymentButton, /<button[^>]*\sdisabled(?:\s|>)/)
+  assert.ok(!(await (await fetch(control)).json()).requests.some(path => /\/carts|\/payment|\/orders/.test(path)))
+  console.log('PASS catalog SSR: exact backend totals/facets, 12/24/48 pagination, deep link, preserved query, category SEO, canonical/noindex, normalization, empty vs503, payment stub without commerce mutations')
+} finally { await mode('normal') }

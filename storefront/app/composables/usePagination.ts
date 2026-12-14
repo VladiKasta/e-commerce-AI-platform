@@ -21,7 +21,10 @@ export function usePagination(
 		route ? positiveInteger(first(route.query.page), 1) : localPage.value
 	)
 	const limit = computed(() =>
-		Math.min(options.maxLimit ?? Number.MAX_SAFE_INTEGER, route ? positiveInteger(first(route.query.limit), localLimit.value) : localLimit.value)
+		Math.min(
+			options.maxLimit ?? Number.MAX_SAFE_INTEGER,
+			route ? positiveInteger(first(route.query.limit), localLimit.value) : localLimit.value
+		)
 	)
 	const offset = computed(() => (page.value - 1) * limit.value)
 	const totalPages = computed(() =>

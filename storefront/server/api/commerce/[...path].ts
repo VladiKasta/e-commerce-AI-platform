@@ -43,7 +43,7 @@ export default defineEventHandler(async event => {
 			await transport.get<HttpTypes.StoreCartResponse>(
 				`/store/carts/${encodeURIComponent(cartId())}`,
 				{
-					query: { fields: '+payment_collection,*payment_collection.payment_sessions' },
+					query: { fields: '+payment_collection,*payment_collection.payment_sessions,+items.subtotal,+items.total' },
 				}
 			)
 		).cart

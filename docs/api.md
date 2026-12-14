@@ -1,5 +1,11 @@
 # Справочник API
 
+### Уточнения контрактов 14.12.2026 — Cart и граница выдачи
+
+Существующие GET /store/catalog и GET /store/search дополнены `pagination.accessibleTotal`: число товаров, доступных для постраничного просмотра, ограниченное настройкой maxTotalHits определения индекса и существующим maxOffset API. `total` сохраняет точное полное количество совпадений; `hasMore` сравнивается с доступным окном и false для пустого окна. SDK mirror допускает отсутствие нового поля для совместимости со старым backend, тогда frontend использует прежний total. Новых методов/endpoint нет. При total11100/maxTotalHits5000 страницы для limit12/24/48 заканчиваются на417/209/105; последняя содержит8товаров. Сам maxTotalHits и индекс не изменены. offset>10000 по-прежнему400 invalid_query; это ограничение запроса не отменяется.
+
+Существующая CartView/CartItem BFF-проекция не расширена. Внутренний GET /store/carts/:id теперь явно запрашивает +items.subtotal,+items.total: ранее эти уже объявленные поля могли возвращаться null. Итоги передаются от Medusa, не вычисляются Nitro/браузером. Отдельная скидка позиции в CartItem отсутствует, UI показывает только общую discount_total корзины. Дополнительные handle/название варианта/опции читаются пакетно публичным Products API, не добавляются в приватный DTO. HttpOnly/Origin/JSON/private-no-store/Vary Cookie остаются прежними.
+
 Актуально для **Medusa v2.23.0** (зафиксирована в `backend/package.json`) и **Commerce Client** витрины (этап 2).
 
 Перечислены только маршруты, которые **реально используются или проверены** на текущем этапе. Документ расширяется после реализации каждого модуля — актуальная документация API является критерием приемки этапа.
@@ -2695,3 +2701,7 @@ Opt-in host runner, native Admin user authentication plus BACKUP_ADMIN_USER_IDS 
 Новых HTTP-маршрутов нет. Native `POST /auth/user/emailpass/reset-password` принимает `{identifier: email}`, возвращает201 (включая неизвестный email), событие auth.password_reset/user теперь доставляется SMTP. Native `POST /auth/user/emailpass/update` с Bearer reset JWT принимает `{password}`, после успешного расходования повтор401. UI: `/app/reset-password?token=…`. Access JWT активного пользователя после смены пароля действует до TTL.
 
 Проектный middleware `/admin/{*splat}` после native authenticate проверяет существование User для actor_type=user/actor_id: удаленный user401, отказ User service503. Invite identities без actor_id и native API-key auth передаются штатной цепочке. Доступ без credentials по-прежнему определяется штатными middleware маршрута. Токены в query/referrer HTTP-журналов редактируются; входящий API-запрос не изменяется.
+
+### Homepage presentation — этап10.2
+
+Существующий GET /api/content/home сохраняет ответ {home: HomeContent | null}. Для blocks с type=text Nitro дополнительно материализует bodyHtml существующим server-only renderMarkdown; text остается исходным Markdown. Для null home возвращается null, порядок/типы остальных блоков и ContentSource local/medusa не меняются. bodyHtml — необязательная frontend-проекция для HomeBlocks, не новый backend endpoint, метод или бизнес-модель SDK. HTML из исходного контента напрямую не выводится. Публикация/расписание баннеров остаются ответственностью существующего ContentSource. Проверки реализации фиксируются в PROGRESS после выполнения.

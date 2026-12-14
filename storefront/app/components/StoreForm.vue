@@ -9,6 +9,7 @@ import { privateError, useIdentityRevision } from '~/utils/private-commerce'
 const props = withDefaults(defineProps<{ slug: string; submitLabel?: string }>(), {
 	submitLabel: 'Отправить',
 })
+
 const emit = defineEmits<{
 	success: [result: FormSubmissionResult]
 	error: [error: CommerceErrorData]

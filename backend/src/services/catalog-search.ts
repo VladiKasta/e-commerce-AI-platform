@@ -1,3 +1,4 @@
+import { catalogPagination } from '../utils/catalog-pagination'
 import type {
   MedusaContainer,
   Logger,
@@ -969,12 +970,8 @@ export class CatalogSearchService {
 
     return {
       products,
-      pagination: {
-        total,
-        limit: query.limit ?? CATALOG_LIMITS.defaultLimit,
-        offset: query.offset ?? 0,
-        hasMore: (query.offset ?? 0) + products.length < total,
-      },
+      pagination: catalogPagination(total, query.limit ?? CATALOG_LIMITS.defaultLimit, query.offset ?? 0, products.length,
+        (index.settings.provider_options?.meilisearch as { pagination?: { maxTotalHits?: number } } | undefined)?.pagination?.maxTotalHits),
       facets,
       sortOptions: [...CATALOG_SORT_OPTIONS],
     }

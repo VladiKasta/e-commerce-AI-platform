@@ -38,7 +38,7 @@ export interface OptionsFacet {
 export interface RangeFacet { code: string; label: string; type: "range"; unit: string; min: number; max: number }
 export interface BooleanFacet { code: string; label: string; type: "boolean"; options: FacetOption[] }
 export type CatalogFacet = OptionsFacet | RangeFacet | BooleanFacet
-export interface CatalogPagination { total: number; limit: number; offset: number; hasMore: boolean }
+export interface CatalogPagination { total: number; accessibleTotal?: number; limit: number; offset: number; hasMore: boolean }
 export interface CatalogResponse {
   products: CatalogProduct[]
   pagination: CatalogPagination

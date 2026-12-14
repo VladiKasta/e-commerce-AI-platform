@@ -1,6 +1,7 @@
 import { getContentSource } from "../../utils/content/resolve-content-source"
 import { ContentSourceError } from "../../utils/content/content-source"
 import { renderMarkdown } from "../../utils/markdown/render-markdown"
+import { renderHomeContent } from "../../utils/markdown/render-home"
 
 /** Read-only transport over the existing ContentSource; no second content cache. */
 export default defineEventHandler(async event => {
@@ -24,7 +25,7 @@ export default defineEventHandler(async event => {
     if (path[0] === "news" && path.length === 1) return await source.listNews({ ...params, category: string("category") })
     if (path.length === 1 && path[0] === "news-categories") return { categories: await source.listNewsCategories() }
     if (path.length === 1 && path[0] === "banners") return { banners: await source.getBanners({ placement: string("placement") }) }
-    if (path.length === 1 && path[0] === "home") return { home: await source.getHomeContent() }
+    if (path.length === 1 && path[0] === "home") return { home: renderHomeContent(await source.getHomeContent()) }
     if (path.length === 1 && path[0] === "site-settings") return { settings: await source.getSiteSettings() }
     if (path.length === 2 && path[0] === "navigation" && (path[1] === "header" || path[1] === "footer")) return { navigation: await source.getNavigation(path[1]) }
     throw createError({ statusCode: 404 })

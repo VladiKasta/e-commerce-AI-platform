@@ -186,3 +186,5 @@ GET /store/catalog?category=t-shirts&filter[brand]=urban-basic&in_stock=true&pri
 Композаблы витрины Nuxt (этап 9) построятся поверх тех же маршрутов; типизированные контракты ответов — `backend/src/types/catalog.ts` (зеркало для витрины — `storefront/shared/types/catalog.ts`).
 
 Переход между версиями: native definition_hash активной ready-версии читается тем же служебным SQL вместе с physical_name и кешируется существующие 30с. До совпадения с загруженным определением сохраняется product_id facet-query (прежнее поведение), после reindex включается primary_key. Индексы и настройки не изменяются во время GET. Это необходимо для dev bind mount и безопасной поэтапной активации, не отдельный feature flag или новая инфраструктура.
+
+Уточнение14.12.2026: точный pagination.total и facet counts не ограничиваются числом страниц. Новое optional accessibleTotal задает окно постраничного просмотра с учетом существующего maxTotalHits и maxOffset; frontend сохраняет полный count и показывает ограничение, а страницы считает по доступному окну. Подробности — search.md и storefront.md. Семантика фильтров/привязок характеристик не менялась.

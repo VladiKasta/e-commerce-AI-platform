@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import type { HttpTypes } from "@medusajs/types"
 
 defineProps<{
-  product: HttpTypes.StoreProduct
+  product: { title: string; handle?: string | null; thumbnail?: string | null; images?: { url: string }[] | null }
   priceText: string
 }>()
 </script>

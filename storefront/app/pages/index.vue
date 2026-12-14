@@ -1,121 +1,60 @@
 <script setup lang="ts">
-import type { CommerceErrorData } from '#shared/types/commerce'
 import type { HttpTypes } from '@medusajs/types'
+import HomeHero from '~/components/content/HomeHero.vue'
+import HomeBlocks from '~/components/content/HomeBlocks.vue'
 
-const { storeName, region, currency, regionId, formatPrice, error: storeError } = useStore()
+const { storeName, currency, formatPrice, error: storeError } = useStore()
+const home = useHomeContent()
+const banners = useBanners({ placement: 'home-top' })
+const products = useProducts({ limit: 6, order: '-created_at' })
+await Promise.all([home, banners, products])
 
-const commerce = useCommerce()
-
-useHead({ title: 'Главная' })
-
-console.log(
-	await commerce.products.list({
-		category_id: 'pcat_01M87JXH52XRX3DV0D5SWRZR25',
-	})
-)
-
-const HOME_PRODUCTS_LIMIT = 6
-
-// Товары для главной: один запрос при SSR, результат передается в
-// payload и не повторяется после hydration.
-const { data: productsData, error: productsError } = await useAsyncData(
-	'home-products',
-	() =>
-		commerce.products.list({
-			limit: HOME_PRODUCTS_LIMIT,
-			order: '-created_at',
-			region_id: regionId.value ?? undefined,
-		}),
-	{ watch: [regionId] }
-)
-
-const products = computed<HttpTypes.StoreProduct[]>(() => productsData.value?.products ?? [])
-
-const productsErrorData = computed<CommerceErrorData | null>(() => {
-	const error = productsError.value
-	if (!error) return null
-	return {
-		message: error.message,
-		statusCode: 'statusCode' in error ? error.statusCode : undefined,
-	}
-})
+// A source outage is not an unpublished/empty homepage or an indexable success.
+if (home.error.value) throw createError({ statusCode: 503, statusMessage: 'Homepage content unavailable' })
+useSeoContent().compose({ title: 'Главная', path: '/' })
 
 function priceText(product: HttpTypes.StoreProduct): string {
-	return getProductPriceText(product, formatPrice, currency.value)
+  return getProductPriceText(product, formatPrice, currency.value)
 }
 </script>
 
 <template>
-	<main class="mx-auto w-full max-w-5xl flex-1 px-4 py-10">
-		<header class="mb-10">
-			<h1 class="text-3xl font-bold tracking-tight sm:text-4xl">
-				{{ storeName }}
-			</h1>
-			<p class="mt-2 text-neutral-600">
-				Демонстрация eCommerce Starter Kit: данные получены из Medusa Store API через типизированный
-				Commerce Client (SSR).
-			</p>
+  <main class="w-full flex-1 py-8 sm:py-10">
+    <UiContainer class="space-y-10">
+      <HomeHero :hero="home.data.value?.home?.hero" :fallback-title="storeName" />
+      <UiFeedback v-if="home.error.value" tone="error">
+        Не удалось обновить содержимое главной.
+        <UiButton variant="secondary" :pending="home.pending.value" class="mt-2" @click="home.refresh()">Повторить</UiButton>
+      </UiFeedback>
+      <UiFeedback v-if="storeError" tone="warning">Не удалось загрузить регион магазина. Доступность и цены товаров могут быть недоступны.</UiFeedback>
 
-			<div class="mt-4 flex flex-wrap items-center gap-2 text-sm">
-				<span
-					class="inline-flex items-center gap-2 rounded-full border px-3 py-1 font-medium"
-					:class="
-						region
-							? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-							: 'border-amber-200 bg-amber-50 text-amber-700'
-					"
-				>
-					<span
-						class="h-2 w-2 rounded-full"
-						:class="region ? 'bg-emerald-500' : 'bg-amber-500'"
-					/>
-					{{
-						region ? `Регион: ${region.name} (${currency.toUpperCase()})` : 'Регионы не загружены'
-					}}
-				</span>
-				<NuxtLink
-					to="/catalog"
-					class="rounded-full border border-neutral-300 px-3 py-1 font-medium text-neutral-700 transition hover:border-neutral-500"
-				>
-					Открыть каталог →
-				</NuxtLink>
-			</div>
-		</header>
+      <section v-if="banners.data.value?.banners.length || banners.error.value" aria-label="Предложения магазина" class="space-y-4">
+        <UiFeedback v-if="banners.error.value" tone="warning">
+          Предложения временно недоступны.
+          <UiButton variant="secondary" :pending="banners.pending.value" class="mt-2" @click="banners.refresh()">Повторить</UiButton>
+        </UiFeedback>
+        <ContentBanner v-for="banner in banners.data.value?.banners ?? []" :key="banner.slug" :banner="banner" />
+      </section>
 
-		<div
-			v-if="storeError"
-			class="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
-		>
-			<p class="font-medium">Не удалось загрузить регионы магазина.</p>
-			<p class="mt-1 opacity-80">{{ storeError.message }}</p>
-		</div>
-
-		<div
-			v-if="productsErrorData"
-			class="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
-		>
-			<p class="font-medium">Не удалось загрузить товары из Medusa Store API.</p>
-			<p class="mt-1 opacity-80">{{ productsErrorData.message }}</p>
-		</div>
-
-		<div
-			v-else-if="products.length === 0"
-			class="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700"
-		>
-			Товары не найдены. Проверьте, что seed-скрипт выполнен (`make seed`) и publishable API key
-			связан с каналом продаж.
-		</div>
-
-		<section
-			v-else
-			class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
-		>
-			<ProductCard
-				v-for="product in products"
-				:key="product.id"
-				:product="product"
-				:price-text="priceText(product)"
-			/>
-		</section>
-	</main>
+      <section aria-labelledby="home-products-title" class="space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="home-products-title" class="text-2xl font-semibold">Новые товары</h2>
+          <NuxtLink to="/catalog" class="store-text-link inline-flex min-h-11 items-center">Все товары →</NuxtLink>
+        </div>
+        <UiFeedback v-if="products.error.value" tone="error">
+          Не удалось загрузить товары.
+          <UiButton variant="secondary" :pending="products.pending.value" class="mt-2" @click="products.refresh()">Повторить</UiButton>
+        </UiFeedback>
+        <div v-else-if="products.pending.value && !products.data.value" class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">
+          <p role="status" class="sr-only">Загрузка товаров…</p>
+          <div v-for="n in 6" :key="n" class="animate-pulse rounded-card border border-line bg-surface p-4"><div class="aspect-square bg-subtle" /><div class="mt-4 h-4 w-2/3 rounded bg-subtle" /></div>
+        </div>
+        <p v-else-if="!products.data.value?.products.length" class="text-muted">Товары пока не добавлены.</p>
+        <div v-else class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3" :aria-busy="products.pending.value || undefined">
+          <ProductCard v-for="product in products.data.value.products" :key="product.id" :product="product" :price-text="priceText(product)" />
+        </div>
+      </section>
+      <HomeBlocks :blocks="home.data.value?.home?.blocks ?? []" />
+    </UiContainer>
+  </main>
 </template>

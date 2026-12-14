@@ -112,6 +112,8 @@ export type CatalogFacet = OptionsFacet | RangeFacet | BooleanFacet
 export type CatalogPagination = {
   /** Точное число уникальных товаров по запросу (не вариантов). */
   total: number
+  /** Reachable result window; total remains the full exact match count. */
+  accessibleTotal?: number
   limit: number
   offset: number
   hasMore: boolean

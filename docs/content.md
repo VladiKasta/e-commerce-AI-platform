@@ -453,3 +453,9 @@ const content = await useContent().getPage('delivery')
 ![Опубликованная новость](screenshots/cms-integration/news.jpg)
 
 ![CMS-страница с зарегистрированной формой и динамическим title](screenshots/cms-integration/page-form.jpg)
+
+### Главная витрины — 10.2
+
+Nuxt '/' отображает существующие CMS hero, blocks(text/image/link), опубликованные/активные баннеры размещения home-top и6новых товаров через готовые composables. Источник local/medusa выбирается прежней конфигурацией. Новых моделей/полей Admin нет; формы остаются зарегистрированными ссылками на pages/news, HomeContent ими не расширяется.
+
+Frontend GET /api/content/home добавляет text blocks.bodyHtml существующим renderMarkdown, сохраняя исходный blocks.text. Этот derived HTML используется только HomeBlocks/ContentMarkdown; типы SDK и backend Store API не менялись. Hero задает H1, для текста блоков рекомендуется ## и ниже. Индивидуальный Home SEO не придумывается: глобальные настройки/канонический '/' через useSeoContent. Без rebuild применяются изменения данных существующего источника; outage основной CMS —503, отсутствие home — безопасная базовая главная. Подробности и приемка — storefront.md/PROGRESS.md.
