@@ -450,6 +450,7 @@ describe("некорректные файлы: предсказуемый про
   it("служебные файлы с префиксом _ и чужие расширения игнорируются", async () => {
     const base = await writeTree({
       "pages/valid.md": pageFile({ slug: "valid" }),
+      "pages/._valid.md": "\u0000AppleDouble",
       "pages/_notes.md": pageFile({ slug: "notes" }),
       "pages/readme.txt": "не markdown",
     })

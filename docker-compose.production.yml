@@ -1,0 +1,181 @@
+# Standalone deployment. Never merge this file with the development Compose.
+name: starter-production
+
+x-api: &api
+  image: starter85-api:${RELEASE_ID:?set a unique RELEASE_ID}
+  restart: unless-stopped
+  stop_grace_period: 90s
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+    meilisearch: {condition: service_healthy}
+  volumes:
+    - ./backend/static:/server/backend/static
+    - ./backend/private:/server/backend/private
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9000/health"]
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 60s
+  environment: &backend
+    NODE_ENV: production
+    PORT: "9000"
+    DATABASE_URL: postgres://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:?}
+    REDIS_URL: redis://redis:6379
+    JWT_SECRET: ${JWT_SECRET:?}
+    COOKIE_SECRET: ${COOKIE_SECRET:?}
+    STORE_CORS: ${NUXT_PUBLIC_SITE_URL:?}
+    ADMIN_CORS: ${MEDUSA_PUBLIC_URL:?}
+    AUTH_CORS: ${NUXT_PUBLIC_SITE_URL:?},${MEDUSA_PUBLIC_URL:?}
+    AUTH_RATE_LIMIT_TRUST_PROXY: "true"
+    NUXT_PUBLIC_SITE_URL: ${NUXT_PUBLIC_SITE_URL:?}
+    MEDUSA_PUBLIC_URL: ${MEDUSA_PUBLIC_URL:?}
+    STORE_NAME: ${STORE_NAME:?}
+    STORE_CURRENCY: ${STORE_CURRENCY:?}
+    STORE_LOCALE: ${STORE_LOCALE:?}
+    FILE_PRIVATE_DIR: /server/backend/private
+    MEILISEARCH_HOST: http://meilisearch:7700
+    MEILISEARCH_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:?}
+    MEILISEARCH_INDEX_PREFIX: ${MEILISEARCH_INDEX_PREFIX:-store}
+    MEILISEARCH_SYNONYMS: ${MEILISEARCH_SYNONYMS:-}
+    MEILISEARCH_STOP_WORDS: ${MEILISEARCH_STOP_WORDS:-}
+    SEARCH_RECONCILE_CRON: ${SEARCH_RECONCILE_CRON:-0 * * * *}
+    URL_REDIRECTS_ENABLED: ${URL_REDIRECTS_ENABLED:-false}
+    SEED_DEMO_DATA: "false"
+    NOTIFICATION_ENABLED: ${NOTIFICATION_ENABLED:-false}
+    NOTIFICATION_RETENTION_ENABLED: "false"
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-465}
+    SMTP_SECURE: "true"
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+    SMTP_FROM_NAME: ${SMTP_FROM_NAME:-}
+    SMTP_CONNECTION_TIMEOUT_MS: ${SMTP_CONNECTION_TIMEOUT_MS:-10000}
+    SMTP_GREETING_TIMEOUT_MS: ${SMTP_GREETING_TIMEOUT_MS:-10000}
+    SMTP_SOCKET_TIMEOUT_MS: ${SMTP_SOCKET_TIMEOUT_MS:-30000}
+    NOTIFICATION_RETRY_MAX_ATTEMPTS: ${NOTIFICATION_RETRY_MAX_ATTEMPTS:-3}
+    NOTIFICATION_RETRY_CRON: ${NOTIFICATION_RETRY_CRON:-*/5 * * * *}
+
+services:
+  postgres:
+    image: postgres:17.12-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:8.8.4-alpine@sha256:1273af45b299d2b8b60d0e400d90aa6c2c5b1794f01d6a7ca60ff3ba6e65efb5
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction"]
+    stop_grace_period: 60s
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.58.0@sha256:cee0d2e31191594ff8e1651eb144aabd95b389a0bc3532327ecfb9ed91dffe7e
+    restart: unless-stopped
+    environment:
+      MEILI_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:?}
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+    volumes:
+      - meili_data:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7700/health | grep -q available"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  medusa:
+    <<: *api
+    build:
+      context: .
+      dockerfile: infrastructure/production/Dockerfile
+      target: api
+    environment:
+      <<: *backend
+      MEDUSA_WORKER_MODE: server
+
+  worker:
+    <<: *api
+    environment:
+      <<: *backend
+      MEDUSA_WORKER_MODE: worker
+
+  storefront:
+    image: starter85-web:${RELEASE_ID:?}
+    build:
+      context: .
+      dockerfile: infrastructure/production/Dockerfile
+      target: web
+    restart: unless-stopped
+    depends_on:
+      medusa: {condition: service_healthy}
+    environment:
+      NODE_ENV: production
+      NUXT_SESSION_PASSWORD: ${NUXT_SESSION_PASSWORD:?}
+      NUXT_URL_REDIRECTS_ENABLED: ${URL_REDIRECTS_ENABLED:-false}
+      NUXT_CONTENT_SOURCE: ${CONTENT_SOURCE:-medusa}
+      NUXT_MEDUSA_URL: http://medusa:9000
+      NUXT_PUBLIC_MEDUSA_URL: ${MEDUSA_PUBLIC_URL:?}
+      NUXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY: ${MEDUSA_PUBLISHABLE_KEY:-}
+      NUXT_PUBLIC_SITE_URL: ${NUXT_PUBLIC_SITE_URL:?}
+      NUXT_PUBLIC_STORE_NAME: ${STORE_NAME:?}
+      NUXT_PUBLIC_STORE_LOCALE: ${STORE_LOCALE:?}
+      NUXT_PUBLIC_STORE_CURRENCY: ${STORE_CURRENCY:?}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  proxy:
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    restart: unless-stopped
+    depends_on:
+      medusa: {condition: service_healthy}
+      storefront: {condition: service_healthy}
+    ports: ["80:80", "443:443"]
+    environment:
+      SHOP: ${NUXT_PUBLIC_SITE_URL:?}
+      API: ${MEDUSA_PUBLIC_URL:?}
+    volumes:
+      - ./infrastructure/production/nginx.conf.template:/etc/nginx/site.template:ro
+      - ./tls:/etc/nginx/tls:ro
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        for url in "$$SHOP" "$$API"; do
+          echo "$$url" | grep -Eq '^https://[a-z0-9][a-z0-9.-]*[a-z0-9]$$' || exit 1
+        done
+        test "$$SHOP" != "$$API"
+        export SHOP=$${SHOP#https://} API=$${API#https://}
+        envsubst '$$SHOP $$API' </etc/nginx/site.template >/etc/nginx/conf.d/default.conf
+        exec nginx -g 'daemon off;'
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  postgres_data:
+  redis_data:
+  meili_data:

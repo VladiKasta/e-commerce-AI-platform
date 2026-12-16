@@ -33,3 +33,7 @@ coverage
 
 # Local resumable installer metadata (never credentials)
 .starter-install*
+
+tls
+backend/static
+backend/private

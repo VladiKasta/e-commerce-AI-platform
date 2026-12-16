@@ -1,3 +1,4 @@
+import { categoryPath, categoryPositions } from "../utils/category-attributes"
 import { catalogPagination } from '../utils/catalog-pagination'
 import type {
   MedusaContainer,
@@ -323,10 +324,10 @@ export class CatalogSearchService {
     const query = this.container.resolve(ContainerRegistrationKeys.QUERY)
     const { data } = await query.graph({
       entity: "product_category",
-      fields: ["id", "handle"],
+      fields: ["id", "mpath"],
       filters: { handle: categoryHandle },
     } as Parameters<typeof query.graph>[0])
-    const category = (data as Array<{ id: string; handle: string }>)[0]
+    const category = (data as Array<{ id: string; mpath: string }>)[0]
     if (!category) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
@@ -337,24 +338,20 @@ export class CatalogSearchService {
     const attributeService = this.container.resolve<CatalogAttributeModuleService>(
       "catalog_attributes"
     )
+    const path = categoryPath(category)
     const bindings = await attributeService.listCategoryAttributes({
-      category_id: category.id,
+      category_id: path,
     } as Parameters<typeof attributeService.listCategoryAttributes>[0])
-
-    if (!bindings.length) {
+    const positions = categoryPositions(path, bindings)
+    if (!positions.size) {
       return attributes
     }
 
-    const scopedIds = new Set(bindings.map((binding) => binding.attribute_id))
     return attributes
-      .filter((attribute) => scopedIds.has(attribute.id))
-      .sort((a, b) => {
-        const positionA =
-          bindings.find((binding) => binding.attribute_id === a.id)?.position ?? a.position
-        const positionB =
-          bindings.find((binding) => binding.attribute_id === b.id)?.position ?? b.position
-        return positionA - positionB
-      })
+      .filter((attribute) => positions.has(attribute.id))
+      .sort((a, b) =>
+        (positions.get(a.id) ?? a.position) - (positions.get(b.id) ?? b.position)
+      )
   }
 
   /** Разбирает и валидирует query-параметры запроса каталога. */

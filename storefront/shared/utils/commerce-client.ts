@@ -210,9 +210,10 @@ export function createCommerceClient(options: CommerceClientOptions): CommerceCl
 
 		collections: {
 			list: (params: CommerceCollectionListParams = {}) => {
-				const { init, timeoutMs, query } = splitTransportOptions(params)
+				const { has_products, ...rest } = params
+				const { init, timeoutMs, query } = splitTransportOptions(rest)
 				return request<HttpTypes.StoreCollectionListResponse>(
-					'/store/collections',
+					has_products ? '/store/available-collections' : '/store/collections',
 					{ ...init, query },
 					timeoutMs
 				)

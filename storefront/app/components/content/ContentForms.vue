@@ -1,7 +1,5 @@
 <script setup lang="ts">
-const props = defineProps<{ slugs?: string[] }>()
-
-console.log(props.slugs)
+defineProps<{ slugs?: string[] }>()
 </script>
 <template>
 	<div

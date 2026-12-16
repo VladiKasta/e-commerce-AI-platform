@@ -1,0 +1,73 @@
+{
+  "revision": "3a1e091a9f11156491573c2a314774405e1b9899",
+  "dirty": true,
+  "packageManager": "pnpm@12.23.0",
+  "medusa": "2.23.0",
+  "nuxt": "4.7.0",
+  "base": "node:24.22.3-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5",
+  "sums": {
+    "package.json": "f516288131cc5828fa9a64a54dae4e8a28e9eb74ab9698fde3175dd90bf54212",
+    "backend/package.json": "613f334d4784431825b9c067ed64f3dc80e7996afdc20615c7392e3b0d5f64e6",
+    "storefront/package.json": "7c9b1ce73c0d8305b19101e3975edc9d8638ff40de989930b994fbcf8dbbd943",
+    "pnpm-workspace.yaml": "d3e9704aa3893eaba1aea6275e669d1d0cc1251ee779079b617a0ca846f1d60c",
+    "pnpm-lock.yaml": "aa3c8fb9c04ab94ca8fbaacd8f2863471ef88353e797f906fcc03d90ad8fbad1",
+    ".env.example": "3d12af621be2b91709dfcee966e29baa2bf0e7ace6e5039b0d120f2bd4b4e270",
+    "docker-compose.production.yml": "93060861b9faeb3f91fb90449e1b28e6da31b8157e84094f596b20c5f0e0ca5b",
+    "infrastructure/production/Dockerfile": "795eb60bf5ff24177bcb03110eaac228716017da6bc465ac1271be836bc30ec1",
+    "infrastructure/production/Dockerfile.dockerignore": "bbc0d34db7be0e1de2866c43e82632aa7b572ab917bdc3a0f4282e7404058fc5",
+    "infrastructure/production/nginx.conf.template": "944a7c9a824a126b37e371f6e411671292b2575dae62f66047d965584be4b713"
+  },
+  "deployedCompose": "446922a3458b33c130aed7d793f40c9bea57ceadc07edc3fd9ab0eaf0984a354",
+  "images": {
+    "medusa": {
+      "ref": "starter85-api:check",
+      "digest": "sha256:2318c37f635e3c817814accd0604ad1325e9db7d5691575c101bc6b45116bbb5",
+      "platform": "linux/arm64"
+    },
+    "worker": {
+      "ref": "starter85-api:check",
+      "digest": "sha256:2318c37f635e3c817814accd0604ad1325e9db7d5691575c101bc6b45116bbb5",
+      "platform": "linux/arm64"
+    },
+    "storefront": {
+      "ref": "starter85-web:check",
+      "digest": "sha256:95735a4a2732be039fe82b24ce89247ac685be9025129f9b4806eab452d01f7d",
+      "platform": "linux/arm64"
+    },
+    "proxy": {
+      "ref": "nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce",
+      "digest": "sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce",
+      "platform": "linux/arm64"
+    },
+    "postgres": {
+      "ref": "postgres:17.12-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0",
+      "digest": "sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0",
+      "platform": "linux/arm64"
+    },
+    "redis": {
+      "ref": "redis:8.8.4-alpine@sha256:1273af45b299d2b8b60d0e400d90aa6c2c5b1794f01d6a7ca60ff3ba6e65efb5",
+      "digest": "sha256:1273af45b299d2b8b60d0e400d90aa6c2c5b1794f01d6a7ca60ff3ba6e65efb5",
+      "platform": "linux/arm64"
+    },
+    "meilisearch": {
+      "ref": "getmeili/meilisearch:v1.58.0@sha256:cee0d2e31191594ff8e1651eb144aabd95b389a0bc3532327ecfb9ed91dffe7e",
+      "digest": "sha256:cee0d2e31191594ff8e1651eb144aabd95b389a0bc3532327ecfb9ed91dffe7e",
+      "platform": "linux/arm64"
+    }
+  },
+  "migrations": {
+    "mikro_orm_migrations": {
+      "count": 197,
+      "sha256": "11373171f4e741cc04e7b749be9e6f08f92d26ac0a18160fd00678ba3f33118d"
+    },
+    "link_module_migrations": {
+      "count": 20,
+      "sha256": "7bc01347b11c1c70da6d42edbf838e6669a7f2d10f9a3e30766c6eea14f6bc6c"
+    },
+    "script_migrations": {
+      "count": 6,
+      "sha256": "be536668fbf4b2b8a646f0c41ed85f6f44357a9cfd6c012b2bd108d2028d2593"
+    }
+  },
+  "backupSha256": "ad25253d0b50145f5f7309d1235687dd2d03d8ee8d9075959a67d7f45c29fabd"
+}

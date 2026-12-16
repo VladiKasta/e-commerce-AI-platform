@@ -1,5 +1,22 @@
 # Переменные окружения
 
+## Отдельная поставка VPS
+
+Для [production Compose](production.md) корневой .env принадлежит отдельному каталогу поставки. Не копировать dev-файл целиком. Внешние переменные shell имеют приоритет при интерполяции, поэтому использовать чистое окружение и docker compose config -q без вывода секретов.
+
+| Параметр | Требование |
+| --- | --- |
+| RELEASE_ID | Обязательная только в production непубличная служебная метка образов API и web. Без секретов, уникальная, например git SHA с номером сборки. |
+| COMPOSE_PROJECT_NAME | Стабильное уникальное имя Compose для изоляции сети и volumes, по умолчанию starter-production. |
+| MEDUSA_PUBLIC_URL, NUXT_PUBLIC_SITE_URL | Два разных HTTPS origin с DNS-именами в нижнем регистре без порта, пути и завершающего слеша. Определяют host, CORS и ссылки. Внутренние порты Medusa и Nitro фиксированы на 9000 и 3000. |
+| STORE_NAME, STORE_CURRENCY, STORE_LOCALE, CONTENT_SOURCE | Имя магазина, валюта и локаль обязательны. Для проверенной установки rub, ru-RU, local. Для medusa отдельно проверить опубликованный CMS. |
+| POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD | Непустые. Для имени БД и логина использовать простые SQL-идентификаторы, пароль генерировать как случайный hex без URL-разделителей. |
+| JWT_SECRET, COOKIE_SECRET, NUXT_SESSION_PASSWORD, MEILISEARCH_MASTER_KEY | Независимые случайные значения, например по 32 байта в hex. При восстановлении осознанно сохранить либо заменить с учётом сессий и доступа к индексу. |
+| MEDUSA_PUBLISHABLE_KEY | Публичный ключ из seed либо соответствующий восстанавливаемой БД. Нужен до запуска web. |
+| SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM_EMAIL | До согласования SMTP_HOST пуст, NOTIFICATION_ENABLED=false. Для реального запуска нужен подтверждённый отправитель, обе части auth и implicit TLS, обычно 465. SMTP_SECURE закреплён в Compose. Убрать dev-значения mailpit и 1025. |
+
+Production фиксирует NODE_ENV=production, MEDUSA_WORKER_MODE отдельно server/worker, SEED_DEMO_DATA=false, retention выключен, доверие к proxy включено только внутри изолированной сети. У ADMIN_PASSWORD нет роли в поставке. TLS-ключ хранится в закрытом каталоге tls отдельно от build context.
+
 Инфраструктурная конфигурация — корневой `.env` (шаблон: `.env.example`). Compose подставляет значения в контейнеры; каждый сервис получает только нужные ему переменные (см. `docker-compose.yml`).
 
 Обозначения в колонке «Доступ»:

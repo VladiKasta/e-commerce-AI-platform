@@ -4,6 +4,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { productionLayout } from './production-layout.mjs';
 import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -31,8 +32,9 @@ export function checkFreshRedis(raw) { check(raw.trim() === '0', 'Refusing resto
 export function checkRestoreLayout(root, config) {
   const services = config.services || {};
   check(config.name && /^[a-z0-9][a-z0-9_-]*$/.test(config.name), 'Cannot identify Compose project.');
-  check(Object.keys(services).every(s => ['postgres', 'redis', 'meilisearch', 'medusa', 'storefront', 'init', 'mailpit'].includes(s)), 'Unsupported extra Compose services.');
-  for (const [service, directory] of [['medusa', 'backend'], ['storefront', 'storefront']]) {
+  const production = productionLayout(root, services);
+  check(Object.keys(services).every(s => (production && ['worker', 'proxy'].includes(s)) || ['postgres', 'redis', 'meilisearch', 'medusa', 'storefront', 'init', 'mailpit'].includes(s)), 'Unsupported extra Compose services.');
+  if (!production) for (const [service, directory] of [['medusa', 'backend'], ['storefront', 'storefront']]) {
     const volumes = services[service]?.volumes || [], target = '/server/' + directory;
     check((!services[service]?.working_dir || services[service].working_dir === target) && volumes.some(v => v.type === 'bind' && v.target === target && path.resolve(v.source) === path.join(root, directory)), 'Unsupported application mount/working directory.');
     check(!volumes.some(v => v.target !== target && TREES.filter(t => t.startsWith(directory + '/')).some(t => ('/server/' + t).startsWith(v.target + '/') || v.target.startsWith('/server/' + t))), 'Separate storage mounts are unsupported.');
@@ -90,7 +92,7 @@ export async function restore(root, options, ask = prompt, signal) {
   for (const [service, expected] of [['medusa', '/server/backend'], ['storefront', '/server/storefront']]) {
     const imageName = config.services[service].image || `${config.name}-${service}`;
     const images = JSON.parse(await run('Local image inspection', 'docker', ['image', 'inspect', imageName]));
-    check((config.services[service].working_dir || images[0]?.Config.WorkingDir) === expected, 'Matching local development image required; build it before restore.');
+    check((config.services[service].working_dir || images[0]?.Config.WorkingDir) === expected, 'Matching local image required; build it before restore.');
   }
   const inspectProject = async () => {
     const ids = (await docker('Container lookup', ['ps', '-a', '-q'])).split(/\s+/).filter(Boolean);
@@ -101,6 +103,7 @@ export async function restore(root, options, ask = prompt, signal) {
       const service = c.Config.Labels?.['com.docker.compose.service'];
       check(c.Config.Labels?.['com.docker.compose.project.working_dir'] === root, 'Compose project belongs to a different directory.');
       const active = !['exited', 'created', 'dead'].includes(c.State.Status);
+      check(!active || !['worker', 'proxy'].includes(service), 'Stop worker and proxy before restore.');
       check(!(active && (service === 'init' || c.Config.Labels?.['com.docker.compose.oneoff']?.toLowerCase() === 'true')), 'Active maintenance/init container detected. Finish it before restore.');
       if (service === 'postgres') {
         const actual = Object.fromEntries(c.Config.Env.map(v => { const i = v.indexOf('='); return [v.slice(0, i), v.slice(i + 1)]; }));
@@ -170,7 +173,7 @@ export async function restore(root, options, ask = prompt, signal) {
       await fs.cp(path.join(stage, 'files', tree), path.join(root, tree), { recursive: true, errorOnExist: true, force: false });
     }
     console.log('Восстановление поискового индекса...');
-    await docker('Search rebuild', ['run', '--rm', '--name', searchContainer, '--no-deps', '-e', 'MEDUSA_WORKER_MODE=server', '-e', 'NOTIFICATION_ENABLED=false', '-e', 'NOTIFICATION_RETENTION_ENABLED=false', 'medusa', '/server/backend/node_modules/.bin/medusa', 'exec', './src/scripts/search-reindex.ts']);
+    await docker('Search rebuild', ['run', '--rm', '--name', searchContainer, '--no-deps', '-e', 'MEDUSA_WORKER_MODE=server', '-e', 'NOTIFICATION_ENABLED=false', '-e', 'NOTIFICATION_RETENTION_ENABLED=false', 'medusa', '/server/backend/node_modules/.bin/medusa', 'exec', config.services.worker ? './src/scripts/search-reindex.js' : './src/scripts/search-reindex.ts']);
     const override = path.join(stage, 'safe-start.json');
     await fs.writeFile(override, JSON.stringify({ services: { medusa: { environment: { MEDUSA_WORKER_MODE: 'server', NOTIFICATION_ENABLED: 'false', NOTIFICATION_RETENTION_ENABLED: 'false' } } } }));
     await run('Safe application start', 'docker', [...base, '-f', override, 'up', '-d', '--no-deps', '--wait', 'medusa', 'storefront']);
@@ -183,7 +186,7 @@ export async function restore(root, options, ask = prompt, signal) {
     console.log(`Проверка API: Store=${counts.store}, catalog=${counts.catalog}. Сверьте с исходным снимком и Sales Channel.`);
     await docker('Catalog SSR', ['exec', '-T', 'storefront', 'node', '-e', `fetch('http://127.0.0.1:${currentEnv.NUXT_PORT || '3000'}/catalog',{signal:AbortSignal.timeout(15000)}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))`]);
     success = true;
-    console.log(`Восстановление завершено. Страховочные копии: ${stage}\nПроверьте Admin, заказы, каталог и файлы. Workers/SMTP выключены до ручной приемки.\nПосле сверки внешних оплат и незавершенных операций: make up (включает обычный режим).\nВозврат к штатному режиму требует осознанного решения: Redis не восстанавливается из бэкапа.`);
+    console.log(`Восстановление завершено. Страховочные копии: ${stage}\nПроверьте Admin, заказы, каталог и файлы. Workers/SMTP выключены до ручной приемки.\nПосле сверки внешних оплат и незавершенных операций: ${config.services.worker ? "см. docs/production.md" : "make up (включает обычный режим)"}.\nВозврат к штатному режиму требует осознанного решения: Redis не восстанавливается из бэкапа.`);
   } finally {
     if (began && !success) {
       const cleanupOptions = { ...commandOptions, signal: undefined };

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { usePublicCommerceQuery } from '~/utils/commerce-query'
 import { fetchCartProducts } from '~/utils/cart-products'
-import { checkoutAddress, checkoutAddressReady } from '~/utils/checkout-presentation'
+import { addressCountries, checkoutAddress, checkoutAddressReady } from '~/utils/checkout-presentation'
 const cart = useCart()
 await cart.refresh()
 const customer = useCustomer()
@@ -12,10 +12,7 @@ await details
 const products = computed(() => new Map((details.data.value?.products ?? []).map(product => [product.id, product])))
 const { regions } = useStore()
 const countryOptions = computed(() => (regions.value.find(region => region.id === cart.data.value?.region_id)?.countries ?? []).flatMap(country => country.iso_2 ? [{ value: country.iso_2, label: country.display_name ?? country.name ?? country.iso_2.toUpperCase() }] : []))
-const billingCountries = computed(() => {
-  const countries = regions.value.flatMap(region => (region.countries ?? []).flatMap(country => country.iso_2 ? [{ value: country.iso_2, label: country.display_name ?? country.name ?? country.iso_2.toUpperCase() }] : []))
-  return [...new Map(countries.map(country => [country.value, country])).values()]
-})
+const billingCountries = computed(() => addressCountries(regions.value))
 const email = ref(cart.data.value?.email ?? '')
 const shippingAddress = ref(checkoutAddress(cart.data.value?.shipping_address))
 const billingAddress = ref(checkoutAddress(cart.data.value?.billing_address))

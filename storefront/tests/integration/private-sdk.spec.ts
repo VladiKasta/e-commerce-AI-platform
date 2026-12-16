@@ -14,6 +14,9 @@ let adminToken = "", productId = "", variantId = "", regionId = "", addressId = 
 const key = process.env.NUXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY
 class BrowserSession {
   cookies = new Map<string, string>()
+  async page(path: string) {
+    return fetch(base + path, { redirect: "manual", headers: { Cookie: [...this.cookies].map(([key, value]) => `${key}=${value}`).join("; ") } })
+  }
   async call<T>(path: string, method = "GET", body?: unknown, origin = base): Promise<{ status: number; body: T; cookies: string[]; cache: string | null }> {
     const response = await fetch(`${base}/api/commerce/${path}`, { method,
       headers: { Cookie: [...this.cookies].map(([key, value]) => `${key}=${value}`).join("; "), Origin: origin, "Content-Type": "application/json" },
@@ -142,8 +145,25 @@ describe.skipIf(!isolated)("Isolated Nitro BFF: real Medusa, session isolation a
     const orders = await owner.call<OrdersResult>("orders")
     expect(orders.status).toBe(200)
     expect(orders.body.orders.some(order => order.id === orderId)).toBe(true)
+    const history = await owner.page("/account/orders")
+    expect(history.headers.get("cache-control")).toContain("no-store")
+    expect((await history.text()).split("</main>")[0]).toContain(`/account/orders/${orderId}`)
+    const detailPath = `/account/orders/${orderId}`
+    const detail = await owner.page(detailPath)
+    expect(detail.headers.get("cache-control")).toContain("no-store")
+    const markup = (await detail.text()).split("</main>")[0]!
+    expect(markup).toContain("Состав заказа")
+    expect(markup).toContain("Адрес доставки")
+    expect(markup).toContain("Отслеживание доставки")
+    expect((await outsider.call("auth/register", "POST", { email: `other-${stamp}@example.test`, password: "Private-SDK-pass-99" })).status).toBe(200)
+    expect((await outsider.call(`orders/${orderId}`)).status).toBe(404)
+    expect((await outsider.call(`orders/${orderId}/tracking`)).status).toBe(404)
+    const denied = await (await outsider.page(detailPath)).text()
+    expect(denied).not.toContain("Состав заказа")
+    expect(denied).not.toContain(`"${stamp}@example.test"`)
     expect((await owner.call("auth/logout", "POST", {})).status).toBe(200)
     expect((await owner.call<CustomerSession>("session")).body.customer).toBeNull()
+    expect((await owner.page(`/account/orders/${orderId}`)).status).toBe(302)
     expect((await owner.call("orders")).status).toBe(401)
     expect((await owner.call(`orders/${orderId}`)).status).toBe(404)
     const loggedIn = await owner.call<CustomerSession>("auth/login", "POST", { email: `${stamp}@example.test`, password: "Private-SDK-pass-99" })

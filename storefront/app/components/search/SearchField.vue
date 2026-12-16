@@ -27,8 +27,8 @@ function clear() { text.value = ''; close(); input.value?.focus() }
   <form role="search" aria-label="Поиск товаров" class="relative min-w-0" @submit.prevent="submit" @focusout="blur">
     <label :for="`${id}-input`" class="sr-only">Поиск товаров</label>
     <div class="flex min-w-0 gap-2">
-      <input :id="`${id}-input`" ref="input" v-model="text" type="search" name="q" maxlength="128" autocomplete="off" placeholder="Название, артикул или описание" role="combobox" aria-autocomplete="list" :aria-controls="`${id}-list`" :aria-expanded="open && Boolean(text.trim())" :aria-activedescendant="open && active >= 0 ? `${id}-option-${active}` : undefined" class="min-h-11 w-full min-w-0 rounded-control border border-line bg-surface px-3 text-base" @focus="open = Boolean(text.trim())" @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.esc.prevent="close">
-      <button v-if="text" type="button" class="min-h-11 shrink-0 rounded-control border border-line px-3" aria-label="Очистить поисковую строку" @click="clear">×</button>
+      <input :id="`${id}-input`" ref="input" v-model="text" type="search" name="q" maxlength="128" autocomplete="off" placeholder="Название, артикул или описание" role="combobox" aria-autocomplete="list" :aria-controls="`${id}-list`" :aria-expanded="open && Boolean(text.trim())" :aria-activedescendant="open && active >= 0 ? `${id}-option-${active}` : undefined" class="min-h-11 w-full min-w-0 flex-1 rounded-control border border-line bg-surface px-3 text-base" @focus="open = Boolean(text.trim())" @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.esc.prevent="close">
+      <button type="button" :class="{ invisible: !text }" :disabled="!text" :tabindex="text ? undefined : -1" :aria-hidden="!text" class="min-h-11 min-w-11 shrink-0 rounded-control border border-line px-3" aria-label="Очистить поисковую строку" @click="clear">×</button>
       <UiButton type="submit">Найти</UiButton>
     </div>
     <div v-show="open && text.trim()" class="absolute inset-x-0 top-full z-30 mt-2 max-h-80 overflow-y-auto rounded-card border border-line bg-surface p-2 shadow-lg">

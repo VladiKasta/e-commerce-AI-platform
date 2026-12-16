@@ -190,7 +190,7 @@ async function submit() {
 									:required="field.required"
 									:aria-describedby="field.hint ? inputId(`${field.key}-hint`) : undefined"
 									@change="setValue(field, $event)"
-								/>
+								>
 								{{ option.label }}
 							</label>
 						</fieldset>
@@ -207,7 +207,7 @@ async function submit() {
 								:required="field.required"
 								:aria-describedby="field.hint ? inputId(`${field.key}-hint`) : undefined"
 								@change="setValue(field, $event)"
-							/>
+							>
 							{{ field.label }}{{ field.required ? ' *' : '' }}
 						</label>
 						<template v-else>
@@ -272,7 +272,7 @@ async function submit() {
 											.join(' ')
 									"
 									@change="chooseFile(field, $event)"
-								/>
+								>
 								<small :id="inputId(`${field.key}-file-info`)">
 									Один файл, до {{ field.max_file_size_mb ?? 5 }} MiB. Общий предел: 5 файлов / 20
 									MiB.
@@ -300,7 +300,7 @@ async function submit() {
 								:maxlength="field.max_length"
 								:aria-describedby="field.hint ? inputId(`${field.key}-hint`) : undefined"
 								@input="setValue(field, $event)"
-							/>
+							>
 						</template>
 						<small
 							v-if="field.hint"
@@ -320,7 +320,7 @@ async function submit() {
 							type="checkbox"
 							:required="form.consent.required"
 							@change="setConsent"
-						/>
+						>
 						{{ form.consent.text }}
 					</label>
 					<div
@@ -336,7 +336,7 @@ async function submit() {
 							tabindex="-1"
 							autocomplete="off"
 							@input="setHoneypot"
-						/>
+						>
 					</div>
 					<button type="submit">{{ pending ? 'Отправка…' : props.submitLabel }}</button>
 				</fieldset>

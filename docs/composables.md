@@ -1,6 +1,958 @@
 # Composables витрины
 
-Практический PDF-справочник: [32 composables витрины](storefront-composables-guide.pdf) - кликабельное оглавление, примеры, SSR, BFF и диагностика. Срез 02.12.2026.
+[Скачать PDF со всеми 32 примерами](storefront-composables-guide.pdf) · 14.12.2026 · Nuxt 4 / Vue 3 / TypeScript
+
+## Содержание
+
+**Клиент и магазин** — [useCommerce](#01-usecommerce), [useStore](#02-usestore)
+
+**Товары и подборки** — [useProducts](#03-useproducts), [useProduct](#04-useproduct), [useProductVariants](#05-useproductvariants), [useCategories](#06-usecategories), [useCollections](#07-usecollections)
+
+**Каталог и поиск** — [useCatalog](#08-usecatalog), [useFilters](#09-usefilters), [usePagination](#10-usepagination), [useSearch](#11-usesearch), [useSearchSuggestions](#12-usesearchsuggestions)
+
+**Сессия и покупатель** — [useAuth](#13-useauth), [useCustomer](#14-usecustomer)
+
+**Корзина и оформление** — [useCart](#15-usecart), [useShipping](#16-useshipping), [usePayment](#17-usepayment), [useCheckout](#18-usecheckout)
+
+**Заказы** — [useOrders](#19-useorders), [useOrderTracking](#20-useordertracking)
+
+**Контент** — [useContent](#21-usecontent), [useNews](#22-usenews), [useBanners](#23-usebanners), [useHomeContent](#24-usehomecontent), [useNavigation](#25-usenavigation), [useSiteSettings](#26-usesitesettings)
+
+**Поисковая оптимизация** — [useStoreSeo](#27-usestoreseo), [useSeoContent](#28-useseocontent)
+
+**Формы и отзывы** — [useForm](#29-useform), [useFormSubmission](#30-useformsubmission), [useProductReviews](#31-useproductreviews), [useProductReviewSubmission](#32-useproductreviewsubmission)
+
+## Как читать справочник
+
+**Где использовать код** — Каждый пример — отдельный фрагмент для `<script setup lang="ts">` с автоимпортами Nuxt. Подставьте реальные handle, slug, ID и коды полей. Создавайте composable в setup. Изменения данных запускайте из обработчика события и обрабатывайте отклонение Promise через try/catch.
+
+**Аргументы и опции** — `R<T>` означает `MaybeRefOrGetter<T>` из Vue. Передавайте значение, ref или функцию чтения. Знак ? отмечает необязательный аргумент. Q означает CommerceQueryOptions с полями key?: string, lazy?: boolean и immediate?: boolean. При immediate: false запускайте загрузку через execute().
+
+**Запросы к API и CMS** — `A<T>` означает `AsyncData<T | undefined, NuxtError<CommerceErrorData> | undefined>`. Для `C<T>` вместо CommerceErrorData используется ContentQueryError. Это сокращения справочника. Для SSR ожидайте запрос через await. Читайте data.value, pending.value, error.value. Для повтора вызовите await refresh().
+
+**Пустой ответ и ошибка** — До получения ответа data.value может быть undefined. После успешного запроса вложенное поле может быть null или массив может оказаться пустым. Сначала проверьте error.value и pending.value. В скрипте обращайтесь к ref через .value, в шаблоне Vue разворачивает верхнеуровневые ref.
+
+**Приватные данные** — В объектах действий pending содержит boolean, error содержит CommerceErrorData | null, refresh() возвращает `Promise<void>`. Отправка может отклонить Promise. Блокируйте повторное действие до завершения. Сессией управляет Nitro BFF. Не записывайте секреты в URL, ключ запроса или SSR payload.
+
+**Где искать типы** — StoreProduct и другие типы Store* из Medusa приведены без префикса HttpTypes. Типы проекта находятся в storefront/shared/types, опции и функции в storefront/app. Точный тип вызова можно получить через `ReturnType<typeof useCart>`, а для загруженного результата через `Awaited<ReturnType<typeof useCatalog>>`.
+
+[Общие типы](../storefront/shared/types/) · [Опции запросов](../storefront/app/utils/commerce-query.ts) · [Приватные данные](../storefront/shared/types/private-commerce.ts)
+
+## Клиент и магазин
+
+### 01 useCommerce
+
+Получить публичный API-клиент · [Исходный код](../storefront/app/composables/useCommerce.ts)
+
+`useCommerce()`
+
+**Принимает**
+
+Без аргументов. Клиент использует runtimeConfig и доступен в пределах Nuxt-приложения.
+
+**Возвращает** · `ReturnType<typeof useCommerce>`
+
+CommerceClient. Группы products, categories, collections, regions, catalog, search, forms, reviews, seo и redirects. Методы возвращают Promise. Например, regions.list(params?: CommerceRegionListParams) → `Promise<StoreRegionListResponse>`.
+
+```ts
+const api = useCommerce()
+const { data } = await useAsyncData('regions-guide', () =>
+  api.regions.list({ limit: 10 })
+)
+const names = computed(() => data.value?.regions.map(r => r.name) ?? [])
+```
+
+names.value имеет тип string[]. Используйте прямой вызов в обработчике или внутри загрузки Nuxt. Для SSR с передачей результата браузеру оберните запрос в useAsyncData.
+
+[К содержанию](#содержание)
+
+### 02 useStore
+
+Выбрать регион и отформатировать цену · [Исходный код](../storefront/app/composables/useStore.ts)
+
+`useStore()`
+
+**Принимает**
+
+Без аргументов. initialize() загружает регионы. setRegion(id: string) выбирает один из загруженных регионов.
+
+**Возвращает** · `ReturnType<typeof useStore>`
+
+UseStoreReturn. regions: `Ref<StoreRegion[]>`, regionId: `Ref<string | null>`, region: `ComputedRef<StoreRegion | null>`. storeName, locale и currency содержат строки. Есть pending, error, initialize(): `Promise<void>`, setRegion(id: string): void и formatPrice(amount: number | string | null | undefined, currencyCode?: string): string.
+
+```ts
+const store = useStore()
+await store.initialize()
+const price = computed(() => store.formatPrice(1250))
+const region = computed(() => store.region.value?.name)
+```
+
+price.value содержит локализованную строку. Инициализация уже вызывается в app.vue. Передавайте сумму в единицах API без самостоятельного пересчёта.
+
+[К содержанию](#содержание)
+
+## Товары и подборки
+
+### 03 useProducts
+
+Загрузить список товаров Medusa · [Исходный код](../storefront/app/composables/useProducts.ts)
+
+`useProducts(params?: R<UseProductsParams>, options?: Q)`
+
+**Принимает**
+
+Параметры StoreProductListParams без cart_id и служебных параметров транспорта. Например, limit и offset типа number, order и region_id типа string. По умолчанию используется регион магазина.
+
+**Возвращает** · `ReturnType<typeof useProducts>`
+
+`A<StoreProductListResponse>`. В data находятся products: StoreProduct[], count: number, limit: number и offset: number.
+
+```ts
+const list = await useProducts({
+  limit: 6, offset: 0, order: '-created_at'
+})
+const cards = computed(() => list.data.value?.products ?? [])
+const total = computed(() => list.data.value?.count)
+```
+
+cards.value содержит текущую страницу. total.value показывает число совпадений по всему запросу и остаётся undefined до загрузки.
+
+[К содержанию](#содержание)
+
+### 04 useProduct
+
+Найти товар по адресу страницы · [Исходный код](../storefront/app/composables/useProduct.ts)
+
+`useProduct(handle: R<string>, params?: R<UseProductParams>, options?: Q)`
+
+**Принимает**
+
+Обязателен handle из URL. Второй аргумент содержит StoreProductParams без cart_id и опций транспорта, включая необязательные fields и region_id типа string.
+
+**Возвращает** · `ReturnType<typeof useProduct>`
+
+`A<{ product: StoreProduct | null }>`. Вложенный product содержит карточку Medusa с вариантами в пределах запрошенных полей.
+
+```ts
+const route = useRoute()
+const detail = await useProduct(() => String(route.params.handle))
+const product = computed(() => detail.data.value?.product)
+const missing = computed(() => product.value === null)
+```
+
+При успешном поиске отсутствующего товара missing.value равно true. При ошибке проверяйте detail.error.value до показа страницы 404.
+
+[К содержанию](#содержание)
+
+### 05 useProductVariants
+
+Выбрать вариант и прочитать его цену · [Исходный код](../storefront/app/composables/useProductVariants.ts)
+
+`useProductVariants(product: R<StoreProduct | null | undefined>)`
+
+**Принимает**
+
+Объект товара с вариантами. Метод selectOption(id: string, value: string) принимает ID опции и значение, например размер.
+
+**Возвращает** · `ReturnType<typeof useProductVariants>`
+
+variants: `ComputedRef<StoreProductVariant[]>`, selectedOptions: `Ref<Record<string, string>>`, selectedVariant: `ComputedRef<StoreProductVariant | null>`, price: `ComputedRef<BaseCalculatedPriceSet | null>`, inStock: `ComputedRef<boolean | null>`. selectOption и reset возвращают void.
+
+```ts
+const detail = await useProduct('stikerpak-more')
+const picker = useProductVariants(() => detail.data.value?.product)
+function choose(optionId: string, value: string) {
+  picker.selectOption(optionId, value)
+  return picker.selectedVariant.value?.id
+}
+```
+
+choose возвращает ID найденного варианта или undefined. Для корзины нужен ID варианта. inStock.value === null означает, что наличие пока неизвестно.
+
+[К содержанию](#содержание)
+
+### 06 useCategories
+
+Построить список категорий · [Исходный код](../storefront/app/composables/useCategories.ts)
+
+`useCategories(params?: R<UseCategoriesParams>, options?: Q)`
+
+**Принимает**
+
+Параметры StoreProductCategoryListParams и FindParams без настроек транспорта. limit и offset задают размер страницы и смещение, fields выбирает поля.
+
+**Возвращает** · `ReturnType<typeof useCategories>`
+
+`A<StoreProductCategoryListResponse>`. product_categories: StoreProductCategory[], count, limit и offset типа number.
+
+```ts
+const groups = await useCategories({ limit: 50, offset: 0 })
+const choices = computed(() =>
+  groups.data.value?.product_categories.map(category => ({
+    label: category.name, value: category.handle
+  })) ?? []
+)
+```
+
+choices.value содержит пары подписи и handle. Для фильтра useCatalog передавайте value в category. При большом числе категорий запрашивайте следующие страницы.
+
+[К содержанию](#содержание)
+
+### 07 useCollections
+
+Заполнить список коллекций · [Исходный код](../storefront/app/composables/useCollections.ts)
+
+`useCollections(params?: R<UseCollectionsParams>, options?: Q)`
+
+**Принимает**
+
+StoreCollectionListParams и FindParams без настроек транспорта. Например, limit?: number, offset?: number, fields?: string.
+
+**Возвращает** · `ReturnType<typeof useCollections>`
+
+`A<StoreCollectionListResponse>`. collections: StoreCollection[], count: number, limit: number, offset: number. У коллекции есть id, title и handle.
+
+```ts
+const list = await useCollections({ limit: 50 })
+const choices = computed(() =>
+  list.data.value?.collections.map(item => ({
+    label: item.title, value: item.handle
+  })) ?? []
+)
+```
+
+В списке может быть пара «Медузы» и «medusy», даже если в коллекции нет товаров. count здесь считает коллекции. Для числа товаров используйте useCatalog.
+
+[К содержанию](#содержание)
+
+## Каталог и поиск
+
+### 08 useCatalog
+
+Получить товары и фасеты коллекции · [Исходный код](../storefront/app/composables/useCatalog.ts)
+
+`useCatalog(params?: R<CatalogQuery>, options?: Q)`
+
+**Принимает**
+
+CatalogQuery принимает q, category, collection и region_id типа string, числовые price_min, price_max, limit и offset, in_stock?: boolean, filter?: `Record<string, string[]>` и sort?: CatalogSort. Для коллекции нужен handle.
+
+**Возвращает** · `ReturnType<typeof useCatalog>`
+
+`A<CatalogResponse>`. products: CatalogProduct[], facets: CatalogFacet[], sortOptions: CatalogSort[], pagination: CatalogPagination с total, limit, offset, hasMore и необязательным accessibleTotal.
+
+```ts
+const result = await useCatalog({ collection: 'medusy', limit: 12 })
+const message = computed(() => {
+  if (result.error.value) return 'Ошибка каталога'
+  if (result.pending.value || !result.data.value) return 'Загрузка'
+  const total = result.data.value.pagination.total
+  return total === 0 ? 'Коллекция пуста' : `Товаров: ${total}`
+})
+```
+
+Для существующей пустой коллекции products будет [], pagination.total будет 0. У карточки есть title, handle, price.amount и price.currency_code. Для проверки всей коллекции уберите остальные фильтры.
+
+[К содержанию](#содержание)
+
+### 09 useFilters
+
+Синхронизировать фильтры с URL · [Исходный код](../storefront/app/composables/useFilters.ts)
+
+`useFilters(options?: UseFiltersOptions)`
+
+**Принимает**
+
+Объект { limit?: number }. Текущие параметры берутся из маршрута. set принимает `Partial<CatalogQuery>`, setFilter принимает код атрибута и массив строк.
+
+**Возвращает** · `ReturnType<typeof useFilters>`
+
+query: `ComputedRef<CatalogQuery>`. set(patch), setFilter(code: string, values: string[]), setPage(page: number) и reset() возвращают `Promise<void>`.
+
+```ts
+const filters = useFilters({ limit: 12 })
+const catalog = await useCatalog(filters.query)
+const choose = (handle: string) =>
+  filters.set({ collection: handle, sort: 'newest' })
+const clear = () => filters.reset()
+```
+
+После choose('medusy') изменятся URL и запрос каталога. Допустимые sort — relevance, price_asc, price_desc, newest, title_asc. Сброс возвращает исходный limit и offset 0.
+
+[К содержанию](#содержание)
+
+### 10 usePagination
+
+Переключать страницы по общему числу записей · [Исходный код](../storefront/app/composables/usePagination.ts)
+
+`usePagination(total?: R<number>, options?: UsePaginationOptions)`
+
+**Принимает**
+
+Первый аргумент — общее число записей, исходно 0. Параметры page?: number, limit?: number, maxLimit?: number, syncUrl?: boolean. По умолчанию первая страница, 24 записи, локальное состояние.
+
+**Возвращает** · `ReturnType<typeof usePagination>`
+
+page, limit, offset, totalPages имеют тип `ComputedRef<number>`. hasPrevious и hasNext имеют тип `ComputedRef<boolean>`. setPage(number), setLimit(number), next() и previous() возвращают `Promise<void>`.
+
+```ts
+const total = ref(53)
+const pager = usePagination(total, { page: 2, limit: 12 })
+const query = computed(() => ({
+  limit: pager.limit.value, offset: pager.offset.value
+}))
+const list = await useProducts(query)
+```
+
+Для 53 записей получается 5 страниц и смещение 12 на второй странице. В реальном списке обновляйте total из ответа сервера. Для каталога учитывайте accessibleTotal.
+
+[К содержанию](#содержание)
+
+### 11 useSearch
+
+Искать товары по тексту · [Исходный код](../storefront/app/composables/useSearch.ts)
+
+`useSearch(q: R<string>, params?: R<Omit<CatalogQuery, 'q'>>, options?: Q)`
+
+**Принимает**
+
+Первым аргументом идёт поисковая строка. Во втором доступны фильтры, регион, сортировка и пагинация каталога. Пробелы по краям удаляются.
+
+**Возвращает** · `ReturnType<typeof useSearch>`
+
+`A<CatalogResponse>`. products: CatalogProduct[], facets: CatalogFacet[], pagination: CatalogPagination и sortOptions: CatalogSort[].
+
+```ts
+const term = ref('медуза')
+const search = await useSearch(term, { limit: 12, in_stock: true })
+const hits = computed(() => search.data.value?.products ?? [])
+const more = computed(() => search.data.value?.pagination.hasMore)
+```
+
+При пустой строке запрос не отправляется. Результат содержит пустые массивы, total 0 и hasMore false. Для вывода всего каталога используйте useCatalog.
+
+[К содержанию](#содержание)
+
+### 12 useSearchSuggestions
+
+Показать подсказки при вводе · [Исходный код](../storefront/app/composables/useSearchSuggestions.ts)
+
+`useSearchSuggestions(q: R<string>, options?: SearchSuggestionsOptions)`
+
+**Принимает**
+
+Строка или реактивный источник. Опции Q и debounceMs?: number. Задержка изменений по умолчанию 200 мс.
+
+**Возвращает** · `ReturnType<typeof useSearchSuggestions>`
+
+`A<SearchSuggestionsResponse>`. suggestions: SearchSuggestion[]. У каждой подсказки text, product_id, handle и sku типа string.
+
+```ts
+const text = ref('')
+const hints = await useSearchSuggestions(text, { debounceMs: 250 })
+const links = computed(() =>
+  hints.data.value?.suggestions.map(item => ({
+    label: item.text, to: '/product/' + item.handle
+  })) ?? []
+)
+```
+
+Свяжите text с полем ввода. При пустой строке и в ожидании нового текста возвращается пустой список. Переход на товар строится по handle.
+
+[К содержанию](#содержание)
+
+## Сессия и покупатель
+
+### 13 useAuth
+
+Войти и получить текущего покупателя · [Исходный код](../storefront/app/composables/useAuth.ts)
+
+`useAuth()`
+
+**Принимает**
+
+Без аргументов. login(email: string, password: string). register(input: RegisterCustomerInput) требует email и password, допускает first_name, last_name и phone типа string.
+
+**Возвращает** · `ReturnType<typeof useAuth>`
+
+data и customer: `ComputedRef<CustomerView | null>`, loggedIn: `ComputedRef<boolean>`. login, register, logout() и refreshToken() возвращают `Promise<CustomerView | null>`. requestPasswordReset(email) и resetPassword(token, password) принимают строки и возвращают `Promise<{ success: boolean }>`. Есть pending, error и refresh.
+
+```ts
+const auth = useAuth()
+async function signIn(email: string, password: string) {
+  if (auth.pending.value) return
+  try {
+    const customer = await auth.login(email.trim(), password)
+    return customer?.email
+  } catch {
+    return auth.error.value?.message
+  }
+}
+```
+
+После успешного входа customer.value содержит профиль. При выходе он становится null. Пароль передавайте только из обработчика формы, токен сессии управляется BFF.
+
+[К содержанию](#содержание)
+
+### 14 useCustomer
+
+Обновить профиль и прочитать адреса · [Исходный код](../storefront/app/composables/useCustomer.ts)
+
+`useCustomer()`
+
+**Принимает**
+
+Без аргументов. update принимает поля first_name, last_name и phone из StoreUpdateCustomer. addresses.create принимает StoreCreateCustomerAddress, update — id: string и StoreUpdateCustomerAddress, remove — id: string.
+
+**Возвращает** · `ReturnType<typeof useCustomer>`
+
+data: `ComputedRef<CustomerView | null>`, pending, error, refresh. me(), update и изменения адресов возвращают `Promise<CustomerView | null>`. addresses.data содержит CustomerView['addresses'], list() возвращает Promise с этим массивом.
+
+```ts
+const profile = useCustomer()
+const preferred = computed(() =>
+  profile.addresses.data.value.find(a => a.is_default_shipping)
+)
+async function saveName(firstName: string) {
+  const name = firstName.trim()
+  if (!name || profile.pending.value) return
+  const saved = await profile.update({ first_name: name })
+  return saved?.first_name
+}
+```
+
+preferred.value может быть undefined. После успешного изменения профиль обновляется из ответа сервера. Email не входит в контракт update. Удаление адреса вызывайте после подтверждения.
+
+[К содержанию](#содержание)
+
+## Корзина и оформление
+
+### 15 useCart
+
+Добавить вариант и прочитать итог корзины · [Исходный код](../storefront/app/composables/useCart.ts)
+
+`useCart()`
+
+**Принимает**
+
+Без аргументов. addItem(variant_id: string, quantity = 1), updateItem(id: string, quantity: number) и removeItem(id: string). Для изменения позиции нужен её собственный ID. update принимает StoreUpdateCart, updateContact — email и необязательные адреса shipping_address и billing_address из StoreUpdateCart.
+
+**Возвращает** · `ReturnType<typeof useCart>`
+
+data: `ComputedRef<CartView | null>`, revision: `Ref<number>`, pending, error, refresh. getOrCreate(), изменения, claim(), recalculateTaxes() и promotions.apply(codes: string[]) и promotions.remove(codes: string[]) возвращают `Promise<CartView | null>`. clear() сбрасывает локальные данные и возвращает null.
+
+```ts
+const cart = useCart()
+const total = computed(() => cart.data.value?.total)
+async function add(variantId: string) {
+  if (cart.pending.value) return
+  const updated = await cart.addItem(variantId, 1)
+  return updated?.items.length
+}
+```
+
+add возвращает число строк корзины, а total.value содержит итог сервера. Чтение пустой корзины не создаёт её. addItem сам вызывает getOrCreate.
+
+[К содержанию](#содержание)
+
+### 16 useShipping
+
+Показать и выбрать способ доставки · [Исходный код](../storefront/app/composables/useShipping.ts)
+
+`useShipping()`
+
+**Принимает**
+
+Без аргументов. Используется текущая корзина. calculate и select принимают ID варианта доставки типа string и необязательные данные `Record<string, unknown>`.
+
+**Возвращает** · `ReturnType<typeof useShipping>`
+
+data: `ComputedRef<StoreCartShippingOptionWithServiceZone[]>`, shippingTotal: `ComputedRef<number>`, selectedOption содержит выбранный метод или null. options() и refresh() → `Promise<void>`, calculate → `Promise<StoreShippingOptionResponse>`, select → `Promise<CartView | null>`. Есть pending и error.
+
+```ts
+const shipping = useShipping()
+async function chooseDelivery(id: string) {
+  if (shipping.pending.value) return
+  if (!shipping.data.value.some(item => item.id === id)) return
+  const cart = await shipping.select(id)
+  return cart?.shipping_total
+}
+```
+
+Передавайте ID из списка доступных вариантов после сохранения адреса. selectedOption.value содержит id, name, amount и shipping_option_id. Нулевая стоимость возможна и при бесплатной доставке.
+
+[К содержанию](#содержание)
+
+### 17 usePayment
+
+Посмотреть доступных провайдеров · [Исходный код](../storefront/app/composables/usePayment.ts)
+
+`usePayment(region?: R<string | null | undefined>)`
+
+**Принимает**
+
+Необязательный ID региона. Если он не задан, используются регион корзины и затем регион магазина. select принимает provider_id: string и необязательный объект данных, updateClientData принимает `Record<string, unknown>`.
+
+**Возвращает** · `ReturnType<typeof usePayment>`
+
+data: `ComputedRef<StorePaymentProvider[]>`, status: `ComputedRef<string | null>`, pending и error. providers() и refresh() → `Promise<void>`. select и updateClientData → `Promise<CartView | null>`.
+
+```ts
+const payment = usePayment()
+const providerIds = computed(() =>
+  payment.data.value.map(provider => provider.id)
+)
+const status = computed(() => payment.status.value)
+```
+
+providerIds.value имеет тип string[]. При отсутствии статуса status.value равно null. Пример только читает список и не инициирует платёж.
+
+[К содержанию](#содержание)
+
+### 18 useCheckout
+
+Проверить наличие контактного email · [Исходный код](../storefront/app/composables/useCheckout.ts)
+
+`useCheckout()`
+
+**Принимает**
+
+Без аргументов. Читает текущую корзину и состояние последнего оформленного заказа. refresh() обновляет сохранённый заказ при его наличии.
+
+**Возвращает** · `ReturnType<typeof useCheckout>`
+
+data: `Ref<OrderView | null>`, hasEmail: `ComputedRef<boolean>`, pending, error, refresh(): `Promise<void>`. В SDK также есть complete(): `Promise<OrderView>`, который создаёт заказ и очищает локальную корзину при успехе.
+
+```ts
+const checkout = useCheckout()
+const contactHint = computed(() =>
+  checkout.hasEmail.value ? 'Email указан' : 'Введите email'
+)
+const orderNumber = computed(() => checkout.data.value?.display_id)
+```
+
+hasEmail проверяет только наличие непустой строки. Это не проверка готовности к оплате. Текущая витрина останавливается до оплаты, поэтому пример не вызывает complete.
+
+[К содержанию](#содержание)
+
+## Заказы
+
+### 19 useOrders
+
+Получить историю и детали заказа · [Исходный код](../storefront/app/composables/useOrders.ts)
+
+`useOrders(params?: R<{ limit?: number, offset?: number }>, options?: { detailOnly?: boolean })`
+
+**Принимает**
+
+Параметры серверной пагинации необязательны. detailOnly: true отключает начальную загрузку списка. get принимает строковый id заказа.
+
+**Возвращает** · `ReturnType<typeof useOrders>`
+
+data: `Ref<OrdersResult | undefined>` с orders: OrderView[], count, limit, offset. selectedOrder: `Ref<OrderView | null>`, pending и error. list() и refresh() → `Promise<void>`, get(id) → `Promise<OrderView>`. transfer(id, operation, input?) → `Promise<{ success: boolean }>`.
+
+```ts
+const offset = ref(0)
+const history = useOrders(() => ({ limit: 10, offset: offset.value }))
+const rows = computed(() => history.data.value?.orders ?? [])
+async function openOrder(id: string) {
+  const order = await history.get(id)
+  return { number: order.display_id, total: order.total }
+}
+```
+
+Используйте id для запроса и display_id для показа. transfer относится к передаче прав на заказ. Операции request, cancel, accept, decline принимают опции token?: string, description?: string и update_order_email?: boolean. Это не отмена покупки.
+
+[К содержанию](#содержание)
+
+### 20 useOrderTracking
+
+Показать отправления и трек-номера · [Исходный код](../storefront/app/composables/useOrderTracking.ts)
+
+`useOrderTracking(orderId?: R<string>)`
+
+**Принимает**
+
+ID заказа из маршрута или пустая строка. Если ID передан при вызове, он приоритетнее выбора через tracking(id: string).
+
+**Возвращает** · `ReturnType<typeof useOrderTracking>`
+
+data: `Ref<OrderTracking | undefined>`, pending, error, refresh. tracking(id) → `Promise<OrderTracking | undefined>`. В OrderTracking есть order_id и массив fulfillments. У отправления есть status, items и labels с tracking_number: string и tracking_url: string | null.
+
+```ts
+const route = useRoute()
+const tracking = useOrderTracking(() => String(route.params.id))
+const labels = computed(() =>
+  tracking.data.value?.fulfillments.flatMap(row => row.labels) ?? []
+)
+const numbers = computed(() => labels.value.map(l => l.tracking_number))
+```
+
+До появления отправлений numbers.value пуст. При tracking_url === null выводите номер текстом. Используйте только URL из защищённого ответа, без построения ссылки по номеру.
+
+[К содержанию](#содержание)
+
+## Контент
+
+### 21 useContent
+
+Загрузить страницу или список страниц · [Исходный код](../storefront/app/composables/useContent.ts)
+
+`useContent()`
+
+**Принимает**
+
+Без аргументов. getPage(slug: `R<string>`, options?: Q) принимает slug. listPages(params?: `R<ContentListQuery>`, options?: Q) поддерживает limit?: number и offset?: number.
+
+**Возвращает** · `ReturnType<typeof useContent>`
+
+getPage → `C<ContentPageResponse>` с page: ContentPage | null и bodyHtml: string | null. listPages → `C<PaginatedContent<ContentPage>>` с items: ContentPage[], total, limit, offset.
+
+```ts
+const cms = useContent()
+const page = await cms.getPage('delivery')
+const title = computed(() => page.data.value?.page?.title)
+const html = computed(() => page.data.value?.bodyHtml ?? '')
+```
+
+title.value может быть undefined при отсутствии страницы. Для вывода HTML используйте результат штатной обработки bodyHtml. Поле page.body содержит исходный Markdown.
+
+[К содержанию](#содержание)
+
+### 22 useNews
+
+Получить новости и рубрики · [Исходный код](../storefront/app/composables/useNews.ts)
+
+`useNews()`
+
+**Принимает**
+
+Без аргументов. list(params?: `R<NewsListQuery>`, options?: Q) принимает limit?: number, offset?: number, category?: string. getArticle(slug: `R<string>`, options?: Q) загружает статью. categories(options?: Q) загружает рубрики.
+
+**Возвращает** · `ReturnType<typeof useNews>`
+
+list → `C<PaginatedContent<NewsArticle>>` с items, total, limit, offset. getArticle → `C<ContentArticleResponse>` с article: NewsArticle | null и bodyHtml: string | null. categories → `C<{ categories: NewsCategory[] }>`.
+
+```ts
+const news = useNews()
+const [feed, groups] = await Promise.all([
+  news.list({ limit: 5 }), news.categories()
+])
+const titles = computed(() =>
+  feed.data.value?.items.map(item => item.title) ?? []
+)
+```
+
+titles.value содержит до пяти заголовков. Рубрики доступны в groups.data.value?.categories. Проверяйте ошибки двух загрузок раздельно.
+
+[К содержанию](#содержание)
+
+### 23 useBanners
+
+Выбрать баннеры для блока · [Исходный код](../storefront/app/composables/useBanners.ts)
+
+`useBanners(params?: R<{ placement?: string }>, options?: Q)`
+
+**Принимает**
+
+Необязательный placement выбирает место показа из CMS. Если параметры не нужны, передайте пустой объект или вызовите без аргументов.
+
+**Возвращает** · `ReturnType<typeof useBanners>`
+
+`C<{ banners: Banner[] }>`. У Banner есть slug: string, image: ContentMedia и необязательные mobileImage, title, text, linkUrl.
+
+```ts
+const ads = await useBanners({ placement: 'home-top' })
+const slides = computed(() => ads.data.value?.banners ?? [])
+const showSlider = computed(() => slides.value.length > 0)
+```
+
+showSlider.value принимает true только при наличии баннеров. Не создавайте пустой слайдер. Ошибку источника можно показать отдельно через ads.error.value.
+
+[К содержанию](#содержание)
+
+### 24 useHomeContent
+
+Собрать главную страницу · [Исходный код](../storefront/app/composables/useHomeContent.ts)
+
+`useHomeContent(options?: Q)`
+
+**Принимает**
+
+Принимает только опции загрузки. У главной нет обязательного slug.
+
+**Возвращает** · `ReturnType<typeof useHomeContent>`
+
+`C<{ home: HomeContent | null }>`. Поле home содержит необязательный hero: HomeHero и упорядоченный массив blocks: HomeBlock[].
+
+```ts
+const home = await useHomeContent()
+const hero = computed(() => home.data.value?.home?.hero)
+const blocks = computed(() => home.data.value?.home?.blocks ?? [])
+const hasContent = computed(() => !!hero.value || blocks.value.length > 0)
+```
+
+При home: null можно показать резервный вариант главной. Пустой blocks допустим и при заполненном hero.
+
+[К содержанию](#содержание)
+
+### 25 useNavigation
+
+Получить меню сайта · [Исходный код](../storefront/app/composables/useNavigation.ts)
+
+`useNavigation(location?: R<'header' | 'footer'>, options?: Q)`
+
+**Принимает**
+
+Положение меню задаётся строкой header или footer. По умолчанию загружается header.
+
+**Возвращает** · `ReturnType<typeof useNavigation>`
+
+`C<{ navigation: SiteNavigation | null }>`. SiteNavigation содержит location и items: NavItem[]. У пункта есть label: string и url: string.
+
+```ts
+const menu = await useNavigation('footer')
+const links = computed(() =>
+  menu.data.value?.navigation?.items.map(item => ({
+    text: item.label, href: item.url
+  })) ?? []
+)
+```
+
+links.value содержит ссылки верхнего уровня в порядке CMS. Если меню отсутствует, пример возвращает пустой массив. Для вложенных пунктов сохраняйте исходные NavItem.
+
+[К содержанию](#содержание)
+
+### 26 useSiteSettings
+
+Прочитать публичные настройки сайта · [Исходный код](../storefront/app/composables/useSiteSettings.ts)
+
+`useSiteSettings(options?: Q)`
+
+**Принимает**
+
+Только параметры загрузки. Настройки относятся ко всему сайту.
+
+**Возвращает** · `ReturnType<typeof useSiteSettings>`
+
+`C<{ settings: SiteSettings | null }>`. В SiteSettings доступны необязательные logo и favicon типа ContentMedia, contacts типа SiteContacts, hours типа string, socials, legal и seo.
+
+```ts
+const site = await useSiteSettings()
+const phone = computed(() => site.data.value?.settings?.contacts?.phone)
+const hours = computed(() => site.data.value?.settings?.hours)
+```
+
+phone.value и hours.value имеют тип string | undefined. Выводите контактный блок только при наличии соответствующего значения.
+
+[К содержанию](#содержание)
+
+## Поисковая оптимизация
+
+### 27 useStoreSeo
+
+Получить SEO-поля коммерческой сущности · [Исходный код](../storefront/app/composables/useStoreSeo.ts)
+
+`useStoreSeo(entity: R<StoreSeoEntity>, handle: R<string>, options?: Q)`
+
+**Принимает**
+
+Обязательны тип сущности product, category или collection и её handle. Оба аргумента могут быть реактивными.
+
+**Возвращает** · `ReturnType<typeof useStoreSeo>`
+
+`A<StoreSeoResponse>` с seo: CommerceSeo | null, notFound: boolean и seoTextHtml: string.
+
+```ts
+const result = await useStoreSeo('collection', 'medusy')
+const missing = computed(() => result.data.value?.notFound)
+const text = computed(() => result.data.value?.seoTextHtml ?? '')
+```
+
+Проверяйте notFound отдельно от seo === null. У существующей коллекции могут отсутствовать SEO-поля. При пустом handle возвращаются notFound: true, seo: null и пустая строка.
+
+[К содержанию](#содержание)
+
+### 28 useSeoContent
+
+Задать метаданные страницы · [Исходный код](../storefront/app/composables/useSeoContent.ts)
+
+`useSeoContent()`
+
+**Принимает**
+
+Без аргументов. compose(input: `R<SeoContentInput>`) принимает необязательные title и path типа string, description?: string | null, seo?: CommerceSeo | null, global?: SiteSettings['seo'], ogImageFallbacks?: `Array<string | null | undefined>`.
+
+**Возвращает** · `ReturnType<typeof useSeoContent>`
+
+compose возвращает ComputedRef с title, h1, robots типа string, description и canonicalUrl типа string | undefined, ogImage с url, alt и размерами либо undefined, seoTextPosition типа 'before' | 'after'. Регистрирует метаданные через useHead.
+
+```ts
+const source = await useStoreSeo('collection', 'medusy')
+const meta = useSeoContent().compose(() => ({
+  title: 'Медузы',
+  seo: source.data.value?.seo
+}))
+const heading = computed(() => meta.value.h1)
+```
+
+heading.value даёт строку для H1. Без явного path используется текущий маршрут, без global берутся SEO-настройки сайта. Вызывайте compose в setup.
+
+[К содержанию](#содержание)
+
+## Формы и отзывы
+
+### 29 useForm
+
+Получить схему опубликованной формы · [Исходный код](../storefront/app/composables/useForm.ts)
+
+`useForm(slug: R<string>, options?: Q)`
+
+**Принимает**
+
+Обязательный slug формы из CMS и необязательные настройки запроса.
+
+**Возвращает** · `ReturnType<typeof useForm>`
+
+`A<{ form: StoreForm | null }>`. StoreForm содержит slug, title, description, success_message типа string, fields: FormField[] и consent с required: boolean, text и version типа string.
+
+```ts
+const schema = await useForm('contact')
+const fields = computed(() => schema.data.value?.form?.fields ?? [])
+const needsConsent = computed(() =>
+  schema.data.value?.form?.consent.required ?? false
+)
+```
+
+Пустой slug и ответ 404 превращаются в form: null. Остальные ошибки доступны в schema.error.value. Схема задаёт поля и требование согласия.
+
+[К содержанию](#содержание)
+
+### 30 useFormSubmission
+
+Отправить заполненную форму · [Исходный код](../storefront/app/composables/useFormSubmission.ts)
+
+`useFormSubmission(slug: R<string>)`
+
+**Принимает**
+
+submit(input: FormSubmissionInput, idempotencyKey?: string) принимает values: `Record<string, string | number | boolean | FormFileUpload | File>`, consent?: boolean и honeypot?: string. Поля должны совпадать со схемой slug.
+
+**Возвращает** · `ReturnType<typeof useFormSubmission>`
+
+submit → `Promise<FormSubmissionResult>` с success: boolean и message: string. data: `Ref<FormSubmissionResult | null>`, pending, error, reset(): void. refresh(): `Promise<void>` обновляет схему формы.
+
+```ts
+const form = useFormSubmission('contact')
+async function send(email: string, message: string, consent: boolean) {
+  if (form.pending.value) return
+  const result = await form.submit({
+    values: { email, message }, consent
+  })
+  return result.message
+}
+```
+
+Замените email и message кодами полей своей формы. При повторе той же попытки сохраняется ключ идемпотентности. Для новой отправки вызовите reset(). Согласие должно отражать выбор пользователя.
+
+[К содержанию](#содержание)
+
+### 31 useProductReviews
+
+Показать отзывы и среднюю оценку · [Исходный код](../storefront/app/composables/useProductReviews.ts)
+
+`useProductReviews(productId: R<string | null | undefined>, params?: R<ProductReviewsParams>, options?: Q)`
+
+**Принимает**
+
+Обязательный источник ID товара может временно не иметь значения. limit?: number и offset?: number по умолчанию равны 20 и 0.
+
+**Возвращает** · `ReturnType<typeof useProductReviews>`
+
+`A<ProductReviewsResponse>`. reviews: ProductReview[], count, limit и offset типа number. stats: ProductReviewStatistics с count, average и distribution: `Record<string, number>`.
+
+```ts
+const detail = await useProduct('stikerpak-more')
+const reviews = await useProductReviews(
+  () => detail.data.value?.product?.id, { limit: 5 }
+)
+const rating = computed(() => reviews.data.value?.stats.average)
+```
+
+При отсутствии ID возвращаются пустой список и нулевая статистика. Если stats.count равен 0, выводите «Нет отзывов». Средняя оценка рассчитана сервером.
+
+[К содержанию](#содержание)
+
+### 32 useProductReviewSubmission
+
+Отправить отзыв о покупке · [Исходный код](../storefront/app/composables/useProductReviewSubmission.ts)
+
+`useProductReviewSubmission(productId: R<string | null | undefined>)`
+
+**Принимает**
+
+Источник ID товара. submit(input: ProductReviewInput) требует rating: number, title: string и body: string. Для отправки нужен реальный ID товара и подтверждённая покупка.
+
+**Возвращает** · `ReturnType<typeof useProductReviewSubmission>`
+
+submit → `Promise<ProductReviewSubmissionResult>` с review.id: string и review.status: ProductReviewStatus. data: `Ref<ProductReviewSubmissionResult | null>`, pending, error, reset(): void, refresh(): `Promise<void>`.
+
+```ts
+const detail = await useProduct('stikerpak-more')
+const review = useProductReviewSubmission(
+  () => detail.data.value?.product?.id
+)
+async function publish(rating: number, title: string, body: string) {
+  if (review.pending.value) return
+  const result = await review.submit({ rating, title, body })
+  return result.review.status
+}
+```
+
+Возможные статусы — pending, published, unpublished и rejected. Отправка не гарантирует публикацию. refresh обновляет список отзывов, reset очищает состояние отправки.
+
+[К содержанию](#содержание)
+
+## Вывод данных в своей теме
+
+Пример страницы каталога. Замените `useCatalog({ limit: 12 })` на `useSearch(term, { limit: 12 })` с `const term = ref('стикер')` для выдачи поиска.
+
+```vue
+<script setup lang="ts">
+const { data, pending, error, refresh } = await useCatalog({ limit: 12 })
+</script>
+<template>
+  <p v-if="pending" role="status">Загрузка…</p>
+  <button v-else-if="error" @click="refresh()">Повторить</button>
+  <ul v-else-if="data?.products.length">
+    <li v-for="item in data.products" :key="item.id">
+      <NuxtLink :to="'/product/' + encodeURIComponent(item.handle)">{{ item.title }}</NuxtLink>
+    </li>
+  </ul>
+  <p v-else>Товары не найдены</p>
+</template>
+```
+
+Пример карточки с CMS-заголовком. Обработку HTTP-статусов для полноценной страницы см. в `app/pages/product/[handle].vue`.
+
+```vue
+<script setup lang="ts">
+const [detail, page] = await Promise.all([useProduct('stikerpak-more'), useContent().getPage('delivery')])
+</script>
+<template>
+  <article v-if="detail.data.value?.product">
+    <h1>{{ detail.data.value.product.title }}</h1>
+    <p>{{ detail.data.value.product.description }}</p>
+    <NuxtLink v-if="page.data.value?.page" to="/delivery">{{ page.data.value.page.title }}</NuxtLink>
+  </article>
+</template>
+```
+
+---
+
+## Дополнительные материалы и история SDK
+
+Ниже сохранены решения этапов 7–10, расширенные сценарии и старые проектные контракты. Для актуальных сигнатур и примеров используйте [справочник выше](#содержание). Например, используйте `useSiteSettings()` напрямую, без исторического метода `get()`.
 
 ## Реализованная публичная часть 9.2–9.3
 
@@ -114,6 +1066,9 @@ docker compose run --rm --no-deps -p 127.0.0.1:3100:3100 storefront pnpm exec nu
 ```
 
 В fixture initial SSR показывает два разных товара (offset 0/1), `started: 2`, `missing: true`. После hydration `started` остается 2. Нажатия Slow request → Fast request дают `cancelled: 1`, итоговый offset 2, secondary остается offset 1, error отсутствует. Test-only same-origin GET-мост `/store/products` нужен из-за CORS рабочего backend, который не разрешает порт 3100; он находится только в fixture и не является новым маршрутом поставляемого storefront.
+
+<details>
+<summary>Исторические планы и проектные контракты этапа 9</summary>
 
 ## Этап 9: аудит и план реализации (01.12.2026)
 
@@ -370,6 +1325,8 @@ compose({
 ```
 
 ---
+
+</details>
 
 ## useCommerce()
 
@@ -631,6 +1588,8 @@ const delivery = computed(() => shipping.shippingTotal.value)
 
 ### usePayment
 
+Только контракт SDK. В UI версии 10.10 оплата и завершение заказа отключены. Фрагменты выбора провайдера и complete применимы только к изолированному тестовому сценарию.
+
 `usePayment(region?)` → `UsePaymentReturn`: реактивный region, иначе регион корзины/useStore; data — StorePaymentProvider[], status, общие состояния; `providers()/refresh()`, `select(provider_id,data?)`, `updateClientData(client_data)` возвращают CartView. Collection/session выбираются сервером из текущей корзины; приватные payment IDs/data не выдаются. V1 — существующие demo/COD провайдеры; подключения эквайринга этим не создаются. API: [payments.md](payments.md), BFF №104.
 
 ```ts
@@ -655,7 +1614,7 @@ const submit = async (email: string) => {
 
 ### useOrders
 
-`useOrders(params={})` → `UseOrdersReturn`; params реактивны `{limit?,offset?}`; data — `{orders:OrderView[],count,limit,offset}`, selectedOrder — OrderView|null; `list()/refresh()`, `get(id)` возвращает заказ; `transfer(id, operation, input={})` → `{success}`. Operation request/cancel/accept/decline; input token?/description?/update_order_email?. Список требует входа; get также принимает последний гостевой заказ текущей cookie. API: [auth.md](auth.md), BFF №104.
+`useOrders(params={}, options={})` → `UseOrdersReturn`; params реактивны `{limit?,offset?}`; data — `{orders:OrderView[],count,limit,offset}`, selectedOrder — OrderView|null; `list()/refresh()`, `get(id)` возвращает заказ; `transfer(id, operation, input={})` → `{success}`. Operation request/cancel/accept/decline; input token?/description?/update_order_email?. Список требует входа; get также принимает последний гостевой заказ текущей cookie. API: [auth.md](auth.md), BFF №104.
 
 ```ts
 const offset = ref(0)
@@ -761,7 +1720,7 @@ const fields = computed(() => form.data.value?.form?.fields ?? [])
 // Каждый field содержит key/type/label/required/order и необязательные ограничения.
 ```
 
-**`useFormSubmission(slug: MaybeRefOrGetter<string>)`** — локальные `data: Ref<FormSubmissionResult | null>`, `error: Ref<CommerceError | null>`, computed pending; `submit(input, idempotencyKey?)`, `reset()`, `refresh()` определения формы. `FormSubmissionInput = {values: Record<string,string|number|boolean>, consent?: boolean, honeypot?: string}`. Результат `{success: boolean, message: string}`. submit отклоняет Promise при ошибке; error сохраняет типизированный CommerceError. 400 — валидация, 404 — форма скрыта, 409 — ключ уже использован для другого ответа, 429 — лимит. Ключ попытки генерируется один раз на экземпляр; повтор после сетевой ошибки использует его снова. Для нового ответа сначала reset. Не вызывать reset после неизвестного результата сети. Значения копируются в момент submit, не попадают в Nuxt payload или localStorage.
+**`useFormSubmission(slug: MaybeRefOrGetter<string>)`** — локальные `data: Ref<FormSubmissionResult | null>`, `error: Ref<CommerceErrorData | null>`, computed pending; `submit(input, idempotencyKey?)`, `reset()`, `refresh()` определения формы. `FormSubmissionInput = {values: Record<string,string|number|boolean>, consent?: boolean, honeypot?: string}`. Результат `{success: boolean, message: string}`. submit отклоняет Promise при ошибке; error сохраняет типизированный CommerceError. 400 — валидация, 404 — форма скрыта, 409 — ключ уже использован для другого ответа, 429 — лимит. Ключ попытки генерируется один раз на экземпляр; повтор после сетевой ошибки использует его снова. Для нового ответа сначала reset. Не вызывать reset после неизвестного результата сети. Значения копируются в момент submit, не попадают в Nuxt payload или localStorage.
 
 ```ts
 const sender = useFormSubmission('contact')
@@ -822,3 +1781,10 @@ URL Redirects: `createCommerceClient(...).redirects.resolve(path, options?)` →
 ### Уточнение пагинации каталога/поиска14.12.2026
 
 CatalogResponse.pagination.total остается полным точным количеством совпадений; optional accessibleTotal — доступное окно для постраничного просмотра. Для usePagination используйте `pagination.accessibleTotal ?? pagination.total`, отдельно показывая total. hasMore учитывает окно. Размеры12/24/48 сохранены, механизм SDK/32composables не менялся. Отсутствие нового поля совместимо со старым backend. Согласованное исправление и пример11100/5000 — в storefront.md.
+
+
+## Заполненные коллекции каталога
+
+GET /store/available-collections требует publishable API key. Возвращает { collections, count, limit, offset } для коллекций с опубликованными товарами в каналах ключа. limit от 1 до 100, по умолчанию 50, offset от 0. Сортировка по title и id. Наличие на складе не требуется. Пустые и недоступные каналу коллекции исключены до пагинации. Используются два общих запроса Medusa Query API, чтение не зависит от поискового индекса. Текущая реализация читает связи опубликованных товаров на сервере, поэтому при росте каталога следует замерить объём и время запроса.
+
+В фильтре каталога используется `useCollections({ has_products: true, limit: 50 })`. Параметр has_products необязательный boolean. Без него прежний список коллекций остаётся доступен. Для этого режима передавайте только limit и offset. Ответ сохраняет форму StoreCollectionListResponse.

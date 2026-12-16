@@ -8,15 +8,15 @@ defineProps<{
 
 <template>
   <article
-    class="group overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm transition hover:shadow-md"
+    class="group flex h-full min-w-0 flex-col overflow-hidden rounded-card border border-line bg-surface shadow-sm transition-shadow duration-150 hover:shadow-md"
   >
-    <NuxtLink :to="`/product/${product.handle}`" class="block">
-      <div class="aspect-square w-full overflow-hidden bg-neutral-100">
+    <NuxtLink :to="`/product/${product.handle}`" class="flex h-full min-w-0 flex-col">
+      <div class="aspect-square w-full shrink-0 overflow-hidden bg-subtle">
         <img
           v-if="product.images?.[0]?.url ?? product.thumbnail"
           :src="product.images?.[0]?.url ?? product.thumbnail ?? undefined"
           :alt="product.title"
-          class="h-full w-full object-cover transition group-hover:scale-105"
+          class="h-full w-full object-cover transition-transform duration-150 motion-safe:group-hover:scale-105"
           loading="lazy"
         >
         <div
@@ -26,11 +26,11 @@ defineProps<{
           🛍️
         </div>
       </div>
-      <div class="flex items-start justify-between gap-2 p-4">
-        <h2 class="text-sm font-medium leading-snug text-neutral-900">
+      <div class="flex min-h-28 min-w-0 flex-1 flex-col items-start gap-3 p-4">
+        <h2 class="w-full min-w-0 break-words text-sm font-medium leading-6 text-ink">
           {{ product.title }}
         </h2>
-        <p class="shrink-0 text-sm font-semibold text-neutral-900">
+        <p class="mt-auto max-w-full break-words text-sm font-semibold tabular-nums text-ink">
           {{ priceText }}
         </p>
       </div>

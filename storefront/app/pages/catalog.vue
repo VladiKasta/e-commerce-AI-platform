@@ -41,17 +41,25 @@ const categoryOffset = ref(0)
 const collectionOffset = ref(0)
 const catalog = useCatalog(filters.query)
 const categories = useCategories(() => ({ limit: 50, offset: categoryOffset.value }))
-const collections = useCollections(() => ({ limit: 50, offset: collectionOffset.value }))
+const collections = useCollections(() => ({
+	has_products: true,
+	limit: 50,
+	offset: collectionOffset.value,
+}))
+
 const categorySeo = useStoreSeo('category', () => filters.query.value.category ?? '')
 const collectionSeo = useStoreSeo('collection', () => filters.query.value.collection ?? '')
 await Promise.all([catalog, categories, collections, categorySeo, collectionSeo])
 const { data, pending, error, refresh } = catalog
 watchEffect(() => {
-	totalCount.value = data.value?.pagination.total ?? 0
-  accessibleCount.value = data.value?.pagination.accessibleTotal ?? totalCount.value
+	totalCount.value = data.value?.pagination.total ?? totalCount.value
+	accessibleCount.value = data.value?.pagination.accessibleTotal ?? data.value?.pagination.total ?? accessibleCount.value
 })
 const products = computed(() => data.value?.products ?? [])
-const facets = computed(() => data.value?.facets ?? [])
+// Keep the last rendered filter geometry while the next response is loading.
+const rendered = shallowRef(data.value)
+watch(data, value => { if (value) rendered.value = value })
+const facets = computed(() => rendered.value?.facets ?? [])
 const selected = computed(() => catalogSelectedFilters(filters.query.value, facets.value))
 const seoData = computed(() =>
 	filters.query.value.category ? categorySeo.data.value : collectionSeo.data.value
@@ -80,22 +88,38 @@ function priceText(product: CatalogProduct) {
 }
 // Normalize page-addressable URLs only after a response, never against a loading total.
 async function normalizePage() {
-  if (!pending.value && !error.value && data.value && page.value > totalPages.value) await navigateTo({ path: '/catalog', query: pageLink(totalPages.value), hash: route.hash }, { replace: true })
+	if (!pending.value && !error.value && data.value && page.value > totalPages.value)
+		await navigateTo(
+			{ path: '/catalog', query: pageLink(totalPages.value), hash: route.hash },
+			{ replace: true }
+		)
 }
 await normalizePage()
-if (import.meta.client) watch([page, totalPages, pending, data], () => { void normalizePage() })
+if (import.meta.client)
+	watch([page, totalPages, pending, data], () => {
+		void normalizePage()
+	})
 </script>
 <template>
 	<main class="mx-auto w-full max-w-5xl flex-1 px-4 py-10">
 		<header class="mb-8">
 			<h1 class="text-3xl font-bold tracking-tight">{{ seo.h1 }}</h1>
-			<p class="mt-2 text-sm text-neutral-600">
+			<p
+				v-if="!error"
+				class="mt-2 text-sm text-neutral-600"
+			>
 				Всего товаров: {{ totalCount }} · Страница {{ page }} из {{ totalPages }} · Валюта:
 				{{ currency.toUpperCase() }}
 			</p>
 		</header>
 
-    <UiFeedback v-if="data && accessibleCount < totalCount" class="mb-6">Найдено {{ totalCount }} товаров. Для постраничного просмотра доступны первые {{ accessibleCount }}. Уточните фильтры, чтобы сузить выборку.</UiFeedback>
+		<UiFeedback
+			v-if="data && accessibleCount < totalCount"
+			class="mb-6"
+		>
+			Найдено {{ totalCount }} товаров. Для постраничного просмотра доступны первые
+			{{ accessibleCount }}. Уточните фильтры, чтобы сузить выборку.
+		</UiFeedback>
 		<div class="mb-6 grid gap-4 sm:grid-cols-2">
 			<div class="min-w-0 space-y-2">
 				<label class="block text-sm font-medium">
@@ -177,7 +201,8 @@ if (import.meta.client) watch([page, totalPages, pending, data], () => { void no
 						:value="filters.query.value.collection ?? ''"
 						class="mt-1 min-h-11 w-full rounded-control border border-line bg-surface px-3"
 						@change="
-							filters.set({ collection: ($event.target as HTMLSelectElement).value || undefined })
+							(filters.set({ collection: ($event.target as HTMLSelectElement).value || undefined }),
+							console.log(collections))
 						"
 					>
 						<option
@@ -186,26 +211,17 @@ if (import.meta.client) watch([page, totalPages, pending, data], () => { void no
 						>
 							Все коллекции
 						</option>
-						<option
-							v-if="
-								filters.query.value.collection &&
-								!collections.data.value?.collections.some(
-									item => item.handle === filters.query.value.collection
-								)
-							"
-							:value="filters.query.value.collection"
-							selected
-						>
-							{{ filters.query.value.collection }}
-						</option>
-						<option
+						<template
 							v-for="collection in collections.data.value?.collections ?? []"
 							:key="collection.id"
-							:value="collection.handle ?? undefined"
-							:selected="collection.handle === filters.query.value.collection"
 						>
-							{{ collection.title }}
-						</option>
+							<option
+								:value="collection.handle ?? undefined"
+								:selected="collection.handle === filters.query.value.collection"
+							>
+								{{ collection.title }}
+							</option>
+						</template>
 					</select>
 				</label>
 				<p
@@ -251,6 +267,7 @@ if (import.meta.client) watch([page, totalPages, pending, data], () => { void no
 				:disabled="pending"
 				@change="changeQtyPerPage"
 			/>
+
 			<label class="flex min-w-0 flex-col gap-1 text-sm">
 				Сортировка
 				<select
@@ -258,6 +275,8 @@ if (import.meta.client) watch([page, totalPages, pending, data], () => { void no
 					class="min-h-11 max-w-full rounded-control border border-line bg-surface px-3"
 					@change="filters.set({ sort: ($event.target as HTMLSelectElement).value as CatalogSort })"
 				>
+					<option value="">По умолчанию</option>
+
 					<option
 						v-for="sort in data?.sortOptions ?? []"
 						:key="sort"
@@ -269,10 +288,10 @@ if (import.meta.client) watch([page, totalPages, pending, data], () => { void no
 				</select>
 			</label>
 		</div>
+
 		<section
-			v-if="selected.length || filtered"
-			aria-label="Выбранные фильтры"
-			class="mb-6 flex flex-wrap gap-2"
+						aria-label="Выбранные фильтры"
+			class="mb-6 flex min-h-11 flex-wrap items-start gap-2"
 		>
 			<button
 				v-for="item in selected"
@@ -288,6 +307,7 @@ if (import.meta.client) watch([page, totalPages, pending, data], () => { void no
 				{{ item.label }} ×
 			</button>
 			<UiButton
+        v-if="selected.length || filtered"
 				variant="secondary"
 				@click="filters.reset()"
 			>
@@ -297,7 +317,7 @@ if (import.meta.client) watch([page, totalPages, pending, data], () => { void no
 		<div class="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6">
 			<!-- Native details remains keyboard-accessible and usable before hydration. -->
 			<details
-				class="mb-6 rounded-card border border-line p-4"
+				class="store-disclosure store-filter-panel mb-6 min-w-0 rounded-card border border-line p-4"
 				open
 			>
 				<summary class="min-h-11 cursor-pointer font-semibold">Фильтры</summary>
@@ -316,26 +336,23 @@ if (import.meta.client) watch([page, totalPages, pending, data], () => { void no
 					:html="seoData.seoTextHtml"
 				/>
 
-				<div
-					v-if="pending"
-					class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
-					aria-busy="true"
-				>
-					<div
-						v-for="index in limit"
-						:key="index"
-						class="animate-pulse overflow-hidden rounded-xl border border-neutral-200 bg-white"
-					>
-						<div class="aspect-square w-full bg-neutral-200" />
-						<div class="space-y-2 p-4">
-							<div class="h-4 w-3/4 rounded bg-neutral-200" />
-							<div class="h-4 w-1/4 rounded bg-neutral-200" />
-						</div>
-					</div>
-				</div>
+				<UiProductSkeleton v-if="pending" :count="limit" />
 
+				<UiFeedback
+					v-else-if="error?.statusCode === 400"
+					tone="error"
+				>
+					Проверьте параметры каталога и номер страницы.
+					<NuxtLink
+						class="store-text-link"
+						to="/catalog"
+					>
+						Открыть каталог без фильтров
+					</NuxtLink>
+				</UiFeedback>
 				<div
 					v-else-if="error"
+					role="alert"
 					class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
 				>
 					<p class="font-medium">Не удалось загрузить каталог.</p>
@@ -375,12 +392,12 @@ if (import.meta.client) watch([page, totalPages, pending, data], () => { void no
 
 					<nav
 						v-if="totalPages > 1"
-						class="mt-10 flex items-center justify-center gap-3 text-sm"
+						class="mt-10 flex flex-wrap items-center justify-center gap-3 text-sm tabular-nums"
 						aria-label="Пагинация каталога"
 					>
 						<NuxtLink
 							:to="{ path: '/catalog', query: pageLink(page - 1) }"
-							class="rounded-lg border border-neutral-300 px-4 py-2 font-medium transition hover:border-neutral-500"
+							class="rounded-lg border border-neutral-300 px-4 py-2 font-medium transition-colors hover:border-neutral-500"
 							:class="page <= 1 ? 'pointer-events-none opacity-40' : ''"
 							:aria-disabled="page <= 1"
 							:tabindex="page <= 1 ? -1 : undefined"
@@ -392,7 +409,7 @@ if (import.meta.client) watch([page, totalPages, pending, data], () => { void no
 
 						<NuxtLink
 							:to="{ path: '/catalog', query: pageLink(page + 1) }"
-							class="rounded-lg border border-neutral-300 px-4 py-2 font-medium transition hover:border-neutral-500"
+							class="rounded-lg border border-neutral-300 px-4 py-2 font-medium transition-colors hover:border-neutral-500"
 							:class="page >= totalPages ? 'pointer-events-none opacity-40' : ''"
 							:aria-disabled="page >= totalPages"
 							:tabindex="page >= totalPages ? -1 : undefined"

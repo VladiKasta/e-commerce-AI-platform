@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { useSessionCustomer } from '~/utils/private-commerce'
 import { authReturnPath } from '~/utils/auth-navigation'
 const auth = useAuth()
 const route = useRoute()
 const busy = ref(false), failure = ref('')
-await auth.refresh()
+await useSessionCustomer()
 async function logout() {
   if (busy.value) return
   busy.value = true; failure.value = ''
@@ -13,7 +14,7 @@ async function logout() {
 }
 </script>
 <template>
-  <span v-if="auth.pending.value" role="status">Проверяем вход…</span>
+  <span v-if="auth.pending.value && !auth.loggedIn.value" role="status">Проверяем вход…</span>
   <span v-else-if="auth.error.value && auth.error.value.statusCode !== 401" role="status">Сессия недоступна <button type="button" class="store-text-link" @click="auth.refresh()">Повторить</button></span>
   <div v-else-if="auth.loggedIn.value" class="inline-flex min-h-11 items-center overflow-hidden rounded-control border border-line">
     <NuxtLink to="/account" class="inline-flex min-h-11 items-center px-3 text-sm text-ink transition-colors hover:bg-subtle">Личный кабинет</NuxtLink>

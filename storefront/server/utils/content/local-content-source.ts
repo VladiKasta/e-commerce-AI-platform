@@ -95,7 +95,7 @@ export function createLocalContentSource(options: LocalContentSourceOptions = {}
 
   /**
    * Загружает коллекцию: только обычные файлы нужного расширения; файлы с
-   * префиксом `_` игнорируются (служебные заметки); обход в порядке имен
+   * префиксом `_` или `._` игнорируются (заметки и AppleDouble); обход в порядке имен
    * детерминирован. Каждый файл валидируется независимо; черновики
    * исключаются целиком, дубли slug — первый файл побеждает, остальные
    * пропускаются с диагностикой.
@@ -111,7 +111,7 @@ export function createLocalContentSource(options: LocalContentSourceOptions = {}
       return []
     }
     const names = entries
-      .filter((entry) => entry.isFile() && entry.name.endsWith(extension) && !entry.name.startsWith("_"))
+      .filter((entry) => entry.isFile() && entry.name.endsWith(extension) && !entry.name.startsWith("_") && !entry.name.startsWith("._"))
       .map((entry) => entry.name)
       .sort()
 

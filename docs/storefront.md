@@ -1,8 +1,22 @@
 # Storefront: архитектура и план этапа 10
 
+## 10.10 — Storefront Feature Freeze, 14.12.2026
+
+[Матрица приёмки, измерения, дефекты и условия выпуска](storefront-acceptance.md) актуальнее исторических срезов ниже. [Карта 32 composables](composables.md) содержит примеры для новой темы. Согласованный объём 10.1–10.9 заморожен. Открыты обязательные проверки V1 и 8.5. STOP 8.7 сохранён.
+
+Nitro обслуживает [robots.txt и sitemap.xml](api.md). Источник списка товаров — публичный Store API. На главной Organization использует юридическое наименование из настроек либо имя магазина. В индикаторе входа ожидание общей сессии заменило принудительное повторное обновление. Для некорректных параметров каталога и поиска интерфейс показывает ошибку и ссылку для сброса. Ответ 400 отличается от 503 и от успешной пустой выдачи.
+
+## 10.9 — Личный кабинет, 14.12.2026
+
+Общий родительский маршрут `/account` с middleware `customer` защищает профиль, адреса и заказы. В мобильной версии навигация занимает два ряда. Выход через `useAuth.logout` очищает приватные данные через `useIdentityChange`. Приватные ответы используют прежний режим `private, no-store`.
+
+Профиль обновляет имя, фамилию и телефон через `useCustomer.update`. Email доступен только для чтения. Восстановление пароля ведёт на `/reset-password`. В адресной книге используются `useCustomer.addresses`, поля Checkout и страны регионов магазина. Основные адреса доставки и плательщика выбираются независимо. Checkout сохраняет приоритет адресов корзины.
+
+История использует `useOrders` с limit 10 и offset из страницы `?page=`. Деталь использует `useOrders({}, { detailOnly: true }).get(id)` без загрузки списка и `useOrderTracking(id)`. Цены и статусы поступают с сервера. Для варианта доступен только variant_id. Показываем только HTTP(S)-ссылки из tracking. Операции над заказами, включая transfer, исключены из текущей задачи до согласования.
+
 ## 10.8 — Authentication, 14.12.2026
 
-Маршруты: `/login`, `/register`, `/reset-password` (запрос письма и установка нового пароля), `/account` (защищенная начальная страница; профиль/заказы остаются10.9). Выход — POST через кнопку Header, отдельного GET logout нет. CustomerIndicator читает прежний useAuth/session, перед SSR ждет refresh; для кабинета middleware customer проверяет ту же сессию. Ошибка сервиса не выдается за успешный вход. Нет нового Auth Store/JWT/кеша/транспорта, backend и SDK не расширялись.
+Маршруты: `/login`, `/register`, `/reset-password` (запрос письма и установка нового пароля), `/account` (защищённая страница, расширенная в 10.9). Выход — POST через кнопку Header, отдельного GET logout нет. CustomerIndicator читает прежний useAuth/session, перед SSR ждет refresh; для кабинета middleware customer проверяет ту же сессию. Ошибка сервиса не выдается за успешный вход. Нет нового Auth Store/JWT/кеша/транспорта, backend и SDK не расширялись.
 
 AuthForm использует useAuth.login/register, native required/email, подтверждение пароля и локальный pending до первого await. Пароли очищаются после попытки; ошибок с сырыми ответами/PII нет. Return URL проверяется authReturnPath: только внутренний путь, без protocol-relative/backslash/control characters и перехода обратно на auth-страницы. Форма восстановления отвечает нейтрально для известного/неизвестного email;429 и отказ сервиса различаются без перечисления аккаунтов.
 
@@ -60,7 +74,7 @@ usePagination не менялся: каталог/поиск передают е
 
 Страница /search хранит q/фильтры/сортировку/page/limit в URL. Переиспользует ProductCard, CatalogFilters, PageSizeSelector и существующую пагинацию12/24/48; пользовательский каталог и его файлы не менялись. SearchScopeFilters читает категории/коллекции через прежние composables страницами по50. Количество товаров/фасеты/цены приходят с backend, не пересчитываются на клиенте. Общий сброс фильтров сохраняет q и чужие параметры; новый запрос из Header начинает новую выдачу. Есть loading/error/retry/empty; пустой q не вызывает API поиска. Числовые атрибуты range остаются справочными согласно прежнему контракту.
 
-SEO: useSeoContent дает noindex,follow и нормализованный self canonical без tracking, включая первоначальный SSR. Sitemap пока отсутствует: GET /sitemap.xml основной среды404, поисковых URL в существующем sitemap нет, но полноценная генерация sitemap не объявляется готовой и остается10.10.
+SEO: useSeoContent дает noindex,follow и нормализованный self canonical без tracking, включая первоначальный SSR. В 10.10 добавлен /sitemap.xml. Поисковые URL в него не включаются.
 
 Проверки:42/42 целевых unit/SFC tests5файлов; verify-search.mjs и регрессия verify/verify-catalog/verify-homepage/verify-product прошли в изолированном реальном Nuxt. Основной Store API read-only: название «Медуза»5, SKU STICKER-PACK1, описание «виниловых»1, характеристика «Хлопок»4, заведомо отсутствующий запрос0; подсказки5. По фактическому общему префиксу «Тестовый» проверены вторые SSR-страницы12/24/48; это небольшая проверка существующих товаров, не возобновление нагрузочных проб8.7. Проверены category/collection/size/price0/stockfalse/sort.
 
@@ -224,9 +238,9 @@ Page (маршрут, SEO, композиция секций)
 | `/order/:id` | Нет | 10.7: подтверждение заказа; ID не является credentials, нужен существующий guest proof текущей сессии либо разрешенный backend доступ покупателя |
 | `/login`, `/register` | Реализованы | 10.8: BFF auth; безопасный внутренний return path без open redirect |
 | `/reset-password` | Реализован | 10.8: запрос письма и установка пароля; token/email из существующей ссылки удаляются после захвата, не сериализуются в SSR payload |
-| `/account` | Нет | 10.9: профиль и адреса покупателя, SSR session guard + backend authorization |
+| `/account`, `/account/addresses` | Нет | 10.9: профиль и адреса покупателя, SSR session guard + backend authorization |
 | `/account/orders`, `/account/orders/:id` | Нет | 10.9: история/деталь/tracking, только свои заказы |
-| `/account/order-transfer` | Нет | 10.9: token/order_id из существующего email, accept/decline через useOrders.transfer; не переименовывать ссылку и не требовать auth для операций, где контракт допускает подтверждение токеном |
+| `/account/order-transfer` | Нет | Отложено до согласования: token/order_id из существующего email, accept/decline через useOrders.transfer; не переименовывать ссылку и не требовать auth для операций, где контракт допускает подтверждение токеном |
 
 Пути новых страниц — предложение. Единственный специально зафиксированный внешний контракт здесь — существующие ссылки `/reset-password` и `/account/order-transfer` из SMTP; их нужно обслужить без изменения backend. Новая публичная форма поиска заказа по номеру/email, OTP или доступ по одному ID не предлагаются.
 
@@ -300,7 +314,7 @@ Page (маршрут, SEO, композиция секций)
 
 ## План 10.1–10.10
 
-Согласованный фундамент10.1 реализован; 10.2–10.10 выполняются отдельно. Каждый следующий подэтап — небольшой reviewable diff; после реализации lint/typecheck, целевые тесты собственной логики, фактический сценарий в изоляции и запись в PROGRESS. Перед итоговым выпуском — полный набор, а не подмена его узкими тестами.
+Этапы 10.1–10.9 реализованы в зафиксированных границах. Для 10.10 действуют [материалы приёмки](storefront-acceptance.md). Перед выпуском требуется повторная проверка утверждённого артефакта на целевом окружении.
 
 | Подэтап | Уже есть | Недостающий объем и SDK | Критерии приемки |
 |---|---|---|---|
@@ -312,7 +326,7 @@ Page (маршрут, SEO, композиция секций)
 | **10.6 Cart** | useCart/BFF, UI нет | `/cart`, item quantity/remove, promotions, totals, индикатор | Просмотр не создает cart; guest/customer изолированы; quantity/ошибки остатка — backend; promo add/remove, refresh/reload; pending защищает UX, приватные IDs не видны в storage/URL/HTML; мутации только в isolated tests |
 | **10.7 Checkout** | Реализованы guest contact/address/shipping через useCart/useShipping/BFF | `/checkout`, contact/addresses, shipping/options/calculate/select, server totals; оплата/complete STOP | Сохранение/reload, серверная валидация, доставка/смена адреса, ошибки/retry, SSR/no-store и изоляция сессий проверены. Полная покупка не принята; auth на10.8, оплата только по отдельному решению |
 | **10.8 Authentication** | Реализованы useAuth/BFF страницы и CustomerIndicator, middleware customer | `/login`, `/register`, `/reset-password`, начальный `/account`; auth Checkout и отзывы | Регистрация/вход/выход/reset через существующий контракт; safe return path, noindex/private SSR, очищенный reset query/payload. Реальная изолированная приемка — PROGRESS.md; профиль/заказы10.9, оплата STOP |
-| **10.9 Customer Account & Orders** | useCustomer/useOrders/useOrderTracking, UI нет | Профиль, адреса, история/деталь/tracking/transfer, SSR route guard | Неавторизованный доступ закрыт до показа личных данных; чужой заказ/адрес недоступен даже по прямому URL; logout очищает прежние данные; пагинация, пустая история, backend статусы; transfer по существующей email-ссылке, без нового guest lookup/OTP |
+| **10.9 Customer Account & Orders** | useCustomer/useOrders/useOrderTracking | Реализованы профиль, адреса, история/деталь/tracking, SSR route guard | Неавторизованный доступ закрыт до показа личных данных; чужой заказ/адрес недоступен даже по прямому URL; logout очищает прежние данные; пагинация, пустая история, backend статусы; отложен transfer по существующей email-ссылке, без нового guest lookup/OTP |
 | **10.10 Storefront Acceptance** | CMS/SDK тестовая база, error.vue, SSR/redirect helpers | Общая изолированная регрессия/E2E, a11y/mobile/SSR/SEO, robots/sitemap в существующем frontend Nitro, build; useContent/useProducts/useCategories/useCollections и SEO helpers по существующим контрактам | Полный путь каталог → вариант → cart → checkout → order, auth/account/forms/reviews/CMS; private no-store, публичные метаданные в SSR, published-only sitemap и согласованный canonical/noindex; ошибки backend не soft404; production builds и фактический deployment приняты, 8.5 закрыт и нет P0/P1. Нагрузочный STOP8.7 не возобновляется этим пунктом |
 
 Зависимости внутри порядка: в 10.4 SDK уже позволяет добавить товар в корзину, но ссылка на страницу корзины появляется только в 10.6. Чтение отзывов реализуется в 10.4; полноценный пользовательский сценарий отправки отзыва после входа проверяется после 10.8 (до этого только авторизованная isolated fixture). В 10.7 возможен гостевой checkout, покупательский сценарий повторно проверяется после auth/account. Не объявлять весь путь покупки принятым до 10.10 и не показывать мертвые ссылки на будущие страницы.

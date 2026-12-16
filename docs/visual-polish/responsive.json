@@ -1,0 +1,506 @@
+[
+  {
+    "path": "/catalog",
+    "overflow": false,
+    "scrollWidth": 320,
+    "title": "Каталог",
+    "width": 320
+  },
+  {
+    "path": "/catalog",
+    "overflow": false,
+    "scrollWidth": 375,
+    "title": "Каталог",
+    "width": 375
+  },
+  {
+    "path": "/catalog",
+    "overflow": false,
+    "scrollWidth": 640,
+    "title": "Каталог",
+    "width": 640
+  },
+  {
+    "path": "/catalog",
+    "overflow": false,
+    "scrollWidth": 768,
+    "title": "Каталог",
+    "width": 768
+  },
+  {
+    "path": "/catalog",
+    "overflow": false,
+    "scrollWidth": 1024,
+    "title": "Каталог",
+    "width": 1024
+  },
+  {
+    "path": "/catalog",
+    "overflow": false,
+    "scrollWidth": 1440,
+    "title": "Каталог",
+    "width": 1440
+  },
+  {
+    "path": "/catalog",
+    "overflow": false,
+    "scrollWidth": 1920,
+    "title": "Каталог",
+    "width": 1920
+  },
+  {
+    "path": "/search?q=fixture",
+    "overflow": false,
+    "scrollWidth": 320,
+    "title": "Поиск товаров",
+    "width": 320
+  },
+  {
+    "path": "/search?q=fixture",
+    "overflow": false,
+    "scrollWidth": 375,
+    "title": "Поиск товаров",
+    "width": 375
+  },
+  {
+    "path": "/search?q=fixture",
+    "overflow": false,
+    "scrollWidth": 640,
+    "title": "Поиск товаров",
+    "width": 640
+  },
+  {
+    "path": "/search?q=fixture",
+    "overflow": false,
+    "scrollWidth": 768,
+    "title": "Поиск товаров",
+    "width": 768
+  },
+  {
+    "path": "/search?q=fixture",
+    "overflow": false,
+    "scrollWidth": 1024,
+    "title": "Поиск товаров",
+    "width": 1024
+  },
+  {
+    "path": "/search?q=fixture",
+    "overflow": false,
+    "scrollWidth": 1440,
+    "title": "Поиск товаров",
+    "width": 1440
+  },
+  {
+    "path": "/search?q=fixture",
+    "overflow": false,
+    "scrollWidth": 1920,
+    "title": "Поиск товаров",
+    "width": 1920
+  },
+  {
+    "path": "/",
+    "overflow": false,
+    "scrollWidth": 291,
+    "title": "Главная Foundation",
+    "width": 291
+  },
+  {
+    "path": "/",
+    "overflow": false,
+    "scrollWidth": 341,
+    "title": "Главная Foundation",
+    "width": 341
+  },
+  {
+    "path": "/",
+    "overflow": false,
+    "scrollWidth": 640,
+    "title": "Главная Foundation",
+    "width": 640
+  },
+  {
+    "path": "/",
+    "overflow": false,
+    "scrollWidth": 768,
+    "title": "Главная Foundation",
+    "width": 768
+  },
+  {
+    "path": "/",
+    "overflow": false,
+    "scrollWidth": 1024,
+    "title": "Главная Foundation",
+    "width": 1024
+  },
+  {
+    "path": "/",
+    "overflow": false,
+    "scrollWidth": 1440,
+    "title": "Главная Foundation",
+    "width": 1440
+  },
+  {
+    "path": "/",
+    "overflow": false,
+    "scrollWidth": 1920,
+    "title": "Главная Foundation",
+    "width": 1920
+  },
+  {
+    "path": "/product/fixture-multi",
+    "overflow": false,
+    "scrollWidth": 291,
+    "title": "Товар Foundation",
+    "width": 291
+  },
+  {
+    "path": "/product/fixture-multi",
+    "overflow": false,
+    "scrollWidth": 341,
+    "title": "Товар Foundation",
+    "width": 341
+  },
+  {
+    "path": "/product/fixture-multi",
+    "overflow": false,
+    "scrollWidth": 640,
+    "title": "Товар Foundation",
+    "width": 640
+  },
+  {
+    "path": "/product/fixture-multi",
+    "overflow": false,
+    "scrollWidth": 768,
+    "title": "Товар Foundation",
+    "width": 768
+  },
+  {
+    "path": "/product/fixture-multi",
+    "overflow": false,
+    "scrollWidth": 1024,
+    "title": "Товар Foundation",
+    "width": 1024
+  },
+  {
+    "path": "/product/fixture-multi",
+    "overflow": false,
+    "scrollWidth": 1440,
+    "title": "Товар Foundation",
+    "width": 1440
+  },
+  {
+    "path": "/product/fixture-multi",
+    "overflow": false,
+    "scrollWidth": 1920,
+    "title": "Товар Foundation",
+    "width": 1920
+  },
+  {
+    "path": "/cart",
+    "overflow": false,
+    "scrollWidth": 320,
+    "title": "Корзина",
+    "width": 320
+  },
+  {
+    "path": "/cart",
+    "overflow": false,
+    "scrollWidth": 375,
+    "title": "Корзина",
+    "width": 375
+  },
+  {
+    "path": "/cart",
+    "overflow": false,
+    "scrollWidth": 640,
+    "title": "Корзина",
+    "width": 640
+  },
+  {
+    "path": "/cart",
+    "overflow": false,
+    "scrollWidth": 768,
+    "title": "Корзина",
+    "width": 768
+  },
+  {
+    "path": "/cart",
+    "overflow": false,
+    "scrollWidth": 1024,
+    "title": "Корзина",
+    "width": 1024
+  },
+  {
+    "path": "/cart",
+    "overflow": false,
+    "scrollWidth": 1440,
+    "title": "Корзина",
+    "width": 1440
+  },
+  {
+    "path": "/cart",
+    "overflow": false,
+    "scrollWidth": 1920,
+    "title": "Корзина",
+    "width": 1920
+  },
+  {
+    "path": "/checkout",
+    "overflow": false,
+    "scrollWidth": 320,
+    "title": "Оформление заказа",
+    "width": 320
+  },
+  {
+    "path": "/checkout",
+    "overflow": false,
+    "scrollWidth": 375,
+    "title": "Оформление заказа",
+    "width": 375
+  },
+  {
+    "path": "/checkout",
+    "overflow": false,
+    "scrollWidth": 640,
+    "title": "Оформление заказа",
+    "width": 640
+  },
+  {
+    "path": "/checkout",
+    "overflow": false,
+    "scrollWidth": 768,
+    "title": "Оформление заказа",
+    "width": 768
+  },
+  {
+    "path": "/checkout",
+    "overflow": false,
+    "scrollWidth": 1024,
+    "title": "Оформление заказа",
+    "width": 1024
+  },
+  {
+    "path": "/checkout",
+    "overflow": false,
+    "scrollWidth": 1440,
+    "title": "Оформление заказа",
+    "width": 1440
+  },
+  {
+    "path": "/checkout",
+    "overflow": false,
+    "scrollWidth": 1920,
+    "title": "Оформление заказа",
+    "width": 1920
+  },
+  {
+    "path": "/login",
+    "overflow": false,
+    "scrollWidth": 320,
+    "title": "Вход",
+    "width": 320
+  },
+  {
+    "path": "/login",
+    "overflow": false,
+    "scrollWidth": 375,
+    "title": "Вход",
+    "width": 375
+  },
+  {
+    "path": "/login",
+    "overflow": false,
+    "scrollWidth": 640,
+    "title": "Вход",
+    "width": 640
+  },
+  {
+    "path": "/login",
+    "overflow": false,
+    "scrollWidth": 768,
+    "title": "Вход",
+    "width": 768
+  },
+  {
+    "path": "/login",
+    "overflow": false,
+    "scrollWidth": 1024,
+    "title": "Вход",
+    "width": 1024
+  },
+  {
+    "path": "/login",
+    "overflow": false,
+    "scrollWidth": 1440,
+    "title": "Вход",
+    "width": 1440
+  },
+  {
+    "path": "/login",
+    "overflow": false,
+    "scrollWidth": 1920,
+    "title": "Вход",
+    "width": 1920
+  },
+  {
+    "path": "/about",
+    "overflow": false,
+    "scrollWidth": 291,
+    "title": "О магазине Foundation",
+    "width": 291
+  },
+  {
+    "path": "/about",
+    "overflow": false,
+    "scrollWidth": 341,
+    "title": "О магазине Foundation",
+    "width": 341
+  },
+  {
+    "path": "/about",
+    "overflow": false,
+    "scrollWidth": 640,
+    "title": "О магазине Foundation",
+    "width": 640
+  },
+  {
+    "path": "/about",
+    "overflow": false,
+    "scrollWidth": 768,
+    "title": "О магазине Foundation",
+    "width": 768
+  },
+  {
+    "path": "/about",
+    "overflow": false,
+    "scrollWidth": 1024,
+    "title": "О магазине Foundation",
+    "width": 1024
+  },
+  {
+    "path": "/about",
+    "overflow": false,
+    "scrollWidth": 1440,
+    "title": "О магазине Foundation",
+    "width": 1440
+  },
+  {
+    "path": "/about",
+    "overflow": false,
+    "scrollWidth": 1920,
+    "title": "О магазине Foundation",
+    "width": 1920
+  },
+  {
+    "path": "/account/addresses",
+    "requestedWidth": 320,
+    "overflow": false,
+    "scrollWidth": 320,
+    "title": "Личный кабинет",
+    "width": 320
+  },
+  {
+    "path": "/account/addresses",
+    "requestedWidth": 375,
+    "overflow": false,
+    "scrollWidth": 375,
+    "title": "Личный кабинет",
+    "width": 375
+  },
+  {
+    "path": "/account/addresses",
+    "requestedWidth": 640,
+    "overflow": false,
+    "scrollWidth": 640,
+    "title": "Личный кабинет",
+    "width": 640
+  },
+  {
+    "path": "/account/addresses",
+    "requestedWidth": 768,
+    "overflow": false,
+    "scrollWidth": 768,
+    "title": "Личный кабинет",
+    "width": 768
+  },
+  {
+    "path": "/account/addresses",
+    "requestedWidth": 1024,
+    "overflow": false,
+    "scrollWidth": 1024,
+    "title": "Личный кабинет",
+    "width": 1024
+  },
+  {
+    "path": "/account/addresses",
+    "requestedWidth": 1440,
+    "overflow": false,
+    "scrollWidth": 1440,
+    "title": "Личный кабинет",
+    "width": 1440
+  },
+  {
+    "path": "/account/addresses",
+    "requestedWidth": 1920,
+    "overflow": false,
+    "scrollWidth": 1920,
+    "title": "Личный кабинет",
+    "width": 1920
+  },
+  {
+    "path": "/account/orders",
+    "requestedWidth": 320,
+    "overflow": false,
+    "scrollWidth": 320,
+    "title": "Личный кабинет",
+    "width": 320
+  },
+  {
+    "path": "/account/orders",
+    "requestedWidth": 375,
+    "overflow": false,
+    "scrollWidth": 375,
+    "title": "Личный кабинет",
+    "width": 375
+  },
+  {
+    "path": "/account/orders",
+    "requestedWidth": 640,
+    "overflow": false,
+    "scrollWidth": 640,
+    "title": "Личный кабинет",
+    "width": 640
+  },
+  {
+    "path": "/account/orders",
+    "requestedWidth": 768,
+    "overflow": false,
+    "scrollWidth": 768,
+    "title": "Личный кабинет",
+    "width": 768
+  },
+  {
+    "path": "/account/orders",
+    "requestedWidth": 1024,
+    "overflow": false,
+    "scrollWidth": 1024,
+    "title": "Личный кабинет",
+    "width": 1024
+  },
+  {
+    "path": "/account/orders",
+    "requestedWidth": 1440,
+    "overflow": false,
+    "scrollWidth": 1440,
+    "title": "Личный кабинет",
+    "width": 1440
+  },
+  {
+    "path": "/account/orders",
+    "requestedWidth": 1920,
+    "overflow": false,
+    "scrollWidth": 1920,
+    "title": "Личный кабинет",
+    "width": 1920
+  }
+]

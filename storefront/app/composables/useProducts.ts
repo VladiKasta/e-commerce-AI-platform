@@ -12,7 +12,6 @@ export function useProducts(
 	params: MaybeRefOrGetter<UseProductsParams> = {},
 	options: CommerceQueryOptions = {}
 ) {
-	console.log(params)
 	const commerce = useCommerce()
 	const { regionId } = useStore()
 	const query = computed(() => ({

@@ -24,13 +24,20 @@ const execute = async (action, value = {}) => {
 try {
   await cp(source, shop, { recursive: true, filter: name => {
     const relative = path.relative(source, name), parts = relative.split(path.sep)
-    return !parts.some(p => ['.git', 'node_modules', '.medusa', '.nuxt', '.output', '.data', '.cache'].includes(p) || p.startsWith('.starter-install')) &&
+    return !parts.some(p => ['.git', 'tls', 'node_modules', '.medusa', '.nuxt', '.output', '.data', '.cache'].includes(p) || p.startsWith('.starter-install')) &&
       !(parts[0]?.startsWith('.env') && parts[0] !== '.env.example') &&
       !(/^backend\/(static|private)\//.test(relative) && !relative.endsWith('.gitkeep'))
   } })
   process.chdir(shop)
   assert.match(project, /^ecommerce-install-acceptance-/)
   assert.ok(shop.startsWith(root + path.sep) && shop !== source)
+  // Only this disposable copy needs public endpoints. Avoid the main Admin HMR port.
+  await writeFile('docker-compose.override.yml', `services:
+  medusa:
+    ports: !override ["127.0.0.1:19090:19090"]
+  storefront:
+    ports: !override ["127.0.0.1:19300:19300"]
+`, { flag: 'wx' })
   let config = await readFile('.env.example', 'utf8')
   config = setEnv(config, { MEDUSA_PORT: '19090', NUXT_PORT: '19300', MEDUSA_INTERNAL_URL: 'http://medusa:19090', MAILPIT_ENABLED: 'false', NOTIFICATION_ENABLED: 'false' })
   await writeFile('.env', config, { mode: 0o600, flag: 'wx' })

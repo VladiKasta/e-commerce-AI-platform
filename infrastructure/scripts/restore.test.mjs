@@ -60,3 +60,32 @@ with tarfile.open(p/'archive.tar.gz','w:gz') as t:
 test('help documents prerequisites without touching Docker or asking for secrets', () => {
  const r=spawnSync(process.execPath,['infrastructure/scripts/restore.mjs','--help'],{encoding:'utf8'});assert.equal(r.status,0);assert.match(r.stdout,/empty DB/);
 });
+
+test('production restore requires matching worker, media and persistent Redis', () => {
+  const config = layout();
+  const s = config.services;
+  s.medusa.image = 'api:release';
+  Object.assign(s.medusa.environment, { MEDUSA_WORKER_MODE: 'server', REDIS_URL: 'redis://redis:6379' });
+  s.medusa.volumes = ['static', 'private'].map(name => ({
+    type: 'bind', source: '/test/backend/' + name, target: '/server/backend/' + name
+  }));
+  s.worker = structuredClone(s.medusa);
+  s.worker.environment.MEDUSA_WORKER_MODE = 'worker';
+  s.proxy = {};
+  s.redis.volumes = [{ type: 'volume', source: 'redis_data', target: '/data' }];
+  s.storefront.image = 'web:release';
+  delete s.storefront.volumes;
+  checkRestoreLayout('/test', config);
+  for (const change of [
+    x => { x.worker.image = 'other'; },
+    x => { x.worker.volumes[0].source = '/elsewhere'; },
+    x => { x.redis.volumes = []; },
+    x => { delete x.redis.volumes[0].source; },
+    x => { x.medusa.environment.MEDUSA_WORKER_MODE = 'shared'; },
+    x => { delete x.proxy; }
+  ]) {
+    const copy = structuredClone(config);
+    change(copy.services);
+    assert.throws(() => checkRestoreLayout('/test', copy));
+  }
+});

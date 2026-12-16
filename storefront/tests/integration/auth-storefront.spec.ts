@@ -31,6 +31,9 @@ beforeAll(async () => {
 })
 describe('Storefront authentication through real isolated Nitro and Medusa', () => {
   it('guards private SSR and renders public auth forms without private caching', async () => {
+    for (const path of ['/account/addresses', '/account/orders', '/account/orders/order_unknown']) {
+      expect((await owner.page(path)).status).toBe(302)
+    }
     const account = await owner.page('/account'); expect(account.status).toBe(302); expect(account.headers.get('location')).toContain('/login')
     for (const path of ['/login', '/register', '/reset-password']) {
       const page = await owner.page(path); expect(page.status).toBe(200); expect(page.headers.get('cache-control')).toContain('no-store'); expect(await page.text()).toContain('noindex')
@@ -47,6 +50,11 @@ describe('Storefront authentication through real isolated Nitro and Medusa', () 
   })
   it('prefills authorized checkout from profile/address without automatic cart writes', async () => {
     expect((await owner.call('customer/addresses', 'POST', address)).status).toBe(200)
+    const book = await owner.page('/account/addresses')
+    expect(book.headers.get('cache-control')).toContain('no-store')
+    expect((await book.text()).split('</main>')[0]).toContain('Profile street 1')
+    const orders = await owner.page('/account/orders')
+    expect((await orders.text()).split('</main>')[0]).toContain('Заказов пока нет')
     const page = await owner.page('/checkout'); const html = await page.text(); expect(page.status).toBe(200); expect(html).toContain(email); expect(html).toContain('Profile street 1'); expect(html).toContain('Оформление заказа недоступно')
   })
   it('saves authorized checkout and delivery through BFF, without payment', async () => {
@@ -102,6 +110,7 @@ describe('Storefront authentication through real isolated Nitro and Medusa', () 
       const sealed = await sealSession({ headers: new Headers(), context: { sessions: { starter_session: { id: randomUUID(), createdAt, data: { token: jwt } } } } }, config)
       const expired = new Session(); expired.cookies.set('starter_session', sealed)
       expect((await expired.page('/account')).status).toBe(302)
+      expect((await expired.page('/account/orders')).status).toBe(302)
       const session = await expired.call('session')
       expect(session.status).toBe(createdAt < Date.now() - 86400_000 ? 200 : 401)
       expect(JSON.stringify(session.data)).not.toContain(email)

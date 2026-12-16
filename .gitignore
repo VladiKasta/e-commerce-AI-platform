@@ -37,3 +37,5 @@ backend/private/*
 
 # Local resumable installer metadata (never credentials)
 .starter-install*
+
+/tls/

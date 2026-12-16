@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { productionLayout, checkMedia } from './production-layout.mjs';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -56,15 +57,19 @@ function validPrivateDir(value = '') {
   return path.posix.resolve('/server/backend', String(value).trim() || 'private') === '/server/backend/private';
 }
 export function checkLayout(root, config, containers) {
-  check(config.services && Object.keys(config.services).every(s => SERVICES.has(s)), 'Unsupported Compose layout: review extra services before backup.');
+  const production = productionLayout(root, config.services);
+  const allowed = production ? new Set([...SERVICES, 'worker', 'proxy']) : SERVICES;
+  check(config.services && Object.keys(config.services).every(s => allowed.has(s)), 'Unsupported Compose layout: review extra services before backup.');
   check(config.services.postgres && config.services.redis && config.services.medusa && config.services.storefront, 'Required Compose services are missing.');
   const mediaTargets = ['/server/backend/static', '/server/backend/private'];
-  const volumes = config.services.medusa.volumes || [];
-  check(volumes.some(v => v.type === 'bind' && v.target === '/server/backend' && path.resolve(v.source) === path.join(root, 'backend')), 'Unsupported backend mount.');
-  check(!volumes.some(v => mediaTargets.some(t => v.target !== '/server/backend' && (t === v.target || t.startsWith(v.target + '/') || v.target.startsWith(t + '/')))), 'Unsupported separate media mount.');
+  if (!production) {
+    const volumes = config.services.medusa.volumes || [];
+    check(volumes.some(v => v.type === 'bind' && v.target === '/server/backend' && path.resolve(v.source) === path.join(root, 'backend')), 'Unsupported backend mount.');
+    check(!volumes.some(v => mediaTargets.some(t => v.target !== '/server/backend' && (t === v.target || t.startsWith(v.target + '/') || v.target.startsWith(t + '/')))), 'Unsupported separate media mount.');
+  }
   for (const c of containers) {
     const s = c.Config.Labels?.['com.docker.compose.service'];
-    check(SERVICES.has(s), 'Unknown container in the Compose project.');
+    check(allowed.has(s), 'Unknown container in the Compose project.');
     const oneoff = c.Config.Labels?.['com.docker.compose.oneoff']?.toLowerCase() === 'true';
     check(!oneoff || (!INFRA.has(s) && ['exited', 'created'].includes(c.State.Status)), 'Unexpected active one-off container; finish maintenance commands before backup.');
     if (s === 'init') check(['exited', 'created'].includes(c.State.Status), 'Initialization/migrations are running; finish them before backup.');
@@ -81,10 +86,17 @@ export function checkLayout(root, config, containers) {
   const current = envMap(medusa), pgEnv = envMap(pg), desired = config.services.medusa.environment || {};
   const pgDesired = config.services.postgres.environment || {};
   check(medusa.Config.WorkingDir === '/server/backend' && validPrivateDir(current.FILE_PRIVATE_DIR) && validPrivateDir(desired.FILE_PRIVATE_DIR), 'Custom File Module path or working directory is not supported.');
-  const backend = medusa.Mounts?.find(m => m.Destination === '/server/backend');
-  const localBackend = path.join(root, 'backend');
-  check(backend?.Type === 'bind' && [localBackend, '/host_mnt' + localBackend].includes(backend.Source), 'Live backend bind mount differs from the project directory.');
-  check(!medusa.Mounts.some(m => mediaTargets.some(t => m.Destination !== '/server/backend' && (t === m.Destination || t.startsWith(m.Destination + '/') || m.Destination.startsWith(t + '/')))), 'Live container has an unsupported separate media mount.');
+  if (production) {
+    checkMedia(root, medusa.Mounts);
+    const worker = unique('worker');
+    checkMedia(root, worker.Mounts);
+    check(worker.Image === medusa.Image && !storefront.Mounts.length, 'Unexpected live production layout.');
+  } else {
+    const backend = medusa.Mounts?.find(m => m.Destination === '/server/backend');
+    const localBackend = path.join(root, 'backend');
+    check(backend?.Type === 'bind' && [localBackend, '/host_mnt' + localBackend].includes(backend.Source), 'Live backend bind mount differs from the project directory.');
+    check(!medusa.Mounts.some(m => mediaTargets.some(t => m.Destination !== '/server/backend' && (t === m.Destination || t.startsWith(m.Destination + '/') || m.Destination.startsWith(t + '/')))), 'Live container has an unsupported separate media mount.');
+  }
   for (const key of ['DATABASE_URL', 'JWT_SECRET', 'COOKIE_SECRET', 'MEDUSA_PUBLIC_URL', 'FILE_PRIVATE_DIR', 'MEILISEARCH_MASTER_KEY']) {
     check((current[key] || '') === String(desired[key] ?? ''), `Compose configuration differs from the existing Medusa container (${key}); resolve before backup.`);
   }

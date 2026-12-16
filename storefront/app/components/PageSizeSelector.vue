@@ -18,14 +18,15 @@ const emit = defineEmits<{
 </script>
 
 <template>
-	<div class="flex flex-wrap gap-2">
+	<div class="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:flex-wrap">
 		<button
 			v-for="size in props.options"
 			:key="size"
 			type="button"
-			class="rounded-lg border border-neutral-300 px-4 py-2 font-medium transition hover:border-neutral-500 disabled:pointer-events-none disabled:opacity-50"
+			class="min-h-11 min-w-0 rounded-control border border-line px-2 py-2 text-sm font-medium tabular-nums transition-colors sm:px-4 hover:border-neutral-500 disabled:pointer-events-none disabled:opacity-50"
 			:class="size === props.modelValue ? 'border-neutral-900 bg-neutral-200' : ''"
 			:disabled="props.disabled"
+      :aria-pressed="size === props.modelValue"
 			@click="emit('change', size)"
 		>
 			{{ size }} на странице

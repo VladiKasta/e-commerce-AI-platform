@@ -56,7 +56,7 @@ export type CommerceCategoryListParams = FindParams &
 export type CommerceCategoryParams = HttpTypes.StoreProductCategoryParams &
   CommerceRequestOptions
 
-export type CommerceCollectionListParams = FindParams &
+export type CommerceCollectionListParams = { has_products?: boolean } & FindParams &
   HttpTypes.StoreCollectionListParams &
   CommerceRequestOptions
 

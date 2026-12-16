@@ -47,3 +47,66 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Input boundaries need more contrast than decorative card separators. */
+main :is(input, select, textarea).border-line:enabled {
+  border-color: color-mix(in srgb, var(--color-muted) 70%, var(--color-line));
+}
+
+/* Stable controls share geometry; focus outlines do not consume layout space. */
+@layer base {
+  html { scrollbar-gutter: stable; }
+  :where(main, header, footer) :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    font: inherit;
+    line-height: 1.5;
+    min-width: 0;
+    max-width: 100%;
+  }
+  :where(main, header) select {
+    appearance: none;
+    padding-inline-end: 2.5rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23525252' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.75rem center;
+    background-repeat: no-repeat;
+    background-size: 1.25rem;
+  }
+  :where(main, header) :where(input, select):not([type="checkbox"]):not([type="radio"]) {
+    min-height: 2.75rem;
+  }
+  input[type="number"] { font-variant-numeric: tabular-nums; }
+  input:is([type="checkbox"], [type="radio"]) {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    accent-color: var(--color-primary);
+  }
+  :where(button, summary, label) { overflow-wrap: anywhere; }
+}
+
+@layer components {
+  .store-filter-option {
+    @apply grid min-h-11 min-w-0 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] items-start gap-x-3 py-2.5 text-sm leading-6;
+  }
+  .store-filter-option input { margin-block-start: 0.25rem; }
+  .store-filter-count { @apply text-right tabular-nums text-muted; overflow-wrap: anywhere; }
+  .store-filter-group { @apply border-b border-line pb-4; }
+  .store-disclosure > summary {
+    @apply flex min-h-11 min-w-0 cursor-pointer list-none items-center justify-between gap-3 font-semibold;
+  }
+  .store-disclosure > summary::after {
+    content: "";
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: 0 0 1.25rem;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23525252' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+    transform-origin: center;
+    transition: transform 150ms ease;
+  }
+  .store-disclosure[open] > summary::after { transform: rotate(180deg); }
+  .store-disclosure > summary::marker { content: ""; }
+  .store-filter-panel > summary { @apply mb-3; }
+  .store-filter-panel:not([open]) > summary { @apply mb-0; }
+}
+
+/* Keep room for the select indicator even on fields using px utilities. */
+:where(main, header) select { padding-inline-end: 2.5rem; }

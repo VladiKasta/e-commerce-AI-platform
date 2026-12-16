@@ -26,10 +26,10 @@ watch(() => route.fullPath, closeDetails)
   <nav ref="navigation" :aria-label="label" @keydown.esc="escape">
     <ul class="min-w-0 gap-1" :class="stacked ? 'flex flex-col' : 'flex flex-wrap items-center'">
       <li v-for="(item, index) in items" :key="`${item.url}:${index}`" class="min-w-0">
-        <details v-if="item.children?.length && !stacked" class="relative">
+        <details v-if="item.children?.length && !stacked" class="store-disclosure relative">
           <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-control px-3 py-2 text-sm text-muted hover:bg-subtle hover:text-ink">
             <span class="break-words">{{ item.label }}</span>
-            <span aria-hidden="true">⌄</span>
+
           </summary>
           <ul class="absolute left-0 z-20 mt-1 w-60 max-w-[calc(100vw-2rem)] space-y-1 rounded-card border border-line bg-surface p-2 shadow-sm">
             <li><NuxtLink :to="item.url" class="store-nav-link" @click="navigate">{{ item.label }}</NuxtLink></li>

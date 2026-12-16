@@ -1,3 +1,4 @@
+import { categoryPath, categoryPositions } from "../../utils/category-attributes"
 import type {
   AttributeDataType,
   AttributeFilterType,
@@ -106,7 +107,7 @@ export interface ProductWithCategoriesResponse {
   product: {
     id: string
     title: string
-    categories: Array<{ id: string; name: string; handle: string }>
+    categories: Array<{ id: string; name: string; handle: string; mpath: string }>
   }
 }
 
@@ -294,7 +295,7 @@ export const productAttributeValuesApi = {
 // Match the native Medusa 2.23 product detail prefix: useUpdateProduct
 // invalidates ["products", "detail", id] after an organization/category edit.
 // Keep the projection in the key to avoid sharing a partial response with other views.
-const PRODUCT_CATEGORY_FIELDS = "+categories.id,+categories.name,+categories.handle"
+const PRODUCT_CATEGORY_FIELDS = "+categories.id,+categories.name,+categories.handle,+categories.mpath"
 export const productCategoriesQueryKey = (productId: string) =>
   ["products", "detail", productId, { query: { fields: PRODUCT_CATEGORY_FIELDS } }] as const
 
@@ -306,8 +307,8 @@ export const productCategoriesOf = (productId: string) =>
 /**
  * Характеристики, доступные товару, по семантике backend:
  *  - товар без категорий → все характеристики (каталог без категории);
- *  - категория без привязок → все характеристики;
- *  - категория с привязками → только привязанный набор;
+ *  - ветка без привязок → все характеристики;
+ *  - иначе → собственные и унаследованные характеристики;
  *  - объединение категорий без дубликатов;
  *  - характеристики с назначенными значениями — всегда (редактирование
  *    и удаление доступны независимо от категорий).
@@ -315,7 +316,7 @@ export const productCategoriesOf = (productId: string) =>
  */
 export function computeAvailableAttributes(
   allAttributes: AttributeDTO[],
-  productCategories: Array<{ id: string }>,
+  productCategories: Array<{ id: string; mpath?: string }>,
   assignedByAttribute: Map<string, Array<string | number | boolean>>
 ): AttributeDTO[] {
   const assignedIds = new Set(assignedByAttribute.keys())
@@ -325,26 +326,17 @@ export function computeAvailableAttributes(
       return allAttributes
     }
 
-    const categoriesWithBindings = new Set(
-      allAttributes.flatMap((attribute) =>
-        attribute.categories.map((binding) => binding.category_id)
-      )
+    const bindings = allAttributes.flatMap((attribute) =>
+      attribute.categories.map((binding) => ({ ...binding, attribute_id: attribute.id }))
     )
-
-    // Категория без единой привязки открывает все характеристики.
-    if (productCategories.some((category) => !categoriesWithBindings.has(category.id))) {
-      return allAttributes
-    }
-
     const scope = new Set<string>()
-    const productCategoryIds = new Set(productCategories.map((category) => category.id))
-    for (const attribute of allAttributes) {
-      if (
-        attribute.categories.some((binding) =>
-          productCategoryIds.has(binding.category_id)
-        )
-      ) {
-        scope.add(attribute.id)
+    for (const category of productCategories) {
+      const positions = categoryPositions(categoryPath(category), bindings)
+      if (!positions.size) {
+        return allAttributes
+      }
+      for (const id of positions.keys()) {
+        scope.add(id)
       }
     }
     return allAttributes.filter((attribute) => scope.has(attribute.id))

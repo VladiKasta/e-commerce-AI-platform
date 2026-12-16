@@ -33,7 +33,9 @@ describe('CMS pages in real Nuxt SSR with Medusa ContentSource', () => {
     expect((await html(`/${stamp}`)).status).toBe(404)
     expect((await html(`/news/${stamp}`)).status).toBe(404)
     expect((await html(`/${stamp}-missing`)).status).toBe(404)
-    expect((await html('/account')).status).toBe(404)
+    const account = await html('/account')
+    expect(account.status).toBe(302)
+    expect(account.location).toContain('/login')
     expect((await html('/catalog')).status).toBe(200)
   })
   it('publishes arbitrary pages/news without a build and returns body + forms in SSR HTML', async () => {

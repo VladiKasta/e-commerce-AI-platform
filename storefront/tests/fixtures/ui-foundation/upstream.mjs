@@ -14,6 +14,7 @@ let promoCodes = []
 let contact = { email: null, shipping_address: null, billing_address: null }
 let shippingMethod = null
 let mode = 'normal'
+let visualDelay = 0
 const product = { id: 'prod_fixture', handle: 'fixture-product', title: 'Товар Foundation', description: 'Проверка SSR', images: [], thumbnail: null, options: [], variants: [{ id: 'variant_fixture', title: 'Основной', manage_inventory: false, calculated_price: { calculated_amount: 1200, currency_code: 'rub' } }] }
 const page = { slug: 'about', title: 'О магазине Foundation', template: 'default', body: '## SSR Foundation\n\n**Безопасный контент**', formSlugs: ['contact'], seo: { metaTitle: 'Индивидуальный заголовок', metaDescription: 'SSR description' }, publishedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' }
 const form = { slug: 'contact', title: 'Обратная связь', description: 'Fixture', success_message: 'Готово', consent: { required: true, text: 'Согласие fixture', version: '1' }, fields: [{ key: 'name', type: 'text', label: 'Ваше имя', order: 0, required: true }] }
@@ -23,12 +24,26 @@ const server = createServer(async (req, res) => {
   res.setHeader('access-control-allow-headers', 'x-publishable-api-key,content-type')
   res.setHeader('access-control-allow-methods', 'GET,OPTIONS')
   const url = new URL(req.url, 'http://127.0.0.1:19096')
-  const send = (status, data) => { res.statusCode = status; res.end(JSON.stringify(data)) }
+  const send = (status, data) => {
+    if (mode === 'visual-stress' && data?.facets) {
+      data.facets = data.facets.map(facet => facet.code === 'size' ? {
+        ...facet, label: 'Очень длинное название характеристики с несколькими словами',
+        options: facet.options.map((option, i) => ({ ...option,
+          label: i ? 'ЗначениеБезПробеловДляПроверкиПереносаТекста' : 'Очень длинное значение характеристики с переносом на несколько строк',
+          count: i ? 1000000 : 123456789 }))
+      } : facet)
+      data.products = data.products.map((item, i) => ({ ...item,
+        title: i % 2 ? 'Короткое название' : 'Очень длинное название товара с дополнительным описанием материала и размера',
+        price: { ...item.price, amount: i % 2 ? 1200 : 12345678 }
+      }))
+    }
+    res.statusCode = status; res.end(JSON.stringify(data)) }
   if (req.method === 'OPTIONS') return send(204, null)
   // Control route belongs only to this fixture, not Nuxt or the shipped API.
   if (url.pathname === '/__fixture' && req.method === 'POST') {
     let body = ''; for await (const chunk of req) body += chunk
-    const input = JSON.parse(body); mode = ['normal','empty','unavailable','home-empty','home-unavailable','banner-unavailable','products-unavailable','products-empty','home-updated','catalog-unavailable','catalog-empty','product-unavailable','reviews-unavailable','cart-unavailable','review-forbidden','reviews-empty','search-unavailable','search-empty','suggestions-unavailable','catalog-window','shipping-unavailable','shipping-empty'].includes(input.mode) ? input.mode : 'normal'
+    const input = JSON.parse(body); mode = ['visual-stress','normal','empty','unavailable','home-empty','home-unavailable','banner-unavailable','products-unavailable','products-empty','home-updated','catalog-unavailable','catalog-empty','product-unavailable','reviews-unavailable','cart-unavailable','review-forbidden','reviews-empty','search-unavailable','search-empty','suggestions-unavailable','catalog-window','shipping-unavailable','shipping-empty'].includes(input.mode) ? input.mode : 'normal'
+    visualDelay = Math.min(3000, Math.max(0, Number(input.delayMs) || 0))
     requests.length = 0
     searchRequests.length = 0
     writes.length = 0
@@ -122,6 +137,7 @@ const server = createServer(async (req, res) => {
       return send(200, { suggestions: q && q !== 'missing' ? [{ text: q + ' — Товар Foundation', product_id: 'prod_fixture', handle: 'fixture-product', sku: 'FIXTURE' }] : [] })
     }
     if (p === '/store/catalog' || p === '/store/search') {
+      if (visualDelay) await new Promise(resolve => setTimeout(resolve, visualDelay))
       if (p === '/store/search') searchRequests.push({ path: p, q: url.searchParams.get('q') ?? '' })
       if (p === '/store/search' && mode === 'search-unavailable') return send(503, {})
       if (mode === 'catalog-unavailable') return send(503, { type: 'search_unavailable', message: 'Search unavailable' })
@@ -140,6 +156,8 @@ const server = createServer(async (req, res) => {
         { code: 'rating', label: 'Рейтинг', type: 'range', unit: '', min: 1, max: 5 },
       ], sortOptions: ['relevance','price_asc','price_desc','newest','title_asc'] })
     }
+    if (p === '/store/orders') return send(200, { orders: [], count: 0, limit: Number(url.searchParams.get('limit') ?? 10), offset: Number(url.searchParams.get('offset') ?? 0) })
+    if (p === '/store/available-collections') return send(200, { collections: [{ id: 'pcol_fixture', title: 'Летняя коллекция', handle: 'summer' }], count: 1, limit: 50, offset: 0 })
     if (p === '/store/regions') return send(200, { regions: [{ id: 'reg_fixture', name: 'Россия', currency_code: 'rub', countries: [{ iso_2: 'ru', display_name: 'Россия', name: 'Russia' }] }], count: 1 })
     if (p === '/store/products' && mode === 'products-empty') return send(200, { products: [], count: 0, limit: 6, offset: 0 })
     if (p === '/store/products' && mode === 'products-unavailable') return send(503, { message: 'Fixture products unavailable' })

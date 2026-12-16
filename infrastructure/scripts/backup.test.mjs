@@ -75,7 +75,7 @@ async function setup(t, mode='ok') {
   await fs.mkdir(path.join(root,'infrastructure/scripts'),{recursive:true});
   await fs.mkdir(bin);
   await fs.mkdir(out,{mode:0o700});
-  await fs.copyFile(fileURLToPath(new URL('./backup.mjs',import.meta.url)),path.join(root,'infrastructure/scripts/backup.mjs'));
+  for (const file of ['backup.mjs', 'production-layout.mjs']) await fs.copyFile(fileURLToPath(new URL('./' + file,import.meta.url)),path.join(root,'infrastructure/scripts/' + file));
   for(const d of DIRS){await fs.mkdir(path.join(root,d),{recursive:true});await fs.writeFile(path.join(root,d,'example.txt'),d);}
   for(const f of ['.env','.env.example','docker-compose.yml'])await fs.writeFile(path.join(root,f),'mock-only');
   for(const [f,v] of [['package.json',{version:'0.1.0'}],['backend/package.json',{dependencies:{'@medusajs/medusa':'2.23.0'}}],['storefront/package.json',{dependencies:{nuxt:'4.7.0'}}]])await fs.writeFile(path.join(root,f),JSON.stringify(v));
