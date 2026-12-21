@@ -24,6 +24,8 @@ import {
   AttributeFilterType,
   DATA_TYPE_LABELS,
   FILTER_TYPE_LABELS,
+  attributeFields,
+  valueFilters,
   attributesApi,
 } from "../../lib/catalog-attributes"
 
@@ -162,7 +164,9 @@ const AttributeListPage = () => {
                 </Table.Cell>
                 <Table.Cell>{attribute.name}</Table.Cell>
                 <Table.Cell>{DATA_TYPE_LABELS[attribute.data_type]}</Table.Cell>
-                <Table.Cell>{FILTER_TYPE_LABELS[attribute.filter_type]}</Table.Cell>
+                <Table.Cell>{attribute.filterable
+                  ? FILTER_TYPE_LABELS[attributeFields(attribute.data_type, attribute.filter_type, true).filterType]
+                  : "—"}</Table.Cell>
                 <Table.Cell>
                   {attribute.options.length > 0 ? (
                     <Badge size="2xsmall" color="orange">
@@ -279,16 +283,18 @@ const CreateAttributeDrawer = ({
   const [form, setForm] = useState<CreateFormState>(emptyCreateState)
   const [validation, setValidation] = useState<string | null>(null)
 
+  const fields = attributeFields(form.data_type, form.filter_type, form.filterable)
+
   const createMutation = useMutation({
     mutationFn: () =>
       attributesApi.create({
         code: form.code.trim(),
         name: form.name.trim(),
         data_type: form.data_type,
-        filter_type: form.filter_type,
-        unit: form.unit.trim() || null,
+        filter_type: fields.filterType,
+        ...(fields.unit && { unit: form.unit.trim() || null }),
         filterable: form.filterable,
-        position: Number(form.position) || 0,
+        position: form.filterable ? Number(form.position) || 0 : 0,
       }),
     onSuccess: () => {
       toast.success("Характеристика создана")
@@ -359,42 +365,46 @@ const CreateAttributeDrawer = ({
                 </Select.Content>
               </Select>
             </Field>
-            <Field label="Тип фильтра" hint="Как характеристика показывается в фильтрах витрины">
-              <Select
-                value={form.filter_type}
-                onValueChange={(value) =>
-                  setForm({ ...form, filter_type: value as AttributeFilterType })
-                }
-              >
-                <Select.Trigger>
-                  <Select.Value />
-                </Select.Trigger>
-                <Select.Content>
-                  {(Object.entries(FILTER_TYPE_LABELS) as Array<[AttributeFilterType, string]>).map(
-                    ([value, label]) => (
+            {fields.chooseFilter && (
+              <Field label="Тип фильтра" hint="Как характеристика показывается в фильтрах витрины">
+                <Select
+                  value={fields.filterType}
+                  onValueChange={(value) =>
+                    setForm({ ...form, filter_type: value as AttributeFilterType })
+                  }
+                >
+                  <Select.Trigger>
+                    <Select.Value />
+                  </Select.Trigger>
+                  <Select.Content>
+                    {valueFilters.map((value) => (
                       <Select.Item key={value} value={value}>
-                        {label}
+                        {FILTER_TYPE_LABELS[value]}
                       </Select.Item>
-                    )
-                  )}
-                </Select.Content>
-              </Select>
-            </Field>
-            <Field label="Единица измерения" hint="Необязательно: мм, г/м², «»">
-              <Input
-                value={form.unit}
-                onChange={(event) => setForm({ ...form, unit: event.target.value })}
-              />
-            </Field>
-            <div className="flex items-center justify-between">
-              <Field label="Позиция в фильтрах" hint="Чем меньше, тем выше">
+                    ))}
+                  </Select.Content>
+                </Select>
+              </Field>
+            )}
+            {fields.unit && (
+              <Field label="Единица измерения" hint="Например, мм или л.с.">
                 <Input
-                  type="number"
-                  value={form.position}
-                  className="w-20"
-                  onChange={(event) => setForm({ ...form, position: event.target.value })}
+                  value={form.unit}
+                  onChange={(event) => setForm({ ...form, unit: event.target.value })}
                 />
               </Field>
+            )}
+            <div className="flex items-center justify-between">
+              {form.filterable && (
+                <Field label="Позиция в фильтрах" hint="Чем меньше, тем выше">
+                  <Input
+                    type="number"
+                    value={form.position}
+                    className="w-20"
+                    onChange={(event) => setForm({ ...form, position: event.target.value })}
+                  />
+                </Field>
+              )}
               <div className="flex flex-col items-end gap-1">
                 <Switch
                   checked={form.filterable}

@@ -249,6 +249,8 @@ curl "http://localhost:9000/store/catalog?filter%5Bbrand%5D=deep-sea,urban-basic
 
 `total: 6` (3 товара Deep Sea + 3 Urban Basic — OR внутри одного фильтра). Комбинация `filter[brand]=...&filter[size]=M` — AND между разными фильтрами.
 
+Для числовых характеристик в /store/search и /store/catalog действует единый [формат диапазона](filters.md), например `filter[rating]=4.1..4.3`.
+
 ### Disjunctive-пересчет фасетов
 
 ```bash

@@ -25,17 +25,21 @@ export function catalogSelectedFilters(query: CatalogQuery, facets: CatalogFacet
   for (const [code, values] of Object.entries(query.filter ?? {})) {
     const facet = facets.find(item => item.code === code)
     for (const value of values) {
-      const label = facet && 'options' in facet ? facet.options.find(option => option.value === value)?.label : undefined
+      let label = facet && 'options' in facet ? facet.options.find(option => option.value === value)?.label : undefined
+      if (facet?.type === 'range' && value.includes('..')) {
+        const [min, max] = value.split('..')
+        label = [min && `от ${min}`, max && `до ${max}`, facet.unit].filter(Boolean).join(' ')
+      }
       selected.push({ key: `${code}:${value}`, label: `${facet?.label ?? code}: ${label ?? value}`, code, values: values.filter(item => item !== value) })
     }
   }
   return selected
 }
 
-/** Empty boundaries remove the price filter; invalid ranges never reach the API. */
-export function catalogPriceBounds(minimum: string, maximum: string): Pick<CatalogQuery, 'price_min' | 'price_max'> | null {
+/** Empty boundaries remove the filter; invalid ranges never reach the API. */
+export function catalogBounds(minimum: string, maximum: string, price: boolean) {
   const min = minimum.trim() ? Number(minimum) : undefined
   const max = maximum.trim() ? Number(maximum) : undefined
-  if ([min, max].some(value => value !== undefined && (!Number.isFinite(value) || value < 0)) || (min !== undefined && max !== undefined && min > max)) return null
-  return { price_min: min, price_max: max }
+  if ([min, max].some(value => value !== undefined && (!Number.isFinite(value) || (price && value < 0))) || (min !== undefined && max !== undefined && min > max)) return null
+  return { min, max }
 }

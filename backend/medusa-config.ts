@@ -1,3 +1,4 @@
+import { feedAdminPlugin } from "./src/utils/feed-admin-plugin"
 import { createRequire } from "node:module"
 import { configureHttpLogRedaction } from "./src/utils/http-log-redaction"
 import { loadEnv, defineConfig } from "@medusajs/framework/utils"
@@ -39,6 +40,8 @@ module.exports = defineConfig({
       // Docker-развёртываний, исправлен в документации Medusa
       // (medusajs/medusa#14545).
       return {
+        plugins: [feedAdminPlugin()],
+        optimizeDeps: { rolldownOptions: { plugins: [feedAdminPlugin()] } },
         server: {
           host: "0.0.0.0",
           allowedHosts: ["localhost", ".localhost", "127.0.0.1"],

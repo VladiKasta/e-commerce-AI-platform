@@ -146,6 +146,24 @@ export const FILTER_TYPE_LABELS: Record<AttributeFilterType, string> = {
   boolean: "Да/Нет",
 }
 
+export const valueFilters = ["checkbox", "select", "radio", "color"] as const
+
+// catalog-search определяет диапазон и флаг по типу данных.
+export function attributeFields(type: AttributeDataType, filter: AttributeFilterType, filterable: boolean) {
+  const numeric = type === "number"
+  const logical = type === "boolean"
+  const choice = type === "select" || type === "multi_select"
+  const filterType: AttributeFilterType = numeric ? "range" : logical ? "boolean"
+    : filter === "range" || filter === "boolean" ? "checkbox" : filter
+  return {
+    filterType,
+    chooseFilter: filterable && !numeric && !logical,
+    unit: numeric,
+    variantOption: !numeric && !logical,
+    options: choice ? "choices" : filterable && !numeric ? "labels" : null,
+  } as const
+}
+
 type RequestOptions = {
   method?: string
   body?: unknown

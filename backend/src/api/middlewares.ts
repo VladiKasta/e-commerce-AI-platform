@@ -73,6 +73,7 @@ import { validateSeoMetadata } from "./middlewares/seo-metadata"
 export default defineMiddlewares({
   routes: [
     { matcher: "/admin/{*splat}", middlewares: [authenticate("user", ["session", "bearer", "api-key"], { allowUnauthenticated: true, allowUnregistered: true }), ensureActiveAdmin] },
+    { methods: ["POST"], matcher: "/admin/notifications/feed/delete", bodyParser: { sizeLimit: "1kb" }, middlewares: [authenticate("user", ["session", "bearer"])] },
     { methods: ["POST"], matcher: "/admin/backups", bodyParser: { sizeLimit: "1kb" }, middlewares: [] },
     { methods: ["POST"], matcher: "/store/products/:id/reviews", bodyParser: { sizeLimit: "16kb" }, middlewares: [authenticate("customer", ["session", "bearer"]), limitReviewSubmission] },
     { methods: ["POST"], matcher: "/store/forms/:slug/submissions", bodyParser: { sizeLimit: "29mb" }, middlewares: [limitFormSubmission] },

@@ -21,6 +21,8 @@ import {
   categoriesApi,
   DATA_TYPE_LABELS,
   FILTER_TYPE_LABELS,
+  attributeFields,
+  valueFilters,
   attributesApi,
   type AttributeDTO,
   type AttributeOptionDTO,
@@ -90,13 +92,7 @@ const AttributeDetailPage = () => {
         </Text>
       </div>
 
-      <EditAttributeSection attribute={attribute} onUpdated={invalidate} />
-      <CategoriesSection
-        attributeId={attribute.id}
-        bindings={[...attribute.categories].sort((a, b) => a.position - b.position)}
-        onChanged={invalidate}
-      />
-      <OptionsSection attributeId={attribute.id} onChanged={invalidate} />
+      <EditAttributeSection key={attribute.id} attribute={attribute} onUpdated={invalidate} />
     </div>
   )
 }
@@ -289,15 +285,19 @@ const EditAttributeSection = ({
     option_title: attribute.option_title ?? "",
   })
 
+  const fields = attributeFields(attribute.data_type, form.filter_type, form.filterable)
+
+  const showOption = fields.variantOption || Boolean(attribute.option_title)
+
   const updateMutation = useMutation({
     mutationFn: () =>
       attributesApi.update(attribute.id, {
         name: form.name.trim(),
-        filter_type: form.filter_type,
-        unit: form.unit.trim() || null,
+        ...(form.filterable && { filter_type: fields.filterType }),
+        ...(fields.unit && { unit: form.unit.trim() || null }),
         filterable: form.filterable,
-        position: Number(form.position) || 0,
-        option_title: form.option_title.trim() || null,
+        ...(form.filterable && { position: Number(form.position) || 0 }),
+        ...(showOption && { option_title: form.option_title.trim() || null }),
       }),
     onSuccess: () => {
       toast.success("Изменения сохранены")
@@ -317,83 +317,104 @@ const EditAttributeSection = ({
   }
 
   return (
-    <Container className="divide-y p-0">
-      <div className="flex items-center justify-between px-6 py-4">
-        <Heading level="h2">{attribute.name}</Heading>
-        <Button size="small" isLoading={updateMutation.isPending} onClick={save}>
-          Сохранить
-        </Button>
-      </div>
-      <div className="grid grid-cols-1 gap-4 px-6 py-4 md:grid-cols-2">
-        <Field label="Код" hint="Неизменяем: ключ поискового индекса">
-          <Input value={attribute.code} readOnly disabled />
-        </Field>
-        <Field label="Тип данных" hint="Неизменяем: типизированные колонки значений">
-          <Input value={DATA_TYPE_LABELS[attribute.data_type]} readOnly disabled />
-        </Field>
-        <Field label="Название">
-          <Input
-            value={form.name}
-            onChange={(event) => setForm({ ...form, name: event.target.value })}
-          />
-        </Field>
-        <Field label="Тип фильтра">
-          <Select
-            value={form.filter_type}
-            onValueChange={(value) =>
-              setForm({ ...form, filter_type: value as AttributeFilterType })
-            }
-          >
-            <Select.Trigger>
-              <Select.Value />
-            </Select.Trigger>
-            <Select.Content>
-              {(Object.entries(FILTER_TYPE_LABELS) as Array<[AttributeFilterType, string]>).map(
-                ([value, label]) => (
-                  <Select.Item key={value} value={value}>
-                    {label}
-                  </Select.Item>
-                )
-              )}
-            </Select.Content>
-          </Select>
-        </Field>
-        <Field label="Единица измерения">
-          <Input
-            value={form.unit}
-            onChange={(event) => setForm({ ...form, unit: event.target.value })}
-          />
-        </Field>
-        <Field label="Позиция в фильтрах">
-          <Input
-            type="number"
-            value={form.position}
-            onChange={(event) => setForm({ ...form, position: event.target.value })}
-          />
-        </Field>
-        <Field
-          label="Штатная опция товара"
-          hint="Название опции Medusa (например «Цвет»): значения вариантов берутся из неё"
-        >
-          <Input
-            value={form.option_title}
-            placeholder="Цвет"
-            onChange={(event) => setForm({ ...form, option_title: event.target.value })}
-          />
-        </Field>
-        <div className="flex flex-col gap-1.5">
-          <Label size="small" weight="plus">
-            Участвует в фильтрации
-          </Label>
-          <div className="flex h-8 items-center">
-            <Switch
-              checked={form.filterable}
-              onCheckedChange={(checked) => setForm({ ...form, filterable: checked })}
+    <>
+      <Container className="divide-y p-0">
+        <div className="flex items-center justify-between px-6 py-4">
+          <Heading level="h2">{attribute.name}</Heading>
+          <Button size="small" isLoading={updateMutation.isPending} onClick={save}>
+            Сохранить
+          </Button>
+        </div>
+        <div className="grid grid-cols-1 gap-4 px-6 py-4 md:grid-cols-2">
+          <Field label="Код" hint="Неизменяем: ключ поискового индекса">
+            <Input value={attribute.code} readOnly disabled />
+          </Field>
+          <Field label="Тип данных" hint="Неизменяем: типизированные колонки значений">
+            <Input value={DATA_TYPE_LABELS[attribute.data_type]} readOnly disabled />
+          </Field>
+          <Field label="Название">
+            <Input
+              value={form.name}
+              onChange={(event) => setForm({ ...form, name: event.target.value })}
             />
+          </Field>
+          {fields.chooseFilter && (
+            <Field label="Тип фильтра">
+              <Select
+                value={fields.filterType}
+                onValueChange={(value) =>
+                  setForm({ ...form, filter_type: value as AttributeFilterType })
+                }
+              >
+                <Select.Trigger>
+                  <Select.Value />
+                </Select.Trigger>
+                <Select.Content>
+                  {valueFilters.map((value) => (
+                    <Select.Item key={value} value={value}>
+                      {FILTER_TYPE_LABELS[value]}
+                    </Select.Item>
+                  ))}
+                </Select.Content>
+              </Select>
+            </Field>
+          )}
+          {fields.unit && (
+            <Field label="Единица измерения">
+              <Input
+                value={form.unit}
+                onChange={(event) => setForm({ ...form, unit: event.target.value })}
+              />
+            </Field>
+          )}
+          {form.filterable && (
+            <Field label="Позиция в фильтрах">
+              <Input
+                type="number"
+                value={form.position}
+                onChange={(event) => setForm({ ...form, position: event.target.value })}
+              />
+            </Field>
+          )}
+          {showOption && (
+            <Field
+              label="Штатная опция товара"
+              hint="Название опции Medusa (например «Цвет»): значения вариантов берутся из неё"
+            >
+              <Input
+                value={form.option_title}
+                placeholder="Цвет"
+                onChange={(event) => setForm({ ...form, option_title: event.target.value })}
+              />
+            </Field>
+          )}
+          <div className="flex flex-col gap-1.5">
+            <Label size="small" weight="plus">
+              Участвует в фильтрации
+            </Label>
+            <div className="flex h-8 items-center">
+              <Switch
+                checked={form.filterable}
+                onCheckedChange={(checked) => setForm({ ...form, filterable: checked })}
+              />
+            </div>
           </div>
         </div>
-      </div>
-    </Container>
+      </Container>
+      <CategoriesSection
+        attributeId={attribute.id}
+        bindings={[...attribute.categories].sort((a, b) => a.position - b.position)}
+        onChanged={onUpdated}
+      />
+      {fields.options && (
+        <OptionsSection
+          attributeId={attribute.id}
+          labelsOnly={fields.options === "labels"}
+          logical={attribute.data_type === "boolean"}
+          onChanged={onUpdated}
+        />
+      )}
+    </>
   )
 }
 
@@ -401,9 +422,13 @@ const EditAttributeSection = ({
 
 const OptionsSection = ({
   attributeId,
+  labelsOnly,
+  logical,
   onChanged,
 }: {
   attributeId: string
+  labelsOnly: boolean
+  logical: boolean
   onChanged: () => void
 }) => {
   const prompt = usePrompt()
@@ -416,6 +441,8 @@ const OptionsSection = ({
     queryFn: () => attributesApi.retrieve(attributeId),
   })
   const options = listQuery.data?.attribute.options ?? []
+
+  const availableFlags = ["true", "false"].filter(value => !options.some(o => o.value === value))
 
   const addMutation = useMutation({
     mutationFn: () =>
@@ -473,9 +500,11 @@ const OptionsSection = ({
     <Container className="divide-y p-0">
       <div className="flex items-center justify-between px-6 py-4">
         <div>
-          <Heading level="h3">Допустимые значения</Heading>
+          <Heading level="h3">{labelsOnly ? "Подписи в фильтре" : "Допустимые значения"}</Heading>
           <Text className="text-ui-fg-subtle" size="small">
-            Подписи значений для фильтров витрины; для типов «выбор» — допустимые значения
+            {labelsOnly
+              ? "Подписи меняют отображение значений на витрине."
+              : "Из этих значений выбирают при заполнении товара."}
           </Text>
         </div>
       </div>
@@ -510,42 +539,57 @@ const OptionsSection = ({
       ) : (
         <div className="px-6 py-6">
           <Text className="text-ui-fg-subtle" size="small">
-            Допустимых значений нет
+            {labelsOnly ? "Подписи не заданы" : "Допустимых значений нет"}
           </Text>
         </div>
       )}
-      <div className="flex flex-wrap items-end gap-2 px-6 py-4">
-        <div className="flex flex-col gap-1.5">
-          <Label size="small" weight="plus">
-            Значение
-          </Label>
-          <Input
-            className="w-40"
-            placeholder="cotton"
-            value={addValue}
-            onChange={(event) => setAddValue(event.target.value)}
-          />
+      {(!logical || availableFlags.length > 0) && (
+        <div className="flex flex-wrap items-end gap-2 px-6 py-4">
+          <div className="flex flex-col gap-1.5">
+            <Label size="small" weight="plus">
+              Значение
+            </Label>
+            {logical ? (
+              <Select value={addValue} onValueChange={setAddValue}>
+                <Select.Trigger><Select.Value placeholder="Выберите значение" /></Select.Trigger>
+                <Select.Content>
+                  {availableFlags.map((value) => (
+                    <Select.Item key={value} value={value}>
+                      {value === "true" ? "Да" : "Нет"}
+                    </Select.Item>
+                  ))}
+                </Select.Content>
+              </Select>
+            ) : (
+              <Input
+                className="w-40"
+                placeholder="cotton"
+                value={addValue}
+                onChange={(event) => setAddValue(event.target.value)}
+              />
+            )}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label size="small" weight="plus">
+              Подпись
+            </Label>
+            <Input
+              className="w-56"
+              placeholder={logical ? "Например, Есть" : "Хлопок"}
+              value={addLabel}
+              onChange={(event) => setAddLabel(event.target.value)}
+            />
+          </div>
+          <Button
+            size="small"
+            variant="secondary"
+            isLoading={addMutation.isPending}
+            onClick={handleAdd}
+          >
+            {labelsOnly ? "Добавить подпись" : "Добавить значение"}
+          </Button>
         </div>
-        <div className="flex flex-col gap-1.5">
-          <Label size="small" weight="plus">
-            Подпись
-          </Label>
-          <Input
-            className="w-56"
-            placeholder="Хлопок"
-            value={addLabel}
-            onChange={(event) => setAddLabel(event.target.value)}
-          />
-        </div>
-        <Button
-          size="small"
-          variant="secondary"
-          isLoading={addMutation.isPending}
-          onClick={handleAdd}
-        >
-          Добавить значение
-        </Button>
-      </div>
+      )}
 
       <EditOptionDrawer
         attributeId={attributeId}

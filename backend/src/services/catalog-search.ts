@@ -534,12 +534,27 @@ export class CatalogSearchService {
     attribute: AttributeMeta,
     values: string[]
   ): SearchTypes.SearchFilters {
+    if (attribute.data_type === "number" && values.some(value => value.includes(".."))) {
+      const field = `attributes.${attribute.code}`
+      const [lower, upper, ...extra] = values[0].split("..")
+      const min = lower ? toNumber(lower, attribute.code) : undefined
+      const max = upper ? toNumber(upper, attribute.code) : undefined
+      if (values.length !== 1 || extra.length || values[0].includes("...") ||
+          (min === undefined && max === undefined) ||
+          (min !== undefined && max !== undefined && min > max)) {
+        throw new MedusaError(MedusaError.Types.INVALID_DATA, `Некорректный диапазон: ${attribute.code}`)
+      }
+      const bounds: SearchTypes.SearchFilters[] = []
+      if (min !== undefined) bounds.push({ [field]: { $gte: min } })
+      if (max !== undefined) bounds.push({ [field]: { $lte: max } })
+      return bounds.length === 1 ? bounds[0] : { $and: bounds }
+    }
     if (attribute.data_type === "number" || attribute.data_type === "boolean") {
       const branches: SearchTypes.SearchFilters[] = values.map((value) => ({
         [`attributes.${attribute.code}`]: {
           $eq:
             attribute.data_type === "number"
-              ? Number(value)
+              ? toNumber(value, attribute.code)
               : value === "true",
         },
       }))

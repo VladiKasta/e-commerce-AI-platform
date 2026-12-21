@@ -19,6 +19,7 @@ function component(relative: string): Component {
   const js = ts.transpileModule(script.content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const exports: { default?: Component } = {}
   new Function('require', 'exports', 'useStore', 'ref', 'watch', js)((name: string) => {
+    if (name === './CatalogRangeFields.vue') return { __esModule: true, default: component('catalog/CatalogRangeFields') }
     if (name === 'vue') return vue
     if (name === '~/utils/catalog-presentation') return catalogPresentation
     if (name === '~/components/account/CustomerIndicator.vue') return { __esModule: true, default: vue.defineComponent({ template: '<a href="/login">Войти</a>' }) }
@@ -98,6 +99,7 @@ describe('visual polish rendered components', () => {
     expect(output).toContain('Доступная группа')
     expect(output).toContain('Выбранная группа')
     expect(output).toContain('Диапазон рейтинга')
+    expect(output.match(/type="number"/g)).toHaveLength(4)
     expect(output).toContain('Цена · RUB')
     expect(output).toContain('Наличие')
   })

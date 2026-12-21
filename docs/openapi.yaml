@@ -79,6 +79,39 @@ tags:
     description: 'Публичный SEO товаров, категорий и коллекций — allowlist-проекция metadata.seo (publishable API key; видимость по штатным правилам Store API; этап 8.4)'
 
 paths:
+  /admin/notifications/feed/delete:
+    post:
+      summary: Delete one or all personal feed notifications without deleting attachments
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [id]
+                  properties:
+                    id: { type: string, minLength: 1, maxLength: 255 }
+                - type: object
+                  additionalProperties: false
+                  required: [all]
+                  properties:
+                    all: { type: boolean, enum: [true] }
+      responses:
+        '200':
+          description: Number of personal notifications deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted: { type: integer, minimum: 0 }
+        '400': { description: Invalid selection }
+        '401': { description: Admin authentication required }
+        '403': { description: Admin user required }
   /admin/backups:
     get:
       summary: List encrypted host CLI backups and recent operations (operator allowlist)
@@ -273,6 +306,7 @@ paths:
             (также принимается `filter.<code>=v1,v2`). Значения через запятую
             = OR внутри кода. Коды — из реестра характеристик;
             неизвестный код → 400. Кириллица percent-encoded.
+            Для чисел также допустим один включительный диапазон (280..300, 280.. или ..300). Ошибка диапазона → 400.
             Пример: `filter[brand]=deep-sea,urban-basic`
         - name: price_min
           in: query
@@ -2062,7 +2096,7 @@ components:
       schema:
         type: object
         additionalProperties: { type: string }
-      description: 'Фильтры характеристик: filter[<code>]=v1,v2 (OR внутри кода; неизвестный код → 400)'
+      description: 'Фильтры характеристик: filter[<code>]=v1,v2 (OR внутри кода) или один числовой диапазон min..max, min.. либо ..max включительно. Неверный диапазон или неизвестный код → 400'
     PriceMin:
       name: price_min
       in: query

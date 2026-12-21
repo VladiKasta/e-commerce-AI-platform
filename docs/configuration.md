@@ -233,3 +233,9 @@ Admin passwords — явное исключение по требованиям8
 ### Notification retention (8.5)
 
 Backend-only: NOTIFICATION_RETENTION_ENABLED=false, NOTIFICATION_RETENTION_DRY_RUN=true, NOTIFICATION_RETENTION_CRON='0 3 * * *', NOTIFICATION_RETENTION_SUCCESS_DAYS=30, NOTIFICATION_RETENTION_FAILURE_DAYS=90, NOTIFICATION_RETENTION_FEED_DAYS=90, NOTIFICATION_RETENTION_BATCH_SIZE=200. Сроки — целые1–36500дней, batch1–1000; некорректные значения отклоняются до записи. Автоочистка не связана с NOTIFICATION_ENABLED. Dry-run доступен при выключенной автоматике; manual apply требует JSON acknowledgement. Main .env/автоматика текущей задачей не меняются. Точные команды и ограничения — [notifications.md](notifications.md#настройки-и-безопасная-активация-в-существующем-магазине).
+
+### Хранение CSV экспорта
+
+Задание `export-retention` ежедневно в 03:30 по часовому поясу процесса удаляет приватные CSV штатного экспорта старше 30 дней. Новые переменные окружения не нужны. Проверяются обе временные метки ключа и время изменения файла. Поддерживаются product, order, inventory-item и customer exports. JSON, изображения, публичный каталог, подкаталоги и символические ссылки пропускаются. Удаление выполняет штатный File Module. Новая ссылка на удалённый CSV работать не будет, уведомление может оставаться в ленте.
+
+Формат `private-<13 цифр>-<13 цифр>-<тип>-exports.csv` зарезервирован для экспортов. Штатные потоковые экспорты не имеют отдельного признака происхождения, поэтому определение опирается на этот строгий формат. Не загружать вручную другие приватные CSV с таким именем. Для нескольких серверов приватное хранилище должно быть общим. Срок и расписание заданы в `backend/src/jobs/export-retention.ts`.

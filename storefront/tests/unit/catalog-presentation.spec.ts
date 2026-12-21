@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catalogCanonicalPath, catalogIsFiltered, catalogSelectedFilters, catalogSortLabels, catalogPriceBounds } from '../../app/utils/catalog-presentation'
+import { catalogCanonicalPath, catalogIsFiltered, catalogSelectedFilters, catalogSortLabels, catalogBounds } from '../../app/utils/catalog-presentation'
 import type { CatalogFacet } from '#shared/types/catalog'
 
 describe('catalog presentation policy', () => {
@@ -26,11 +26,13 @@ describe('catalog presentation policy', () => {
 
 describe('price boundary validation', () => {
   it('removes empty boundaries and preserves free/decimal prices', () => {
-    expect(catalogPriceBounds('', ' ')).toEqual({ price_min: undefined, price_max: undefined })
-    expect(catalogPriceBounds('0', '12.5')).toEqual({ price_min: 0, price_max: 12.5 })
-    expect(catalogPriceBounds('5', '5')).toEqual({ price_min: 5, price_max: 5 })
+    expect(catalogBounds('-2.5', '0', false)).toEqual({ min: -2.5, max: 0 })
+    expect(catalogBounds('300', '280', false)).toBeNull()
+    expect(catalogBounds('', ' ', true)).toEqual({ min: undefined, max: undefined })
+    expect(catalogBounds('0', '12.5', true)).toEqual({ min: 0, max: 12.5 })
+    expect(catalogBounds('5', '5', true)).toEqual({ min: 5, max: 5 })
   })
   it('rejects negative, nonfinite, malformed and reversed ranges', () => {
-    for (const [min, max] of [['-1', ''], ['abc', ''], ['', 'Infinity'], ['10', '5']]) expect(catalogPriceBounds(min!, max!)).toBeNull()
+    for (const [min, max] of [['-1', ''], ['abc', ''], ['', 'Infinity'], ['10', '5']]) expect(catalogBounds(min!, max!, true)).toBeNull()
   })
 })

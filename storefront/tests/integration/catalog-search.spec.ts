@@ -179,6 +179,22 @@ describe("Store API каталога: поиск", () => {
 })
 
 describe("Store API каталога: фильтрация", () => {
+  it("числовой диапазон включает границы и не сужает собственный фасет", async () => {
+    const { body } = await catalog("?filter[rating]=4.1..4.3")
+    expect(body.products.map(p => p.handle)).toEqual(expect.arrayContaining(["futbolka-kraken", "futbolka-prostaya"]))
+    for (const product of body.products) {
+      expect(product.attributes.rating).toBeGreaterThanOrEqual(4.1)
+      expect(product.attributes.rating).toBeLessThanOrEqual(4.3)
+    }
+    expect(body.facets.find(f => f.code === "rating")).toMatchObject({ min: 3.9, max: 4.9 })
+    for (const value of ["4.9..", "..3.9", "4.9..4.9", "4.9"]) {
+      expect((await catalog(`?filter[rating]=${value}`)).body.pagination.total).toBe(1)
+    }
+    for (const value of ["..", "5..4", "foo..4", "3..4,5"]) {
+      expect((await apiGet(`/store/catalog?filter[rating]=${value}`)).status).toBe(400)
+    }
+  })
+
   it("фильтрует по диапазону цен", async () => {
     const { body } = await catalog("?price_min=3000")
 

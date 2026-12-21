@@ -1,25 +1,17 @@
 <script setup lang="ts">
 import type { CatalogFacet, CatalogQuery } from '#shared/types/catalog'
-import { catalogPriceBounds } from '~/utils/catalog-presentation'
+import CatalogRangeFields from './CatalogRangeFields.vue'
 
 const props = defineProps<{ facets: CatalogFacet[]; query: CatalogQuery; currency: string }>()
 const emit = defineEmits<{ change: [patch: Partial<CatalogQuery>]; filter: [code: string, values: string[]] }>()
-const minimum = ref('')
-const maximum = ref('')
-const priceError = ref('')
-watch([() => props.query.price_min, () => props.query.price_max], () => {
-  minimum.value = props.query.price_min?.toString() ?? ''
-  maximum.value = props.query.price_max?.toString() ?? ''
-  priceError.value = ''
-}, { immediate: true })
-function applyPrice() {
-  const bounds = catalogPriceBounds(minimum.value, maximum.value)
-  if (!bounds) {
-    priceError.value = 'Укажите неотрицательные границы: от не больше до.'
-    return
-  }
-  priceError.value = ''
-  emit('change', bounds)
+function applyRange(code: string, min?: number, max?: number) {
+  emit('filter', code, min === undefined && max === undefined ? [] : [`${min ?? ''}..${max ?? ''}`])
+}
+function rangeValue(code: string, index: number) {
+  const values = props.query.filter?.[code]
+  if (values?.length !== 1) return ''
+  const value = values[0] ?? ''
+  return value.includes('..') ? value.split('..')[index] : value
 }
 function changeOption(code: string, value: string, event: Event) {
   const checked = (event.target as HTMLInputElement).checked
@@ -44,20 +36,17 @@ function hasAvailableOptions(facet: CatalogFacet) {
 
 <template>
   <div class="grid min-w-0 gap-5">
-    <form class="space-y-3 rounded-card border border-line p-4" @submit.prevent="applyPrice">
-      <fieldset class="min-w-0 space-y-3">
-        <legend class="mb-2 max-w-full break-words font-semibold leading-6">Цена · {{ currency.toUpperCase() }}</legend>
-        <p v-for="facet in facets.filter(item => item.code === 'price' && item.type === 'range')" :key="facet.code" class="break-words text-sm tabular-nums text-muted">
-          <template v-if="facet.type === 'range'">В выборке: {{ facet.min }} — {{ facet.max }} {{ facet.unit }}</template>
+    <CatalogRangeFields
+      price :minimum="query.price_min?.toString()" :maximum="query.price_max?.toString()"
+      @apply="(min, max) => emit('change', { price_min: min, price_max: max })"
+    >
+      <legend class="mb-2 max-w-full break-words font-semibold leading-6">Цена · {{ currency.toUpperCase() }}</legend>
+      <template v-for="facet in facets" :key="facet.code">
+        <p v-if="facet.code === 'price' && facet.type === 'range'" class="break-words text-sm tabular-nums text-muted">
+          В выборке: {{ facet.min }} — {{ facet.max }} {{ facet.unit }}
         </p>
-        <div class="grid grid-cols-2 gap-3">
-          <label class="min-w-0 text-sm">От<input :value="minimum" type="number" min="0" step="any" inputmode="decimal" class="mt-1 min-h-11 w-full rounded-control border border-line px-3" @input="minimum = ($event.target as HTMLInputElement).value"></label>
-          <label class="min-w-0 text-sm">До<input :value="maximum" type="number" min="0" step="any" inputmode="decimal" class="mt-1 min-h-11 w-full rounded-control border border-line px-3" @input="maximum = ($event.target as HTMLInputElement).value"></label>
-        </div>
-      </fieldset>
-      <p v-if="priceError" role="alert" class="text-sm text-danger">{{ priceError }}</p>
-      <UiButton variant="secondary" type="submit">Применить цену</UiButton>
-    </form>
+      </template>
+    </CatalogRangeFields>
     <label class="block space-y-2 text-sm"><span class="mb-2 max-w-full break-words font-semibold leading-6">Наличие</span>
       <select :value="query.in_stock === undefined ? '' : String(query.in_stock)" class="min-h-11 w-full rounded-control border border-line bg-surface px-3" @change="emit('change', { in_stock: ($event.target as HTMLSelectElement).value === '' ? undefined : ($event.target as HTMLSelectElement).value === 'true' })">
         <option value="" :selected="query.in_stock === undefined">Любое</option><option value="true" :selected="query.in_stock === true">В наличии{{ stockCount('true') }}</option><option value="false" :selected="query.in_stock === false">Есть отсутствующие варианты{{ stockCount('false') }}</option>
@@ -65,10 +54,17 @@ function hasAvailableOptions(facet: CatalogFacet) {
       <span class="block break-words text-xs leading-5 text-muted">Товар с частью отсутствующих вариантов может попасть в оба списка.</span>
     </label>
     <template v-for="facet in facets.filter(item => !['price', 'in_stock'].includes(item.code) && hasAvailableOptions(item))" :key="facet.code">
-      <fieldset class="store-filter-group min-w-0 space-y-2">
-        <legend class="mb-2 max-w-full break-words font-semibold leading-6">{{ facet.label }}<template v-if="'unit' in facet && facet.unit"> · {{ facet.unit }}</template></legend>
-        <p v-if="facet.type === 'range'" class="break-words text-sm tabular-nums text-muted">{{ facet.min }} — {{ facet.max }}. Диапазон указан справочно.</p>
-        <label v-else-if="facet.type === 'select'" class="block text-sm">
+      <CatalogRangeFields
+        v-if="facet.type === 'range'"
+        :minimum="rangeValue(facet.code, 0)" :maximum="rangeValue(facet.code, 1)"
+        @apply="(min, max) => applyRange(facet.code, min, max)"
+      >
+        <legend class="mb-2 max-w-full break-words font-semibold leading-6">{{ facet.label }}<template v-if="facet.unit"> · {{ facet.unit }}</template></legend>
+        <p class="break-words text-sm tabular-nums text-muted">В выборке: {{ facet.min }} — {{ facet.max }} {{ facet.unit }}</p>
+      </CatalogRangeFields>
+      <fieldset v-else class="store-filter-group min-w-0 space-y-2">
+        <legend class="mb-2 max-w-full break-words font-semibold leading-6">{{ facet.label }}</legend>
+        <label v-if="facet.type === 'select'" class="block text-sm">
           <span class="sr-only">{{ facet.label }}</span>
           <select :value="query.filter?.[facet.code]?.[0] ?? ''" class="min-h-11 w-full rounded-control border border-line bg-surface px-3" @change="selectOption(facet.code, $event)">
             <option value="" :selected="!query.filter?.[facet.code]?.length">Все</option>
