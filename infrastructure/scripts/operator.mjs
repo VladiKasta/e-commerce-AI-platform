@@ -42,11 +42,11 @@ export function setEnv(content, updates) {
   }
   return result
 }
-async function ask(label, fallback = '') {
+export async function ask(label, fallback = '') {
   const rl = createInterface({ input: process.stdin, output: process.stdout })
   try { return (await rl.question(`${label}${fallback ? ` [${fallback}]` : ''}: `)) || fallback } finally { rl.close() }
 }
-async function hidden(label) {
+export async function hidden(label) {
   if (!process.stdin.isTTY || !process.stdin.setRawMode) throw new Error('A terminal is required; use --non-interactive with JSON stdin')
   process.stdout.write(`${label}: `)
   return await new Promise((resolve, reject) => {
@@ -66,7 +66,7 @@ async function hidden(label) {
     process.stdin.setRawMode(true); process.stdin.resume(); process.stdin.on('data', onData)
   })
 }
-async function jsonInput() {
+export async function jsonInput() {
   let content = ''
   for await (const chunk of process.stdin) {
     content += chunk
@@ -74,10 +74,10 @@ async function jsonInput() {
   }
   try { return JSON.parse(content) } catch { throw new Error('Invalid JSON input') }
 }
-export function run(args, { input, capture = false, env = process.env } = {}) {
+export function run(args, { input, capture = false, env = process.env, cwd } = {}) {
   return new Promise((resolve, reject) => {
     const cleanEnv = { ...env }; delete cleanEnv.ADMIN_PASSWORD; delete cleanEnv.ADMIN_EMAIL
-    const child = spawn(args[0], args.slice(1), { env: cleanEnv, stdio: [input === undefined ? 'ignore' : 'pipe', capture ? 'pipe' : 'inherit', capture ? 'pipe' : 'inherit'] })
+    const child = spawn(args[0], args.slice(1), { env: cleanEnv, cwd, stdio: [input === undefined ? 'ignore' : 'pipe', capture ? 'pipe' : 'inherit', capture ? 'pipe' : 'inherit'] })
     let output = ''
     if (capture) {
       child.stdout.on('data', chunk => { output += chunk })
@@ -139,13 +139,14 @@ async function operator(action, automated) {
   const result = await admin(request)
   console.log(JSON.stringify(result, null, 2))
 }
-async function atomic(file, content) {
+export async function atomic(file, content) {
   const temporary = `${file}.${process.pid}.tmp`
   await writeFile(temporary, content, { mode: 0o600, flag: 'wx' })
   await rename(temporary, file)
 }
-async function exists(file) { try { await lstat(file); return true } catch (error) { if (error.code === 'ENOENT') return false; throw error } }
+export async function exists(file) { try { await lstat(file); return true } catch (error) { if (error.code === 'ENOENT') return false; throw error } }
 async function install(automated) {
+  if (await exists('.starter-install-production.json')) throw new Error('Production installation detected. Use make install-prod to resume; use docker compose for maintenance')
   const automatedInput = automated ? await jsonInput() : undefined
   const stateFile = '.starter-install.json'
   if (await exists(stateFile)) {

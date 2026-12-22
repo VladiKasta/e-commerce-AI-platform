@@ -40,6 +40,8 @@ PostgreSQL, Redis, Meilisearch и pnpm на хосте не требуются. 
 
 ## Быстрый старт
 
+Для первой production-установки в отдельной чистой копии: `make install-prod`. Заранее подготовьте DNS двух доменов, сертификат `tls/fullchain.pem` и приватный ключ `tls/privkey.pem` (0600). Команда создаёт новый корневой `.env`, устанавливает standalone production Compose, собирает приложения и продолжает прерванные шаги. Это отдельный сценарий от dev-установки ниже. Подготовка VPS, ограничения и обслуживание — [production.md](docs/production.md#установка-одной-командой).
+
 ```bash
 make install
 ```

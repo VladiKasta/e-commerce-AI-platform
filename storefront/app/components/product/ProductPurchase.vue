@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { HttpTypes } from '@medusajs/types'
 import type { UseProductVariantsReturn } from '~/composables/useProductVariants'
+import { productVariantOptions } from '~/utils/product-presentation'
 const props = defineProps<{ product: HttpTypes.StoreProduct; selection: UseProductVariantsReturn }>()
 const { formatPrice, regionId } = useStore()
 const selection = props.selection
+const options = computed(() => productVariantOptions(props.product))
 const cart = useCart()
 const quantity = ref('1')
 const added = ref(false)
@@ -39,7 +41,7 @@ async function add() {
 </script>
 <template>
   <section class="mt-6 space-y-5" aria-label="Выбор варианта и покупка">
-    <fieldset v-for="option in product.options ?? []" :key="option.id" class="min-w-0 space-y-2">
+    <fieldset v-for="option in options" :key="option.id" class="min-w-0 space-y-2">
       <legend class="font-semibold">{{ option.title }}</legend>
       <div class="flex flex-wrap gap-2">
         <button v-for="value in option.values ?? []" :key="value.id" type="button" class="min-h-11 rounded-control border px-4 py-2" :class="selection.selectedOptions.value[option.id] === value.value ? 'border-ink bg-subtle' : 'border-line'" :aria-pressed="selection.selectedOptions.value[option.id] === value.value" :disabled="pending" @click="selection.selectOption(option.id, value.value)">{{ value.value }}</button>

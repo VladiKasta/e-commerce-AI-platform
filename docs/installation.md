@@ -1,6 +1,6 @@
 # Установка
 
-Объединенная инструкция по чистой машине и подготовке production: [deployment.md](deployment.md), [PDF](deployment-guide.pdf). Текущий Compose запускает dev-серверы; production требует отдельного принятого runtime.
+Production: `make install-prod` в отдельной чистой копии, после подготовки DNS и TLS — [production.md](production.md#установка-одной-командой). Разделы ниже описывают dev-установку. Объединенная историческая инструкция: [deployment.md](deployment.md), [PDF](deployment-guide.pdf).
 
 Пошаговая инструкция установки eCommerce Starter Kit с нуля, повторного запуска и диагностики ошибок.
 

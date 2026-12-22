@@ -1,6 +1,18 @@
 import type { HttpTypes } from '@medusajs/types'
 import type { ProductReviewStatistics } from '#shared/types/product-reviews'
 
+/** Keep configured value order, but show only values used by actual variants. */
+export function productVariantOptions(product: HttpTypes.StoreProduct) {
+  return (product.options ?? []).map(option => ({
+    ...option,
+    values: (option.values ?? []).filter(value =>
+      product.variants?.some(variant => variant.options?.some(
+        item => item.option_id === option.id && item.value === value.value,
+      )),
+    ),
+  })).filter(option => option.values.length > 0)
+}
+
 /** Presentation only: all amounts and availability come from Medusa/useProductVariants. */
 export function productStructuredData(product: HttpTypes.StoreProduct, selected: HttpTypes.StoreProductVariant | null, inStock: boolean | null, url: string, stats?: ProductReviewStatistics) {
   const price = selected?.calculated_price

@@ -1,6 +1,6 @@
 # Первоначальная установка
 
-**Для одного VPS** используйте [отдельный порядок установки](production.md). Команды make install и make admin-create, admin-list, admin-password, admin-email, admin-remove ниже относятся к исходному dev Compose с сервисом init. Пароль администратора передаётся через скрытый ввод или stdin. В production запускается тот же скомпилированный manage-admin.js.
+**Для одного VPS**: `make install-prod` в отдельной чистой копии после подготовки DNS/TLS — [production.md](production.md#установка-одной-командой). Команды make install и make admin-create, admin-list, admin-password, admin-email, admin-remove ниже относятся к исходному dev Compose с сервисом init. Пароль администратора передаётся через скрытый ввод или stdin. В production запускается тот же скомпилированный manage-admin.js.
 
 ### Предложение владельцу по ADMIN_PASSWORD
 

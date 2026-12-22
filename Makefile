@@ -23,7 +23,7 @@ MAILPIT := $(shell test "$$(grep -E '^MAILPIT_ENABLED=true' .env 2>/dev/null | h
 MAILPIT_PROFILE := $(shell test "$$(grep -E '^MAILPIT_ENABLED=true' .env 2>/dev/null | head -1)" = "MAILPIT_ENABLED=true" && echo --profile mailpit)
 PROFILES := $(MAILPIT_PROFILE)
 
-.PHONY: help install admin-create admin-list admin-password admin-email admin-remove init up down dev build logs status migrate seed lint typecheck test search-init search-reindex search-status search-reconcile search-logs backup restore
+.PHONY: help install install-prod admin-create admin-list admin-password admin-email admin-remove init up down dev build logs status migrate seed lint typecheck test search-init search-reindex search-status search-reconcile search-logs backup restore
 
 help: ## Показать список команд
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -33,6 +33,9 @@ help: ## Показать список команд
 
 install: ## Интерактивная установка без пароля в .env (Node.js требуется на хосте)
 	@node $(SCRIPTS)/operator.mjs install $(INSTALL_FLAGS)
+
+install-prod: ## Первая production-установка в чистой копии (DNS и TLS готовы)
+	@node $(SCRIPTS)/install-production.mjs $(INSTALL_FLAGS)
 
 init: install ## Совместимый alias make install
 

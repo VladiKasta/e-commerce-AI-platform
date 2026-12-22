@@ -6,6 +6,8 @@
 
 При проверке витрины выполняйте `make lint`, `make typecheck` и `make test` последовательно. Nuxt prepare временно пересоздаёт .nuxt/tsconfig.json в рабочем каталоге. При одновременном запуске Vitest может прерваться до выполнения тестов. Подробности и результаты в [приёмке 10.10](storefront-acceptance.md).
 
+Production installer: `node --test infrastructure/scripts/install-production.test.mjs infrastructure/scripts/operator.test.mjs` проверяет собственную валидацию, TLS, отсутствие credentials в argv/checkpoint, отказы на существующих данных и resume. Фактическая изолированная проверка — `node infrastructure/scripts/install-production-acceptance.mjs`: копирует исходники без env/media/секретов во временный каталог, использует уникальный Docker project/release, сертификат для `shop.localhost`/`api.localhost`, доверенный только тестовому curl, и loopback 80/443 (должны быть свободны). Проверяет build/миграции/seed, искусственный сбой до bootstrap, продолжение, native admin login, отсутствие demo и no-op повтор. В конце останавливает только свой проект; volumes и приватные диагностики сохраняются. Рабочий магазин не используется. Тест не заменяет публичную VPS-приемку.
+
 ## Содержание
 
 - [Стек и конфигурация](#стек-и-конфигурация)

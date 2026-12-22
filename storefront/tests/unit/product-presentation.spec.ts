@@ -1,11 +1,28 @@
 import { describe, expect, it } from 'vitest'
 import type { HttpTypes } from '@medusajs/types'
-import { productStructuredData, reviewSubmissionError } from '../../app/utils/product-presentation'
+import { productStructuredData, productVariantOptions, reviewSubmissionError } from '../../app/utils/product-presentation'
 import { jsonLd } from '../../app/utils/cms'
 
 // Only the fields consumed by presentation are relevant; no Medusa implementation is mocked here.
 const product = { title: '</script>Phone', description: 'Description', images: [], thumbnail: null } as HttpTypes.StoreProduct
 const variant = { sku: 'PHONE', calculated_price: { calculated_amount: 0, original_amount: 10, currency_code: 'rub' } } as HttpTypes.StoreProductVariant
+
+describe('product option presentation', () => {
+  it('hides unused sizes, preserves order and includes existing out-of-stock variants', () => {
+    const source = {
+      options: [{ id: 'size', values: ['L', 'M', 'S', 'XL'].map(value => ({ value })) }],
+      variants: [
+        { options: [{ option_id: 'size', value: 'M' }], inventory_quantity: 0 },
+        { options: [{ option_id: 'size', value: 'XL' }] },
+        { options: [{ option_id: 'other', value: 'L' }] },
+      ],
+    } as HttpTypes.StoreProduct
+    expect(productVariantOptions(source)[0]?.values.map(item => item.value)).toEqual(['M', 'XL'])
+    expect(source.options?.[0]?.values).toHaveLength(4)
+    source.variants = []
+    expect(productVariantOptions(source)).toEqual([])
+  })
+})
 
 describe('product structured presentation', () => {
   it('omits unknown prices, availability and ratings rather than fabricating them', () => {
